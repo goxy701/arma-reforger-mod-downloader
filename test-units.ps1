@@ -753,6 +753,14 @@ Check 'the dependency depth cap stops at three levels' ($depthMods.Count -eq 4 -
 Write-Host 'download progress uses the current batch'
 Reset-State
 . (Join-Path $PSScriptRoot 'dashboard-core.ps1')
+$recentFixture = @(
+  @{ id = 'AAAAAAAAAAAAAAAA'; name = 'Latest'; b = 13; version = '1.0.0' }
+  @{ id = 'BBBBBBBBBBBBBBBB'; name = 'Older'; b = 5; version = '1.0.0' }
+)
+$previousRevision = Get-RecentRevision $recentFixture
+$recentFixture[1].version = '2.0.0'
+Check 'a changed mod version anywhere in the library refreshes the installed list' (
+  (Get-RecentRevision $recentFixture) -ne $previousRevision)
 function Get-DS { param([switch]$Fresh) ,@() }
 function Get-Log { }
 function Get-ClientIds { @() }

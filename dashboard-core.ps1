@@ -402,7 +402,7 @@ function Read-StatusInventory {
     @{ id = $id; name = $dirs[$id].name; b = [double]$dirs[$id].bytes; version = $versions[$id] }
   })
   @{ dirs = $dirs; client = $client; installed = $installed; versions = $versions
-     recent = $recent; bytes = (Get-AddonsBytes); scannedAt = $scannedAt }
+     recent = $recent; recentRev = (Get-RecentRevision $recent); bytes = (Get-AddonsBytes); scannedAt = $scannedAt }
 }
 function Get-StatusInventory {
   if (!$script:backgroundInventory) { return Read-StatusInventory }
@@ -496,9 +496,12 @@ function Get-RecentDownloads($Inventory) {
   }
 }
 function Get-RecentRevision($Recent) {
-  $revision = "$($Recent.Count)|"
-  if ($Recent.Count) { $revision += "$($Recent[0].id)@$([long]$Recent[0].b)@$($Recent[0].version)" }
-  $revision
+  if (!$Recent.Count) { return '0|' }
+  $rows = @(foreach ($entry in $Recent) { ,@($entry.id, $entry.name, $entry.b, $entry.version) })
+  $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $rows -Compress))
+  $hash = [Security.Cryptography.SHA256]::Create()
+  try { [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '') }
+  finally { $hash.Dispose() }
 }
 function Resolve-TransferBytes($Reported, $Cached, [double]$Expected) {
   # Report the greater of the engine's progress and the bytes measured in the mod's download cache.
@@ -641,7 +644,6 @@ function Get-Status {
   }
   $clSet = @{}
   foreach ($i in $clIds) { $clSet[$i] = $true }
-  $recent = @(if ($script:fastCompleted.Count -or $hidePending) { Get-RecentDownloads $inventory } else { $inventory.recent })
   if ($script:fastCompleted.Count) {
     $installedIds += @($script:fastCompleted.Keys | Where-Object { !$inventory.installed.ContainsKey($_) })
   }
@@ -833,7 +835,9 @@ function Get-Status {
     $verify = $script:verifyFile
   }
   # The page fetches /completed when the inventory revision changes.
-  $recentRev = Get-RecentRevision $recent
+  $recentRev = if ($script:fastCompleted.Count -or $hidePending -or !$inventory.recentRev) {
+    Get-RecentRevision @(Get-RecentDownloads $inventory)
+  } else { $inventory.recentRev }
   @{ running = $runningNow; paused = (Test-Path -LiteralPath (Join-Path $Data 'paused.flag'))
      speedB = $transfer.speedB; speedAge = $transfer.speedAge
      doneB = $doneBytes; totalB = $batchBytes; unknownSizes = $unknownSizes; estimatedSizes = $estimatedSizes
