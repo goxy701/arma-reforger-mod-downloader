@@ -34,6 +34,7 @@ $info.EnvironmentVariables['RFMM_HOME'] = $fixture
 $info.EnvironmentVariables['RFMM_DATA'] = $data
 $info.EnvironmentVariables['USERPROFILE'] = $fixture
 $info.EnvironmentVariables['RFMM_GAME_PROFILE'] = Split-Path -Parent $client
+$info.EnvironmentVariables.Remove('RFMM_DOWNLOAD_ROOT')
 
 function Send-Request([string]$Path, [string]$Method = 'GET') {
   $backend.StandardInput.WriteLine((@{ path = $Path; method = $Method } | ConvertTo-Json -Compress))

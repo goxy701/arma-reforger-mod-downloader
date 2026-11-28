@@ -84,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix="reforger-linux-") as fixture:
     os.environ["RFMM_HOME"] = fixture
     os.environ["RFMM_DATA"] = str(Path(fixture) / "data")
     os.environ.pop("RFMM_GAME_PROFILE", None)
+    os.environ.pop("RFMM_DOWNLOAD_ROOT", None)
     workshop = ThreadingHTTPServer(("127.0.0.1", 0), SlowWorkshop)
     Thread(target=workshop.serve_forever, daemon=True).start()
     os.environ["RFMM_API"] = f"http://127.0.0.1:{workshop.server_port}/v2"

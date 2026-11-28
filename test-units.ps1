@@ -11,7 +11,9 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "rfmm-units-$PID"
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $originalGameProfile = $env:RFMM_GAME_PROFILE
+$originalDownloadRoot = $env:RFMM_DOWNLOAD_ROOT
 $env:RFMM_GAME_PROFILE = Join-Path $tmp 'game'
+$env:RFMM_DOWNLOAD_ROOT = $null
 
 Write-Host 'PowerShell state paths'
 $scriptFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Recurse -File -Filter '*.ps1' |
@@ -1019,6 +1021,7 @@ $second = Get-DirMap
 Check 'an appended chunk shows up after a rescan' ($second['AAAABBBBCCCCDDDD'].bytes -eq 16)
 $Addons = $savedAddons
 $env:RFMM_GAME_PROFILE = $originalGameProfile
+$env:RFMM_DOWNLOAD_ROOT = $originalDownloadRoot
 if ($fail) { "units: $fail failed"; exit 1 } else { 'units: OK' }
 
 

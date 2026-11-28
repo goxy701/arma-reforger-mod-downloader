@@ -349,7 +349,7 @@ class Downloader(Gtk.Application):
         def check():
             try:
                 GLib.idle_add(self.show_app_update, find_app_update(), manual, False)
-            except (OSError, ValueError):
+            except (OSError, ValueError, TypeError, AttributeError):
                 GLib.idle_add(self.show_app_update, None, manual, True)
 
         Thread(target=check, daemon=True).start()

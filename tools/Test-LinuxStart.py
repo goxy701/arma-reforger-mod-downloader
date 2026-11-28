@@ -142,6 +142,7 @@ def run(lib, root):
     game_profile = root / "not yet installed"
     env = dict(os.environ, RFMM_HOME=str(root), RFMM_DATA=str(data),
                RFMM_ENGINE_EXE=str(binary), RFMM_GAME_PROFILE=str(game_profile))
+    env.pop("RFMM_DOWNLOAD_ROOT", None)
     addons = game_profile / "addons"
     command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(lib / "download-web.ps1")]
     watchdog = None

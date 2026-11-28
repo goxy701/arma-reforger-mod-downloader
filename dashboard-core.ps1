@@ -569,12 +569,13 @@ function Set-DownloadLocation([string]$Folder) {
       (!$IsLinux -and $Folder -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^?.\\][^\\]*\\[^\\]+(?:\\|$))')) {
     throw 'Choose an existing folder with a supported absolute path.'
   }
-  $root = Get-NormalizedFilePath $Folder
-  if (![IO.Directory]::Exists($root)) { throw 'The selected folder is unavailable.' }
-  if ((Split-Path -Leaf $root) -ceq 'addons' -or (!$IsLinux -and (Split-Path -Leaf $root) -eq 'addons')) {
-    $root = Split-Path -Parent $root
+  $downloadRoot = Get-NormalizedFilePath $Folder
+  if (![IO.Directory]::Exists($downloadRoot)) { throw 'The selected folder is unavailable.' }
+  $leaf = Split-Path -Leaf $downloadRoot
+  if ($leaf -ceq 'addons' -or (!$IsLinux -and $leaf -eq 'addons')) {
+    $downloadRoot = Split-Path -Parent $downloadRoot
   }
-  $addons = [IO.Path]::Combine($root,'addons')
+  $addons = [IO.Path]::Combine($downloadRoot,'addons')
   $comparison = if ($IsLinux) { [StringComparison]::Ordinal } else { [StringComparison]::OrdinalIgnoreCase }
   $managed = @($DsProfile, $Data, (Join-Path $Root 'armar-server'), (Join-Path $Root 'steamcmd'))
   if (!$IsLinux) {
@@ -597,8 +598,8 @@ function Set-DownloadLocation([string]$Folder) {
   $probe = Join-Path $addons ('.rfmm-' + [guid]::NewGuid().ToString('N') + '.tmp')
   $stream = [IO.FileStream]::new($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
   $stream.Dispose()
-  if ($addons.Equals((Get-DefaultAddons $DsProfile),$comparison)) { $root = '' }
-  Save-Json @{ root = $root } $DownloadFolderFile
+  if ($addons.Equals((Get-DefaultAddons $DsProfile),$comparison)) { $downloadRoot = '' }
+  Save-Json @{ root = $downloadRoot } $DownloadFolderFile
 }
 function Save-TrackedServers($ServerRows) {
   Save-Json @{ servers = @($ServerRows) } $ServersPath 6

@@ -175,6 +175,7 @@ function Start-Worker([string]$mode, [switch]$Http) {
   $psi.EnvironmentVariables['RFMM_HOME'] = $installRoot
   $psi.EnvironmentVariables['RFMM_DATA'] = $data
   $psi.EnvironmentVariables['RFMM_GAME_PROFILE'] = $game
+  $psi.EnvironmentVariables.Remove('RFMM_DOWNLOAD_ROOT')
   $psi.EnvironmentVariables['RFMM_API'] = $api
   $psi.EnvironmentVariables['RFMM_TEST_ALLOW_HTTP'] = '1'
   $psi.EnvironmentVariables['RFMM_ENGINE_EXE'] = $stub
@@ -291,6 +292,7 @@ Check 'choosing an addons folder stages that exact path for the next launch' ($c
   $chosen.json.current -eq $gameAddons -and $chosen.json.next -eq $customAddons -and
   $chosen.json.steamOption -ceq ('-addonDownloadDir "'+$steamRoot+'"')) $chosen.body
 Check 'a managed downloader folder cannot become the add-on destination' ((Ask $main "/save-download-folder?folder=$([uri]::EscapeDataString($data))&t=$tok" 'POST').status -ne 200)
+Check 'the engine folder cannot become the add-on destination' ((Ask $main "/save-download-folder?folder=$([uri]::EscapeDataString($engineDir))&t=$tok" 'POST').status -ne 200)
 Check 'the current session keeps its original download location' ((Ask $main "/open-addons-folder?t=$tok" 'POST').json.folder -eq $gameAddons)
 $restored = Ask $main "/save-download-folder?default=1&t=$tok" 'POST'
 Check 'restoring the default cancels a staged folder change' ($restored.json.next -eq $gameAddons -and !$restored.json.custom)
@@ -471,11 +473,12 @@ if ($RunHttpSuites) {
   } until ($ready -or $http.HasExited -or [datetime]::UtcNow -ge $deadline)
   if (!$ready) { throw 'The fixture HTTP dashboard did not start.' }
   $saveEnvironment = @{}
-  foreach ($key in 'RFMM_HOME', 'RFMM_DATA', 'RFMM_GAME_PROFILE') { $saveEnvironment[$key] = [Environment]::GetEnvironmentVariable($key) }
+  foreach ($key in 'RFMM_HOME', 'RFMM_DATA', 'RFMM_GAME_PROFILE', 'RFMM_DOWNLOAD_ROOT') { $saveEnvironment[$key] = [Environment]::GetEnvironmentVariable($key) }
   try {
     $env:RFMM_HOME = $installRoot
     $env:RFMM_DATA = $data
     $env:RFMM_GAME_PROFILE = $game
+    $env:RFMM_DOWNLOAD_ROOT = $null
     & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-rules.ps1')
     Check 'live completion and integrity suite passed' ($LASTEXITCODE -eq 0)
     & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-torture.ps1') -ServerRoundTrip
