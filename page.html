@@ -310,8 +310,8 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <label class="search-label" for="bq">Server or scenario</label>
   <div class="search"><input id="bq" name="q" type="search" maxlength="120" placeholder="Name"><button type="submit">Search</button></div>
   <div class="filter-grid">
-    <label>Region<select name="region" id="serverRegion"><option value="">Any region</option></select></label>
-    <label>Platform<select name="platform"><option value="">Any platform</option><option value="pc">PC</option><option value="xbox">Xbox</option><option value="psn">PlayStation</option></select></label>
+    <label>Region<select name="region" id="serverRegion"><option value="">Any</option></select></label>
+    <label>Platform<select name="platform"><option value="">Any</option><option value="pc">PC</option><option value="xbox">Xbox</option><option value="psn">PlayStation</option></select></label>
     <label>Mods<select name="hasMods"><option value="">Any</option><option value="true">Modded</option><option value="false">Vanilla</option></select></label>
     <label>Sort by<select name="sort"><option value="players">Players</option><option value="name">Name</option><option value="newest">Newest</option><option value="lastSeen">Last seen</option></select></label>
   </div>
@@ -609,7 +609,7 @@ function populateRegions(reset=false){
  const eligible=Object.entries(regions).filter(([id])=>!ceiling||measuredRegions[id]<=ceiling);
  if(ceiling)eligible.sort(([first],[second])=>measuredRegions[first]-measuredRegions[second]);
  serverRegion.replaceChildren();
- if(!ceiling)serverRegion.add(new Option('Any region',''));
+ if(!ceiling)serverRegion.add(new Option('Any',''));
  for(const [id,name] of eligible)serverRegion.add(new Option(name+(measuredRegions[id]!=null?' · '+measuredRegions[id]+' ms':''),id));
  if(eligible.some(([id])=>id===old))serverRegion.value=old;
  if(!eligible.length)serverRegion.add(new Option('No measured region in range',''));

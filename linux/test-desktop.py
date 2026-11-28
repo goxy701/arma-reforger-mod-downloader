@@ -452,7 +452,7 @@ sys.exit(3)
             view, label, width = next_layout
             self.window.resize(width, 740)
             self.view.evaluate_javascript(
-                f'document.querySelector(\'nav a[href="#{view}"]\').click()',
+                f'dismissNotice("say"); document.querySelector(\'nav a[href="#{view}"]\').click()',
                 -1, None, app.ORIGIN, None, None, None,
             )
 
