@@ -353,7 +353,9 @@ sys.exit(3)
                         }
                         const full = document.querySelector('input[name="population"][value="full"]');
                         full.focus();
-                        if (!full.matches(':focus-visible')) throw new Error('Population filter has no keyboard focus.');
+                        if (document.activeElement !== full || getComputedStyle(full.closest('label')).outlineStyle !== 'solid') {
+                          throw new Error('Population filter has no visible focus.');
+                        }
                         full.click();
                         await waitFor('#bstatus span', '3 servers');
                         document.querySelector('input[name="population"][value="none"]').click();

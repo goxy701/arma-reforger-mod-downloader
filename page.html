@@ -137,6 +137,8 @@ details.card:not([open]){padding-bottom:0}
 .population-options label:hover{background:var(--hover)}
 .population-options label:has(input:checked){background:var(--selected);border-color:var(--accent);color:var(--ink)}
 .population-options input{accent-color:var(--accent);width:15px;height:15px;min-height:0;margin:0}
+.population-options label:focus-within{outline:2px solid var(--focus);outline-offset:2px}
+.population-options label:focus-within input{outline:none}
 .pager,.result-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .pager{justify-content:center;margin-top:12px}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
