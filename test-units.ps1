@@ -879,13 +879,16 @@ $script:fixtureComplete = $false
   } $Cfg | Out-Null
   Check 'a full-sized transfer still in temp stays queued' ((Get-Status).queue.Count -eq 2)
   Remove-Item -LiteralPath $tempDir
-  Check 'an older installed revision stays queued' ((Get-Status).queue.Count -eq 2)
+  $beforeCompletion = Get-Status
+  Check 'an older installed revision stays queued' ($beforeCompletion.queue.Count -eq 2)
   [IO.File]::WriteAllText($meta, ([IO.File]::ReadAllText($meta).Replace('1.0.0', '2.0.0')))
   $completed = Get-Status
   Check 'the next status poll counts the finished mod before the full library scan' (
     $completed.doneCount -eq 1 -and $completed.queue.Count -eq 1 -and
     $completed.queue[0].id -eq '0011223344556677' -and 'ABCDEF0123456789' -in $completed.installedIds)
-  Check 'recent downloads change on the same poll as the queue' ($completed.recentRev -match 'ABCDEF0123456789')
+  $recentDownloads = @(Get-RecentDownloads (Get-StatusInventory))
+  Check 'recent downloads change on the same poll as the queue' (
+    $completed.recentRev -ne $beforeCompletion.recentRev -and $recentDownloads[0].id -eq 'ABCDEF0123456789')
 }
 $null = Invoke-ClearQueue
 $start = Invoke-StartQueue
