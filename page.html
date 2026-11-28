@@ -749,6 +749,15 @@ function playerCount(server){
  if(server.players==null||server.maxPlayers==null)return 'Players unknown';
  return Number(server.players)+' / '+Number(server.maxPlayers);
 }
+function serverQueueLabel(server){
+ if(!server.online)return '';
+ const capacity=Number(server.maxPlayers);
+ const full=capacity>0&&Number(server.players)>=capacity;
+ if(Number.isInteger(server.queue)&&server.queue>=0&&(full||server.queue>0)){
+  return server.queue.toLocaleString()+' in queue';
+ }
+ return full?'Queue not reported':'';
+}
 function populationBar(server){
  const max=Number(server.maxPlayers),players=Number(server.players);
  return server.online&&server.players!=null&&max>0?'<progress class="population" max="'+max+'" value="'+Math.max(0,Math.min(players,max))+'" aria-label="Server population"></progress>':'';
@@ -761,11 +770,12 @@ function renderBrowse(){
   const tags=[v.official?'Official':'',v.locked?'Protected':'',v.tracked?'Tracked':''].filter(Boolean);
   const mods=v.modCount===0?'Vanilla':v.modCount!=null?resultCount(v.modCount,'mod'):'Unknown';
   const name=actionButton(v.name||'Unnamed server','server-details',v.id,'text-button');
+  const queue=serverQueueLabel(v);
   return '<article class="server-row"><div class="server-name">'+cover(v.image,v.scenarioName||v.name,'',index<4)+'<div>'+name+
    '<span class="subline">'+esc(v.scenarioName||'Unknown scenario')+'</span></div></div>'+
    '<div>'+esc(regionLabel(v.region))+'<span class="subline">'+esc(platformLabel(v))+'</span>'+
    (regionPing(v.region)?'<span class="subline">'+regionPing(v.region)+'</span>':'')+'</div>'+
-   '<div class="server-pop">'+esc(playerCount(v))+populationBar(v)+'</div><div><span>'+esc(mods)+'</span>'+
+   '<div class="server-pop">'+esc(playerCount(v))+populationBar(v)+(queue?'<span class="subline">'+esc(queue)+'</span>':'')+'</div><div><span>'+esc(mods)+'</span>'+
    (tags.length?'<span class="subline">'+tags.join(' · ')+'</span>':'')+'</div>'+
    '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+'</div></article>';
  }).join('');
@@ -821,7 +831,7 @@ function serverOverview(server,actions=''){
  const population=server.online&&server.players!=null&&server.maxPlayers!=null?playerCount(server)+' players':playerCount(server);
  return '<section class="inspection-summary">'+cover(server.image,server.scenarioName||server.name)+
   '<div><h3>'+esc(server.scenarioName||'Unknown scenario')+'</h3>'+factList([
-   regionLabel(server.region),regionPing(server.region),platformLabel(server),population,server.queue>0?server.queue+' waiting':'',
+   regionLabel(server.region),regionPing(server.region),platformLabel(server),population,serverQueueLabel(server),
    server.official===true?'Official':server.official===false?'Community':'',server.locked?'Password protected':'',
    server.battleye===true?'BattlEye enabled':server.battleye===false?'BattlEye disabled':'',server.gameVersion?'Game '+server.gameVersion:''])+
   populationBar(server)+(actions?'<div class="detail-tools">'+actions+'</div>':'')+'</div></section>';

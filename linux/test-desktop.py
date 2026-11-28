@@ -19,7 +19,7 @@ MOD_ID = "BBBBBBBBBBBBBBBB"
 INVITE = urlsafe_b64encode(json.dumps({"id": SERVER_ID, "inviteToken": ""}).encode()).decode().rstrip("=")
 SERVER = {
     "id": SERVER_ID, "name": "North Coast | Conflict", "scenarioName": "Conflict - Everon",
-    "players": 87, "maxPlayers": 128, "region": "london", "platforms": ["pc", "xbox", "psn"],
+    "players": 128, "maxPlayers": 128, "queue": 7, "region": "london", "platforms": ["pc", "xbox", "psn"],
     "modCount": 1, "online": True, "battlEye": True, "joinable": True,
     "joinUrl": f"steam://run/1874880//{INVITE}/",
     "mods": [{"id": MOD_ID, "name": "Field Radio", "version": "1.4.0", "size": 1048576}],
@@ -32,12 +32,12 @@ MOD = {
 }
 SERVERS = [SERVER] + [
     {**SERVER, "id": f"11111111-1111-1111-1111-{index:012d}", "name": name, "scenarioName": scenario,
-     "region": region, "players": players, "modCount": count}
-    for index, (name, scenario, region, players, count) in enumerate([
-        ("Everon Public Conflict", "Conflict - Everon", "frankfurt", 71, 0),
-        ("Coastal Rangers", "Combat Ops - Arland", "new_york", 48, 12),
-        ("Midsummer Operations", "Game Master - Everon", "miami", 36, 24),
-        ("Northern Sectors", "Conflict - Arland", "london", 24, 8),
+     "region": region, "players": players, "queue": queue, "modCount": count}
+    for index, (name, scenario, region, players, queue, count) in enumerate([
+        ("Everon Public Conflict", "Conflict - Everon", "frankfurt", 128, 0, 0),
+        ("Coastal Rangers", "Combat Ops - Arland", "new_york", 128, None, 12),
+        ("Midsummer Operations", "Game Master - Everon", "miami", 36, 0, 24),
+        ("Northern Sectors", "Conflict - Arland", "london", 24, None, 8),
     ], start=2)
 ]
 MODS = [MOD,
@@ -346,11 +346,17 @@ sys.exit(3)
                         const server = await waitFor('#bs [data-id="' + serverId + '"]');
                         if (!server.textContent.includes('North Coast')) throw new Error('Server name changed.');
                         if (document.querySelector('#bstatus span').textContent !== '5 servers') throw new Error('Server count label is incorrect.');
+                        const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
+                        if (!counts[0].includes('7 in queue') || !counts[1].includes('0 in queue') ||
+                            !counts[2].includes('Queue not reported') || counts[3].includes('queue')) {
+                          throw new Error('Server queue counts are incorrect.');
+                        }
                         const star=document.querySelector('#bs [data-action="favorite-server"][data-id="'+serverId+'"]');
                         star.click();
                         await waitFor('#bs [data-action="favorite-server"][data-id="'+serverId+'"][aria-pressed="true"]');
                         server.click();
                         await waitFor('#historyPlot canvas');
+                        await waitFor('#inspection .fact-list', '7 in queue');
                         const filter = await waitFor('#serverModFilter');
                         filter.value = 'nothing matches';
                         filter.dispatchEvent(new Event('input', {bubbles:true}));
@@ -383,10 +389,12 @@ sys.exit(3)
                         await waitFor('#recentServerList [data-action="join-server"][data-id="'+serverId+'"]');
                         const tracked = await waitFor('#srv [data-server="' + serverId + '"]');
                         tracked.open=true;
-                        await waitFor('#srv .library-preview', '87 / 128 players');
+                        await waitFor('#srv .library-preview', '128 / 128 players');
                         const preview=document.querySelector('#srv .library-preview');
                         if (!preview.textContent.includes('Conflict - Everon') || !preview.textContent.includes('London') ||
-                            !preview.textContent.includes('PlayStation')) throw new Error('The saved server preview is incomplete.');
+                            !preview.textContent.includes('PlayStation') || !preview.textContent.includes('7 in queue')) {
+                          throw new Error('The saved server preview is incomplete.');
+                        }
                         document.querySelector('#srv [data-action="server-details"]').click();
                         await waitFor('#historyPlot canvas');
                         document.getElementById('inspection').close();
