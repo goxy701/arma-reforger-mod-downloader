@@ -154,7 +154,11 @@ try {
   $restartedStatus = Invoke-SessionProbe $token '/status' -ReadOnly
   Check 'a replacement status worker reads the active folder and shares the token' (
     $restartedStatus.addonsB -eq 8 -and $restartedStatus.tok -eq $token)
-  $next = Invoke-SessionProbe ([guid]::NewGuid().ToString('N'))
+  $nextToken = [guid]::NewGuid().ToString('N')
+  $standaloneStatus = Invoke-SessionProbe $nextToken '/status' -ReadOnly
+  Check 'a standalone status worker with an explicit token can start before its action worker' (
+    $standaloneStatus.tok -eq $nextToken)
+  $next = Invoke-SessionProbe $nextToken
   Check 'a new desktop session applies the staged folder' ($next.current -eq $staged.next)
 } finally {
   foreach ($job in $jobs) { Remove-Job -Job $job -Force }

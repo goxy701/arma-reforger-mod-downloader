@@ -35,31 +35,30 @@ if ($Desktop) {
     if ($sessionToken -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid desktop session token.' }
     $token = $sessionToken
   }
-  if ($ReadOnly) {
-    # Both workers use the same download folder until the desktop session ends.
+  $saved = if ($sessionToken) { Read-Json $tokenFile $null }
+  if ($ReadOnly -and !$sessionToken) {
+    # The command-line read-only worker waits for a fresh action worker session.
     $startedUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $accepted = $false
     for ($i = 0; $i -lt 600; $i++) {
       $saved = Read-Json $tokenFile $null
-      $matchingSession = if ($sessionToken) { $saved.token -ceq $sessionToken }
-        else { $saved.token -and [long]$saved.written -ge ($startedUnix - 2) }
-      if ($matchingSession -and $null -ne $saved.downloadRoot) {
+      if ($saved.token -and [long]$saved.written -ge ($startedUnix - 2) -and $null -ne $saved.downloadRoot) {
         $token = [string]$saved.token
-        $env:RFMM_DOWNLOAD_ROOT = [string]$saved.downloadRoot
         $accepted = $true
         break
       }
       Start-Sleep -Milliseconds 100
     }
     if (-not $accepted) { throw 'The downloader token is not ready. Reopen the app.' }
+  }
+  # A worker restarted by the desktop host keeps the same session folder.
+  if ($saved.token -ceq $token -and $null -ne $saved.downloadRoot) {
+    $env:RFMM_DOWNLOAD_ROOT = [string]$saved.downloadRoot
   } else {
-    $saved = if ($sessionToken) { Read-Json $tokenFile $null }
-    if ($saved.token -ceq $token -and $null -ne $saved.downloadRoot) {
-      $env:RFMM_DOWNLOAD_ROOT = [string]$saved.downloadRoot
-    } else {
-      $folder = Read-Json $DownloadFolderFile $null
-      if ($folder) { $env:RFMM_DOWNLOAD_ROOT = [string]$folder.root }
-    }
+    $folder = Read-Json $DownloadFolderFile $null
+    if ($folder) { $env:RFMM_DOWNLOAD_ROOT = [string]$folder.root }
+  }
+  if (!$ReadOnly) {
     Save-Json @{ token = $token; written = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
       downloadRoot = [string]$env:RFMM_DOWNLOAD_ROOT } $tokenFile
   }
