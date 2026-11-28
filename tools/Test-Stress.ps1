@@ -140,6 +140,18 @@ while ($listener.IsListening) {
         @{ id = $fx.serverId; name = $fx.serverName; region = 'new_york'; platforms = @('pc','psn')
            online = $false; passwordProtected = $true; scenarioName = 'Test'; modCount = $fx.mods.Count }
       ) } | ConvertTo-Json -Depth 5
+    } elseif ($path -eq '/v2/servers' -and $query['search'] -eq 'Population fixture' -and
+        $query['perPage'] -eq '100' -and $query['online'] -eq 'true' -and $query['sort'] -eq 'name') {
+      $page = [int]$query['page']
+      $rows = @(if ($page -eq 6) {
+        foreach ($index in 10..34) {
+          @{ id = ('00000000-0000-0000-0000-{0:D12}' -f $index); name = "Full $index"; players = 60; maxPlayers = 60; online = $true }
+        }
+      } else {
+        $players = @(0,20,40,59,$null)[$page-1]
+        @{ id = ('00000000-0000-0000-0000-{0:D12}' -f $page); name = "Population $page"; players = $players; maxPlayers = 60; online = $true }
+      })
+      $body = @{ meta = @{ totalServers = 30; totalPages = 6; currentPage = $page }; data = $rows } | ConvertTo-Json -Depth 5
     } elseif ($path -eq '/v2/servers') {
       $body = @{ meta = @{ totalServers = 1; totalPages = 1; currentPage = 1 }; data = @(
         @{ id = $fx.serverId; name = $fx.serverName; players = 3; maxPlayers = 60; online = $true; modCount = $fx.mods.Count }
@@ -247,6 +259,21 @@ Check 'server history returns the requested range' ($history.status -eq 200 -and
 $vanilla = Ask $main "/browse-server?id=$($fixture.vanillaId)"
 Check 'a vanilla server has an empty public mod list' ($vanilla.status -eq 200 -and $vanilla.json.hasModList -and $vanilla.json.mods.Count -eq 0)
 Check 'regional ping requires the action token' ((Ask $main '/measure-ping' 'POST').status -eq 403)
+$population = '/browse?q=Population%20fixture&sort=name&population=none&population=full'
+Check 'population filtering yields between batches when matches are on later pages' ((Ask $main $population).json.pending -eq $true)
+$populationFirst = Ask $main $population
+Check 'multiple population bands are applied before pagination' ($populationFirst.json.total -eq 26 -and
+  $populationFirst.json.pages -eq 2 -and $populationFirst.json.servers.Count -eq 24 -and $populationFirst.json.servers[0].players -eq 0) $populationFirst.body
+$populationNext = Ask $main ($population+'&page=2')
+Check 'a second filtered page includes only remaining matches' ($populationNext.json.page -eq 2 -and
+  $populationNext.json.servers.Count -eq 2 -and @($populationNext.json.servers | Where-Object players -ne 60).Count -eq 0) $populationNext.body
+foreach ($band in 'low','medium','high') {
+  $number = @{low=20; medium=40; high=59}[$band]
+  $filter = "/browse?q=Population%20fixture&sort=name&population=$band"
+  $null = Ask $main $filter
+  $bandResult = Ask $main $filter
+  Check "population classifies $number of 60 as $band" ($bandResult.json.total -eq 1 -and $bandResult.json.servers[0].players -eq $number) $bandResult.body
+}
 $catalog = Ask $main '/search-mods'
 Check 'Workshop opens a populated catalogue without a search query' ($catalog.status -eq 200 -and $catalog.json.mods.Count -eq 3)
 $filtered = Ask $main '/search-mods?q=Alpha+%26+co&tags=WEAPONS,TERRAINS&page=2&sort=largest'

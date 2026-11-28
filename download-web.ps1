@@ -343,6 +343,7 @@ function Invoke-DashboardRequest($ctx) {
       }
       '/browse' {
         $result = Get-Browse $ctx.Request.QueryString
+        if ($result.pending) { Write-DirectoryJson $ctx.Response $result; return }
         $tracked = @($serverList.id)
         foreach ($row in $result.servers) { $row.tracked = $row.id -in $tracked }
         Write-DirectoryJson $ctx.Response $result

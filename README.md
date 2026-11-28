@@ -20,6 +20,8 @@ To use a custom folder in the game, copy the Steam launch option shown under **D
 
 Open **Servers** to search by name or scenario and filter by region, platform, mod support, and more. Select a server to see its player history and exact reported mod versions. **Track & queue mod list** adds missing mods to **Downloads**. You can save a preset from **Library** after downloads finish and the game is closed.
 
+Select one or more **Population** options to filter online servers. **None** means empty and **Full** means at capacity. **Low**, **Medium**, and **High** divide the space between into thirds.
+
 Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. **Measure regional ping** checks the directory's regional ping sites from your device.
 
 Use the star in **Servers** to save a favorite. **Library** shows favorites and recent Steam joins started from the app.
@@ -40,7 +42,7 @@ The dashboard with sample data.
 
 ![Active download progress, transfer speed, and queue](docs/screenshots/downloads.png)
 
-![Live server browser with region, platform, and mod filters](docs/screenshots/servers.png)
+![Live server browser with population, region, platform, and mod filters](docs/screenshots/servers.png)
 
 ![Workshop search with category and tag filters](docs/screenshots/discover.png)
 

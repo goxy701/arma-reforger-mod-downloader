@@ -1212,14 +1212,66 @@ function Get-ServerPreview($Server) {
     joinable = [bool]($Server.online -and $Server.joinable -ne $false -and $Server.joinUrl)
   }
 }
+function Get-ServerPopulation($Server) {
+  if (!$Server.online -or $null -eq $Server.players -or $Server.players -lt 0) { return }
+  if ($Server.players -eq 0) { return 'none' }
+  if ($Server.maxPlayers -le 0) { return }
+  if ($Server.players -ge $Server.maxPlayers) { return 'full' }
+  if ($Server.players * 3 -le $Server.maxPlayers) { return 'low' }
+  if ($Server.players * 3 -le $Server.maxPlayers * 2) { return 'medium' }
+  'high'
+}
+function Get-PopulationPage([string]$Resource, [string[]]$Bands, [int]$Page, [switch]$Refresh) {
+  $key = $Resource + ':' + ($Bands -join ',')
+  $scan = $script:populationBrowse
+  if ($Refresh -or !$scan -or $scan.key -ne $key -or $scan.expires -lt [datetime]::UtcNow) {
+    $scan = @{ key = $key; rows = [Collections.Generic.List[object]]::new(); seen = @{}
+               next = 1; last = 1; dataset = $null; refresh = [bool]$Refresh }
+    $script:populationBrowse = $scan
+  }
+  $scan.expires = [datetime]::UtcNow.AddSeconds(60)
+  # Keep each request short so the desktop action worker can serve other commands between batches.
+  $wanted = $Page * 24 + 1
+  for ($step = 0; $step -lt 5 -and $scan.next -le $scan.last -and $scan.rows.Count -lt $wanted; $step++) {
+    $batchResource = "$Resource&perPage=100&page=$($scan.next)"
+    $cached = $script:directoryCache[$batchResource]
+    # Large searches can exceed the directory's burst allowance.
+    if ($scan.next -gt 15 -and ($scan.refresh -or !$cached -or $cached.expires -le [datetime]::UtcNow)) {
+      Start-Sleep -Milliseconds 1050
+    }
+    $batch = Get-DirectoryResponse $batchResource 60 -Refresh:$scan.refresh
+    if ($scan.next -eq 1) {
+      $scan.last = [int]$batch.meta.totalPages
+      $scan.dataset = $batch.dataset
+    }
+    foreach ($server in $batch.data) {
+      if (!(Test-DirectoryServerId $server.id) -or $scan.seen.ContainsKey($server.id)) { continue }
+      $scan.seen[$server.id] = $true
+      if ((Get-ServerPopulation $server) -in $Bands) { $scan.rows.Add($server) }
+    }
+    if ($Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and
+        @($batch.data | Where-Object { $null -ne $_.players -and $_.players -eq 0 }).Count) {
+      $scan.last = $scan.next
+    }
+    $scan.next++
+  }
+  $complete = $scan.next -gt $scan.last
+  if (!$complete -and $scan.rows.Count -lt $wanted) { return @{ pending = $true } }
+  $pages = if ($complete) { [int][Math]::Ceiling($scan.rows.Count / 24.0) } else { $null }
+  if ($complete) { $Page = [Math]::Min($Page,[Math]::Max(1,$pages)) }
+  @{ data = @($scan.rows | Select-Object -Skip (($Page - 1)*24) -First 24)
+     meta = @{ totalServers = $scan.rows.Count; totalPages = $pages; currentPage = $Page }; dataset = $scan.dataset }
+}
 function Get-Browse($Query) {
   $page = Get-DirectoryPage $Query
   $sort = [string]$Query['sort']
   if ($sort -notin 'players','name','newest','lastSeen') { $sort = 'players' }
-  $resource = "servers?perPage=24&page=$page&sort=$sort"
+  $bands = @(([string]$Query['population'] -split ',') | Where-Object { $_ -in 'none','low','medium','high','full' } | Sort-Object -Unique)
+  $resource = "servers?sort=$sort"
   $online = [string]$Query['online']
+  if ($bands.Count -and $online -eq 'false') { return @{ servers = @(); total = 0; pages = 0; page = 1 } }
   if ($online -eq 'false') { $resource += '&includeOffline=true&online=false' }
-  elseif ($online -eq 'all') { $resource += '&includeOffline=true' }
+  elseif ($online -eq 'all' -and !$bands.Count) { $resource += '&includeOffline=true' }
   else { $resource += '&includeOffline=false&online=true' }
   $search = ([string]$Query['q']).Trim()
   if ($search) { $resource += "&search=$([uri]::EscapeDataString($search.Substring(0, [Math]::Min($search.Length, 120))))" }
@@ -1230,7 +1282,13 @@ function Get-Browse($Query) {
   foreach ($filter in 'official','hasMods','battleye','locked') {
     if ($Query[$filter] -in 'true','false') { $resource += "&$filter=$($Query[$filter].ToLowerInvariant())" }
   }
-  $r = Get-DirectoryResponse $resource -Refresh:($Query['refresh'] -eq '1')
+  $refresh = $Query['refresh'] -eq '1'
+  if ($bands.Count) {
+    $r = Get-PopulationPage $resource $bands $page -Refresh:$refresh
+    if ($r.pending) { return $r }
+  } else {
+    $r = Get-DirectoryResponse "$resource&perPage=24&page=$page" -Refresh:$refresh
+  }
   $rows = @(foreach ($server in $r.data) {
     if (!(Test-DirectoryServerId $server.id)) { continue }
     $script:browserServers[$server.id] = [DateTime]::UtcNow.AddMinutes(30)
@@ -1241,7 +1299,7 @@ function Get-Browse($Query) {
     $script:browserServers = @{}
     foreach ($server in $recent) { $script:browserServers[$server.Key] = $server.Value }
   }
-  @{ servers = $rows; total = [int]$r.meta.totalServers; pages = [int]$r.meta.totalPages
+  @{ servers = $rows; total = [int]$r.meta.totalServers; pages = $r.meta.totalPages
      page = if ($r.meta.currentPage) { [int]$r.meta.currentPage } else { $page }
      dataset = $r.dataset | Select-Object warming, stale, lastCollectionAt, snapshotAgeSeconds }
 }

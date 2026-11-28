@@ -37,7 +37,7 @@ SERVERS = [SERVER] + [
         ("Everon Public Conflict", "Conflict - Everon", "frankfurt", 128, 0, 0),
         ("Coastal Rangers", "Combat Ops - Arland", "new_york", 128, None, 12),
         ("Midsummer Operations", "Game Master - Everon", "miami", 36, 0, 24),
-        ("Northern Sectors", "Conflict - Arland", "london", 24, None, 8),
+        ("Northern Sectors", "Conflict - Arland", "london", 0, None, 8),
     ], start=2)
 ]
 MODS = [MOD,
@@ -343,7 +343,7 @@ sys.exit(3)
                       async function checkDirectory() {
                         document.querySelector('nav a[href="#servers"]').click();
                         const serverId = '11111111-1111-1111-1111-111111111111';
-                        const server = await waitFor('#bs [data-id="' + serverId + '"]');
+                        let server = await waitFor('#bs [data-id="' + serverId + '"]');
                         if (!server.textContent.includes('North Coast')) throw new Error('Server name changed.');
                         if (document.querySelector('#bstatus span').textContent !== '5 servers') throw new Error('Server count label is incorrect.');
                         const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
@@ -351,11 +351,23 @@ sys.exit(3)
                             !counts[2].includes('Queue not reported') || counts[3].includes('queue')) {
                           throw new Error('Server queue counts are incorrect.');
                         }
+                        const full = document.querySelector('input[name="population"][value="full"]');
+                        full.focus();
+                        if (!full.matches(':focus-visible')) throw new Error('Population filter has no keyboard focus.');
+                        full.click();
+                        await waitFor('#bstatus span', '3 servers');
+                        document.querySelector('input[name="population"][value="none"]').click();
+                        await waitFor('#bstatus span', '4 servers');
+                        document.getElementById('serverFilters').reset();
+                        await waitFor('#bstatus span', '5 servers');
+                        server = await waitFor('#bs [data-id="' + serverId + '"]');
                         const star=document.querySelector('#bs [data-action="favorite-server"][data-id="'+serverId+'"]');
                         star.click();
                         await waitFor('#bs [data-action="favorite-server"][data-id="'+serverId+'"][aria-pressed="true"]');
                         server.click();
-                        await waitFor('#historyPlot canvas');
+                        const chart = await waitFor('#historyPlot canvas');
+                        if (!chart.getContext('2d').getImageData(0,0,chart.width,chart.height).data.some(
+                            (value,index) => index % 4 === 3 && value > 0)) throw new Error('Server history chart is blank.');
                         await waitFor('#inspection .fact-list', '7 in queue');
                         const filter = await waitFor('#serverModFilter');
                         filter.value = 'nothing matches';
