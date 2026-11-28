@@ -356,7 +356,9 @@ sys.exit(3)
                         if (document.activeElement !== full) {
                           throw new Error('Population checkbox did not take focus. Focus is on ' + document.activeElement.tagName);
                         }
-                        if (getComputedStyle(full.closest('label')).outlineStyle !== 'solid') throw new Error('Population checkbox focus ring is missing.');
+                        if (full.matches(':focus') && getComputedStyle(full).outlineStyle !== 'solid') {
+                          throw new Error('Population checkbox focus ring is missing.');
+                        }
                         full.click();
                         await waitFor('#bstatus span', '3 servers');
                         document.querySelector('input[name="population"][value="none"]').click();

@@ -137,8 +137,7 @@ details.card:not([open]){padding-bottom:0}
 .population-options label:hover{background:var(--hover)}
 .population-options label:has(input:checked){background:var(--selected);border-color:var(--accent);color:var(--ink)}
 .population-options input{accent-color:var(--accent);width:15px;height:15px;min-height:0;margin:0}
-.population-options label:focus-within{outline:2px solid var(--focus);outline-offset:2px}
-.population-options label:focus-within input{outline:none}
+.population-options input:focus{outline:2px solid var(--focus);outline-offset:2px}
 .pager,.result-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .pager{justify-content:center;margin-top:12px}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
@@ -346,11 +345,11 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <div class="view-head"><h2>Workshop</h2></div>
  <form id="workshopFilters" class="panel">
   <label class="search-label" for="mq">Find mods</label>
-  <div class="search"><input id="mq" name="q" type="search" maxlength="120" placeholder="Name, author, or 16-character mod ID"><button type="submit">Search</button></div>
+  <div class="search"><input id="mq" name="q" type="search" maxlength="120" placeholder="Name, author, or mod ID"><button type="submit">Search</button></div>
   <div class="mod-filters">
    <label>Sort by<select name="sort"><option value="popularity">Popular</option><option value="recently-updated">Recently updated</option><option value="newest">Newest</option><option value="highest-rated">Highest rated</option><option value="most-rated">Most rated</option><option value="subscribers">Most subscribed</option><option value="largest">Largest</option><option value="name">Name</option></select></label>
    <label>Category<select name="category"><option value="">All categories</option><option value="WEAPONS">Weapons</option><option value="VEHICLES">Vehicles</option><option value="TERRAINS">Terrains</option><option value="SCENARIOS_MP">Multiplayer scenarios</option><option value="SCENARIOS_SP">Single-player scenarios</option><option value="SYSTEMS">Systems</option><option value="CHARACTERS">Characters</option><option value="EFFECTS">Effects</option><option value="PROPS">Props</option></select></label>
-   <label>Tags<input name="tags" maxlength="160" placeholder="Comma-separated tags"></label>
+   <label>Tags<input name="tags" maxlength="160" placeholder="Comma-separated"></label>
    <button class="mini" type="reset">Reset filters</button>
   </div>
  </form>
