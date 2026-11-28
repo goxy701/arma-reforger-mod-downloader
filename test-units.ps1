@@ -330,15 +330,16 @@ try {
   $id = '12345678-1234-1234-1234-123456789abc'
   $other = '12345678-1234-1234-1234-123456789def'
   $serverList = @(@{ id = $id })
+  $ServerCollectionFile = Join-Path $tmp 'unused-server-collection.json'
   $ApiBase = 'https://example.invalid/v2'
   function Invoke-WorkshopApi { @{ server = @{ id = $id; online = $true; joinable = $true; joinUrl = $inviteUrl } } }
   $json = @{ id = $other; inviteToken = '' } | ConvertTo-Json -Compress
   $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)).TrimEnd('=').Replace('+','-').Replace('/','_')
   $inviteUrl = "steam://run/1874880//$encoded/"
-  $rejected = try { $null = Get-LibraryJoinUrl $id; $false } catch { $_.Exception.Message -match 'match this server' }
+  $rejected = try { $null = Get-LibraryJoin $id; $false } catch { $_.Exception.Message -match 'match this server' }
   Check 'Steam invites for a different server are rejected' $rejected
   $inviteUrl = "steam://run/1874880//$encoded/%20-console"
-  $rejected = try { $null = Get-LibraryJoinUrl $id; $false } catch { $_.Exception.Message -match 'valid Steam invite' }
+  $rejected = try { $null = Get-LibraryJoin $id; $false } catch { $_.Exception.Message -match 'valid Steam invite' }
   Check 'Steam invite launch arguments are rejected' $rejected
 }
 

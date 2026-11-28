@@ -554,6 +554,52 @@ function Merge-NewWorkshopSizes($Mods) {
 function Read-TrackedServers {
   (Read-Json $ServersPath ([pscustomobject]@{ servers = @() })).servers
 }
+function Get-DownloadLocation {
+  $saved = Read-Json $DownloadFolderFile $null
+  $next = if ($saved.root) { [IO.Path]::Combine([string]$saved.root,'addons') } else { Get-DefaultAddons $DsProfile }
+  $steamRoot = Split-Path -Parent $next
+  if ($IsLinux) { $steamRoot = 'Z:' + $steamRoot.Replace('/','\') }
+  if ($steamRoot.EndsWith('\')) { $steamRoot += '.' }
+  @{ current = $Addons; next = $next; custom = [bool]$saved.root
+     steamOption = if ($saved.root) { '-addonDownloadDir "' + $steamRoot + '"' } else { '' } }
+}
+function Set-DownloadLocation([string]$Folder) {
+  if (!$Folder -or $Folder -match '["\x00-\x1f]' -or
+      ($IsLinux -and (!$Folder.StartsWith('/') -or $Folder.Contains('\'))) -or
+      (!$IsLinux -and $Folder -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^?.\\][^\\]*\\[^\\]+(?:\\|$))')) {
+    throw 'Choose an existing folder with a supported absolute path.'
+  }
+  $root = Get-NormalizedFilePath $Folder
+  if (![IO.Directory]::Exists($root)) { throw 'The selected folder is unavailable.' }
+  if ((Split-Path -Leaf $root) -ceq 'addons' -or (!$IsLinux -and (Split-Path -Leaf $root) -eq 'addons')) {
+    $root = Split-Path -Parent $root
+  }
+  $addons = [IO.Path]::Combine($root,'addons')
+  $comparison = if ($IsLinux) { [StringComparison]::Ordinal } else { [StringComparison]::OrdinalIgnoreCase }
+  $managed = @($DsProfile, $Data, (Join-Path $Root 'armar-server'), (Join-Path $Root 'steamcmd'))
+  if (!$IsLinux) {
+    $local = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Reforger Mod Downloader'
+    $managed += @((Join-Path $local 'app'), (Join-Path $local 'webview'))
+  }
+  $separator = [IO.Path]::DirectorySeparatorChar
+  foreach ($path in $managed) {
+    $path = (Get-NormalizedFilePath $path).TrimEnd($separator)
+    if ($addons.Equals($path,$comparison) -or $addons.StartsWith($path+$separator,$comparison) -or
+        $path.StartsWith($addons+$separator,$comparison)) { throw 'Choose a folder outside the downloader data and engine folders.' }
+  }
+  for ($entry = [IO.DirectoryInfo]::new($addons); $entry; $entry = $entry.Parent) {
+    $item = Get-Item -LiteralPath $entry.FullName -Force -ErrorAction SilentlyContinue
+    if ($item -and (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+      throw 'Choose a regular folder with an addons folder that is not a link.'
+    }
+  }
+  [void][IO.Directory]::CreateDirectory($addons)
+  $probe = Join-Path $addons ('.rfmm-' + [guid]::NewGuid().ToString('N') + '.tmp')
+  $stream = [IO.FileStream]::new($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+  $stream.Dispose()
+  if ($addons.Equals((Get-DefaultAddons $DsProfile),$comparison)) { $root = '' }
+  Save-Json @{ root = $root } $DownloadFolderFile
+}
 function Save-TrackedServers($ServerRows) {
   Save-Json @{ servers = @($ServerRows) } $ServersPath 6
   $script:serverList = @($ServerRows)
@@ -1247,9 +1293,29 @@ function Measure-ServerRegions {
   $script:regionLatency = @{ expires = $now.AddSeconds(45); response = $response }
   $response
 }
-function Get-LibraryJoinUrl([string]$Id, [switch]$Browser) {
+function Get-ServerCollection {
+  $saved = Read-Json $ServerCollectionFile $null
+  @{ favorites = @($saved.favorites | Where-Object { Test-DirectoryServerId $_.id })
+     recent = @($saved.recent | Where-Object { Test-DirectoryServerId $_.id }) }
+}
+function Save-ServerCollectionEntry($Entry, [string]$Id, [switch]$Recent) {
+  $lock = Lock-WorkshopState $Data
+  try {
+    $saved = Get-ServerCollection
+    $key = if ($Recent) { 'recent' } else { 'favorites' }
+    $rows = @($saved[$key] | Where-Object id -ne $Id)
+    if ($Entry) { $rows = @($Entry) + $rows }
+    if ($Recent) { $rows = @($rows | Select-Object -First 25) }
+    $saved[$key] = $rows
+    Save-Json $saved $ServerCollectionFile
+    $saved
+  } finally { Unlock-WorkshopState $lock }
+}
+function Get-LibraryJoin([string]$Id, [switch]$Browser) {
+  $collection = Get-ServerCollection
   if (!(Test-DirectoryServerId $Id) -or
-      ($Id -notin $serverList.id -and (!$Browser -or $script:browserServers[$Id] -lt [DateTime]::UtcNow))) {
+      ($Id -notin $serverList.id -and $Id -notin $collection.favorites.id -and $Id -notin $collection.recent.id -and
+       (!$Browser -or $script:browserServers[$Id] -lt [DateTime]::UtcNow))) {
     throw 'This server is not in your Library.'
   }
   $server = (Invoke-WorkshopApi "$ApiBase/servers/$Id" -Headers $ApiH -TimeoutSec 10).server
@@ -1263,7 +1329,7 @@ function Get-LibraryJoinUrl([string]$Id, [switch]$Browser) {
   try { $invite = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($padded)) | ConvertFrom-Json }
   catch { throw 'The Steam invite could not be read.' }
   if ($invite.id -ne $Id -or $invite.inviteToken -isnot [string]) { throw 'The Steam invite does not match this server.' }
-  $url
+  @{ url = $url; server = Get-ServerPreview $server }
 }
 function Invoke-AddServer([string]$Id) {
   # Append missing server mods with their Workshop sizes.

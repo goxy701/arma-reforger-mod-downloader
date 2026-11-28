@@ -1,3 +1,4 @@
+from base64 import urlsafe_b64encode
 import importlib.machinery
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,10 +16,12 @@ from unittest.mock import Mock, patch
 
 SERVER_ID = "11111111-1111-1111-1111-111111111111"
 MOD_ID = "BBBBBBBBBBBBBBBB"
+INVITE = urlsafe_b64encode(json.dumps({"id": SERVER_ID, "inviteToken": ""}).encode()).decode().rstrip("=")
 SERVER = {
     "id": SERVER_ID, "name": "North Coast | Conflict", "scenarioName": "Conflict - Everon",
     "players": 87, "maxPlayers": 128, "region": "london", "platforms": ["pc", "xbox", "psn"],
-    "modCount": 1, "online": True, "battlEye": True,
+    "modCount": 1, "online": True, "battlEye": True, "joinable": True,
+    "joinUrl": f"steam://run/1874880//{INVITE}/",
     "mods": [{"id": MOD_ID, "name": "Field Radio", "version": "1.4.0", "size": 1048576}],
 }
 MOD = {
@@ -342,6 +345,9 @@ sys.exit(3)
                         const server = await waitFor('#bs [data-id="' + serverId + '"]');
                         if (!server.textContent.includes('North Coast')) throw new Error('Server name changed.');
                         if (document.querySelector('#bstatus span').textContent !== '5 servers') throw new Error('Server count label is incorrect.');
+                        const star=document.querySelector('#bs [data-action="favorite-server"][data-id="'+serverId+'"]');
+                        star.click();
+                        await waitFor('#bs [data-action="favorite-server"][data-id="'+serverId+'"][aria-pressed="true"]');
                         server.click();
                         await waitFor('#historyPlot canvas');
                         const filter = await waitFor('#serverModFilter');
@@ -370,6 +376,10 @@ sys.exit(3)
                         if (document.querySelector('#mstatus span').textContent !== '3 mods') throw new Error('Workshop count label is incorrect.');
                         SRVAt=0;await loadSrv();
                         document.querySelector('nav a[href="#library"]').click();
+                        const favorite = await waitFor('#favorites [data-action="join-server"][data-id="'+serverId+'"]');
+                        document.getElementById('favoriteServers').open=true;
+                        favorite.click();
+                        await waitFor('#recentServerList [data-action="join-server"][data-id="'+serverId+'"]');
                         const tracked = await waitFor('#srv [data-server="' + serverId + '"]');
                         tracked.open=true;
                         await waitFor('#srv .library-preview', '87 / 128 players');
@@ -382,6 +392,14 @@ sys.exit(3)
                         document.getElementById('checkModUpdates').click();
                         await waitFor('#availableUpdatesList li', 'Field Radio');
                         document.querySelector('nav a[href="#downloads"]').click();
+                        document.getElementById('downloadLocation').open=true;
+                        await waitFor('#currentDownloadFolder','test-game');
+                        document.querySelector('[data-action="change-download-location"]').click();
+                        await waitFor('#nextDownloadFolder','Other drive');
+                        if (!document.getElementById('currentDownloadFolder').textContent.includes('test-game') ||
+                            !document.getElementById('steamDownloadArgument').value.includes('Other drive')) {
+                          throw new Error('Changing the folder must preserve this session and show the Steam option.');
+                        }
                       }
                     })()
                 """, -1, None, app.ORIGIN, None, None, None)
@@ -426,7 +444,17 @@ sys.exit(3)
 
     test = SmokeTest()
     app.GLib.timeout_add_seconds(65, lambda: (test.quit(), False)[1])
-    test.run([sys.argv[0]])
+    destination = Path(fixture) / "Other drive"
+    destination.mkdir()
+    picker = Mock()
+    picker.run.return_value = app.Gtk.ResponseType.ACCEPT
+    picker.get_filename.return_value = str(destination)
+    with patch.object(app, "find_app_update", return_value=None), \
+         patch.object(app.Gtk.FileChooserNative, "new", return_value=picker), \
+         patch.object(app.Gio.AppInfo, "launch_default_for_uri", return_value=True) as launch:
+        test.run([sys.argv[0]])
+        if test.passed:
+            launch.assert_called_once_with(SERVER["joinUrl"], None)
     workshop.shutdown()
     workshop.server_close()
     if not test.passed:

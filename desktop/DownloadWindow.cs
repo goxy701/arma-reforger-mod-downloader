@@ -53,7 +53,7 @@ internal sealed class DownloadWindow : Form
         MinimumSize = new Size(610, 460);
         ClientSize = new Size(1024, 740);
         var menu = new MenuStrip { Dock = DockStyle.Fill, Margin = Padding.Empty };
-        var appMenu = new ToolStripMenuItem("&App");
+        var appMenu = new ToolStripMenuItem("&Settings");
         appMenu.DropDownItems.Add(checkUpdates);
         checkUpdates.Click += (sender, args) => CheckForAppUpdates(true);
         appMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -93,12 +93,20 @@ internal sealed class DownloadWindow : Form
         checkUpdates.Enabled = false;
         try
         {
-            pendingAppUpdate = await AppUpdates.CheckAsync();
+            var update = await AppUpdates.CheckAsync();
             if (IsDisposed) return;
-            if (pendingAppUpdate != null)
-                checkUpdates.Text = "Install " + pendingAppUpdate.Version.ToString(3) + " and restart";
-            else if (manual)
-                ShowUpdateMessage("You are up to date.");
+            if (update == null)
+            {
+                if (manual) ShowUpdateMessage("You are up to date.");
+                return;
+            }
+            if (!AskToUpdate(update.Version)) return;
+            manual = true;
+            var pending = await AppUpdates.PrepareAsync(update);
+            if (IsDisposed || uninstallRequested) return;
+            pendingAppUpdate = pending;
+            restartForUpdate = true;
+            Close();
         }
         catch (Exception error)
         {
@@ -115,6 +123,24 @@ internal sealed class DownloadWindow : Form
         finally
         {
             if (!IsDisposed) checkUpdates.Enabled = true;
+        }
+    }
+
+    private bool AskToUpdate(Version version)
+    {
+        using (var dialog = new Form { Text = "Update available", ClientSize = new Size(390, 112),
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font })
+        {
+            var message = new Label { Text = "Version " + version.ToString(3) + " is available. Update and restart now?",
+                Location = new Point(16, 15), Size = new Size(358, 50) };
+            var skip = new Button { Text = "Skip", DialogResult = DialogResult.Cancel, Location = new Point(198, 69), AutoSize = true };
+            var update = new Button { Text = "Update", DialogResult = DialogResult.OK, Location = new Point(280, 69), AutoSize = true };
+            dialog.Controls.AddRange(new Control[] { message, skip, update });
+            dialog.CancelButton = skip;
+            dialog.AcceptButton = update;
+            dialog.ActiveControl = skip;
+            return dialog.ShowDialog(this) == DialogResult.OK;
         }
     }
 
@@ -418,6 +444,17 @@ internal sealed class DownloadWindow : Form
                     bool isStatus = args.Request.Method == "GET" && (uri.AbsolutePath == "/status" || uri.AbsolutePath == "/completed");
                     PowerShellHost host = isStatus && backendRead != null ? backendRead : backend;
                     reply = await host.SendAsync(uri.PathAndQuery, args.Request.Method);
+                    if (reply.status == 200 && args.Request.Method == "POST" && uri.AbsolutePath == "/choose-download-folder")
+                    {
+                        var location = new JavaScriptSerializer().Deserialize<DesktopAction>(reply.body);
+                        using (var picker = new FolderBrowserDialog { Description = "Choose where to store the addons folder. Applies after reopening the downloader." })
+                        {
+                            string folder = Path.GetDirectoryName(location.next);
+                            if (Directory.Exists(folder)) picker.SelectedPath = folder;
+                            if (picker.ShowDialog(this) == DialogResult.OK)
+                                reply = await host.SendAsync("/save-download-folder" + uri.Query + "&folder=" + Uri.EscapeDataString(picker.SelectedPath), "POST");
+                        }
+                    }
                     if (reply.status == 200 && args.Request.Method == "POST" &&
                         (uri.AbsolutePath == "/join-server" || uri.AbsolutePath == "/open-addons-folder"))
                     {
@@ -436,6 +473,11 @@ internal sealed class DownloadWindow : Form
                                 throw new DirectoryNotFoundException("The addons folder is unavailable.");
                         }
                         Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
+                        if (uri.AbsolutePath == "/join-server" && Regex.IsMatch(action.receipt ?? "", @"\A[0-9a-f]{32}\z"))
+                        {
+                            try { await host.SendAsync("/record-server-join" + uri.Query + "&receipt=" + action.receipt, "POST"); }
+                            catch (Exception error) { PowerShellHost.Log("Recent server: " + error.Message); }
+                        }
                         reply.body = new JavaScriptSerializer().Serialize(new { msg = action.msg });
                     }
                 }
@@ -467,6 +509,8 @@ internal sealed class DownloadWindow : Form
         public string url { get; set; }
         public string folder { get; set; }
         public string msg { get; set; }
+        public string next { get; set; }
+        public string receipt { get; set; }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs args)

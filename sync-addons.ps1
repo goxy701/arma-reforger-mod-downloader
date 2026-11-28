@@ -9,6 +9,7 @@ $addons = Join-Path $profile 'addons'
 $config = Join-Path $data 'batch1-serverconfig.json'
 
 function Sync-AddonsFolder {
+  if ($env:RFMM_DOWNLOAD_ROOT) { return $true }
   $client = Get-ClientAddons $profile
   if ($client -eq $addons) { return $true }
   if ((Get-Item -LiteralPath $addons -Force -ErrorAction SilentlyContinue).LinkType) { return $true }

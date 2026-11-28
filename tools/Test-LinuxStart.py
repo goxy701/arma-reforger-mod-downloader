@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from threading import Thread
 import time
+from urllib.parse import quote
 
 
 def wait_for(description, predicate, timeout=25):
@@ -197,6 +198,32 @@ def run(lib, root):
             assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == [valid]
             print("PASS Resume and watchdog restart each launched a new engine.")
             test_queue_completion(command, env, root, valid["modId"], logs)
+
+            stop(watchdog)
+            watchdog = None
+            pause = request(worker, replies, f"/pause?t={token}", "POST")
+            assert pause["status"] == 200, pause["body"]
+            custom = root / "Workshop downloads"
+            custom.mkdir()
+            staged = request(worker, replies, f"/save-download-folder?t={token}&folder={quote(str(custom), safe='')}", "POST")
+            assert staged["status"] == 200 and json.loads(staged["body"])["current"] == str(addons), staged
+            stop(worker)
+            replies = Queue()
+            worker = subprocess.Popen(command + ["-Desktop", "-NoHelpers"], env=env, text=True, encoding="utf-8",
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logs)
+            Thread(target=receive_lines, args=(worker.stdout, replies), daemon=True).start()
+            token = json.loads(request(worker, replies, "/status")["body"])["tok"]
+            location = json.loads(request(worker, replies, "/download-location")["body"])
+            assert location["current"] == str(custom / "addons") and addons.is_dir(), location
+            queued = json.loads(config.read_text(encoding="utf-8-sig"))
+            queued["game"]["mods"] = [valid]
+            config.write_text(json.dumps(queued), encoding="utf-8")
+            start = request(worker, replies, f"/start?t={token}", "POST")
+            assert start["status"] == 200, start["body"]
+            relocated = wait_for("Custom folder did not start the engine", lambda: next(fixture_engines(binary), None))
+            args = (Path("/proc") / str(relocated) / "cmdline").read_bytes().split(b"\0")
+            assert args[args.index(b"-addonDownloadDir") + 1] == os.fsencode(custom), args
+            print("PASS Reopening applies the custom folder to the worker and engine without moving the old addons.")
         except Exception:
             logs.seek(0)
             print(logs.read(), end="")

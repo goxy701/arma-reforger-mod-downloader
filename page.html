@@ -89,6 +89,12 @@ li:last-child{border-bottom:0}
 .download-tools{display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px 16px;padding-block:0 12px;border-bottom:1px solid var(--line)}
 .download-tools summary{color:var(--accent);font-weight:600;padding:4px 0}
 .download-tools .controls{margin-top:8px}
+.location-settings{flex:1 0 100%;min-width:0}
+.location-settings output{display:block;overflow-wrap:anywhere}
+.location-settings input{width:min(100%,620px)}
+.collection-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.favorite-button{font-size:16px;line-height:1.2}
+.favorite-button[aria-pressed="true"]{color:var(--accent)}
 #bcancel:enabled{color:#9b2d29}
 #addonsline{font-size:12px;padding:5px 0;overflow-wrap:anywhere}
 .download-lists{display:grid;gap:20px;align-items:start}
@@ -120,7 +126,7 @@ li:last-child{border-bottom:0}
 .result-head{justify-content:space-between;margin-bottom:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .browser-empty{margin:0;padding:24px 16px;color:var(--muted);overflow-wrap:anywhere}
 .server-list{background:var(--surface);border-radius:var(--radius);border:1px solid var(--line)}
-.server-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.72fr) 56px;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);min-width:0}
+.server-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.72fr) 86px;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);min-width:0}
 .server-row:last-child{border-bottom:0}
 .server-labels{background:var(--wash);font-size:12px;font-weight:650;border-radius:var(--radius) var(--radius) 0 0}
 .server-row:not(.server-labels):focus-within{background:#f6f3ee}
@@ -251,6 +257,20 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    </div>
   </details>
   <div class="dim" id="addonsline"></div>
+  <details class="desktop-only location-settings" id="downloadLocation" hidden>
+   <summary>Download location</summary>
+   <output id="currentDownloadFolder" class="dim">Loading download location…</output>
+   <div id="nextDownloadFolder" role="status" hidden></div>
+   <div class="controls">
+    <button data-action="change-download-location">Choose folder…</button>
+    <button data-action="reset-download-location" id="resetLocation" hidden>Use default</button>
+   </div>
+   <div id="steamDownloadOption" hidden>
+    <p class="dim">To use this location in Arma Reforger, add this to the game’s Steam Launch Options.</p>
+    <input id="steamDownloadArgument" aria-label="Steam launch option" readonly>
+    <button class="mini" data-action="copy-download-option">Copy</button>
+   </div>
+  </details>
  </div>
  <div id="vresNotice" class="notice" hidden><div id="vres" role="status"></div><button class="mini" type="button" data-action="dismiss" data-notice="vres">Dismiss</button></div>
  <div class="download-lists">
@@ -312,6 +332,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 <details class="card wide" open><summary><h2>Tracked servers <span id="srvcount" class="dim"></span></h2></summary>
  <div class="library-controls"><input class="f" id="fs" type="search" aria-label="Filter tracked servers" placeholder="Filter tracked servers" data-filter="srv"><button class="mini" data-action="refresh-servers">Refresh lists</button></div>
  <div id="srv" class="dim">Loading tracked servers…</div></details>
+<details class="card" id="favoriteServers"><summary><h2>Favorites <span class="dim" id="favoriteCount"></span></h2></summary><ul id="favorites"></ul></details>
+<details class="card desktop-only" id="recentServers" hidden><summary><h2>Recent servers</h2></summary>
+ <p class="dim">Steam joins started from this app.</p><ul id="recentServerList"></ul></details>
 <details class="card wide"><summary><h2>Installed mods <span id="reccount" class="dim"></span></h2></summary>
  <input class="f" id="fr" aria-label="Filter completed mods" placeholder="Filter completed mods" data-filter="rec">
  <ul id="rec"></ul></details>
@@ -333,6 +356,7 @@ function showView(){
  if(active.hash==='#servers'&&!browserLoaded)browse();
  if(active.hash==='#discover'&&!workshopLoaded)searchMods();
  if(active.hash==='#library')loadSrv();
+ if(active.hash==='#library'||active.hash==='#servers')loadServerCollection();
 }
 addEventListener('hashchange',showView);
 let T='__T__';   // refreshed from /status so an open page survives dashboard restarts
@@ -673,6 +697,50 @@ function cover(url,name,alt='',eager=false){
 function actionButton(label,action,id,classes='mini',extra=''){
  return '<button class="'+classes+'" data-action="'+action+'" data-id="'+escAttr(id)+'" '+extra+'>'+esc(label)+'</button>';
 }
+let serverCollection={favorites:[],recent:[]},loadingCollection=null;
+function favoriteButton(id){
+ const saved=serverCollection.favorites.some(server=>server.id===id);
+ return actionButton(saved?'★':'☆','favorite-server',id,'mini favorite-button',
+  'aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from favorites':'Add to favorites')+'" title="'+(saved?'Remove from favorites':'Add to favorites')+'"');
+}
+function showServerCollection(next){
+ serverCollection=next;
+ document.getElementById('favoriteCount').textContent='('+next.favorites.length+')';
+ for(const [id,rows,empty] of [
+  ['favorites',next.favorites,'No favorites yet. Use the star in Servers to save one.'],
+  ['recentServerList',next.recent,'Servers will appear here after you join through the app.']
+ ]){
+  document.getElementById(id).innerHTML=rows.length?rows.map(server=>'<li class="collection-row"><div>'+
+   actionButton(server.name||'Unnamed server','server-details',server.id,'text-button')+
+   '<span class="subline">'+esc([server.scenarioName,server.joinedAt?fmtDate(server.joinedAt,true):''].filter(Boolean).join(' · '))+'</span></div><div class="controls">'+
+   favoriteButton(server.id)+(desktopTransport?actionButton('Join','join-server',server.id,'mini'):'')+'</div></li>').join(''):'<li class="dim">'+empty+'</li>';
+ }
+ const ids=new Set(next.favorites.map(server=>server.id));
+ for(const button of document.querySelectorAll('[data-action="favorite-server"]')){
+  const saved=ids.has(button.dataset.id),label=saved?'Remove from favorites':'Add to favorites';
+  button.textContent=saved?'★':'☆';
+  button.setAttribute('aria-pressed',String(saved));button.setAttribute('aria-label',label);button.title=label;
+ }
+}
+function loadServerCollection(){
+ if(loadingCollection)return loadingCollection;
+ loadingCollection=directoryGet('/server-collection').then(showServerCollection)
+  .catch(error=>console.debug('Server collection is unavailable',error)).finally(()=>{loadingCollection=null;});
+ return loadingCollection;
+}
+async function toggleFavorite(button){
+ const remove=button.getAttribute('aria-pressed')==='true';
+ button.disabled=true;
+ try{
+  const result=await post('favorite-server?id='+encodeURIComponent(button.dataset.id)+(remove?'&remove=1':''),{quiet:true});
+  if(result?.favorites){
+   await loadingCollection;
+   const focused=document.activeElement===button;
+   showServerCollection(result);
+   if(focused&&!button.isConnected)document.querySelector('#favoriteServers summary').focus();
+  }else say(result?.error||'Could not save the favorite.',false);
+ }finally{button.disabled=false;}
+}
 function joinButton(server){
  return desktopTransport&&server.joinable?actionButton('Join','join-server',server.id,'mini primary','data-source="browser"'):'';
 }
@@ -699,7 +767,7 @@ function renderBrowse(){
    (regionPing(v.region)?'<span class="subline">'+regionPing(v.region)+'</span>':'')+'</div>'+
    '<div class="server-pop">'+esc(playerCount(v))+populationBar(v)+'</div><div><span>'+esc(mods)+'</span>'+
    (tags.length?'<span class="subline">'+tags.join(' · ')+'</span>':'')+'</div>'+
-   '<div class="server-actions">'+joinButton(v)+'</div></article>';
+   '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+'</div></article>';
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
 }
@@ -796,7 +864,7 @@ function renderServerDetails(server){
  const summary=server.hasModList
   ? (mods.length?server.haveCount+' of '+mods.length+' on disk · '+missing:'This server runs without Workshop mods.')
   : 'This server has no public mod list in the current snapshot.';
- return serverOverview(server,joinButton(server)+queue+tracked)+
+ return serverOverview(server,favoriteButton(server.id)+joinButton(server)+queue+tracked)+
   '<section id="activity" data-id="'+escAttr(server.id)+'"><div class="detail-tools"><h3>Player history</h3><label>Range <select id="historyRange"><option value="6h">6 hours</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select></label></div>'+
   '<div id="historyPlot" role="status">Loading player history…</div></section>'+
   '<section><div class="detail-tools"><h3>Server mods</h3>'+(mods.length?'<button class="mini" data-action="export-config">Copy config JSON</button>':'')+'</div><p class="dim">'+esc(summary)+'</p>'+
@@ -1065,6 +1133,23 @@ async function post(w,{quiet=false}={}){
   return res.j;
  }catch(e){if(!quiet)say("Could not reach the downloader.",false);return null;}
 }
+function showDownloadLocation(location){
+ document.getElementById('currentDownloadFolder').textContent=location.current;
+ const pending=document.getElementById('nextDownloadFolder');
+ pending.hidden=location.current===location.next;
+ pending.textContent=pending.hidden?'':'After reopening: '+location.next;
+ document.getElementById('resetLocation').hidden=!location.custom;
+ document.getElementById('steamDownloadOption').hidden=!location.steamOption;
+ document.getElementById('steamDownloadArgument').value=location.steamOption||'';
+}
+async function changeDownloadLocation(button,reset){
+ button.disabled=true;
+ try{
+  const result=await post(reset?'save-download-folder?default=1':'choose-download-folder',{quiet:true});
+  if(result?.current)showDownloadLocation(result);
+  else say(result?.error||'Could not change the download location.',false);
+ }finally{button.disabled=false;}
+}
 async function jobPoll(id){
  // a refresh runs in one background job; this asks until it is finished
  while(true){
@@ -1232,10 +1317,20 @@ document.addEventListener('click',event=>{
    return searchMods();
   }
   case 'open-addons': return post('open-addons-folder');
+  case 'change-download-location': return changeDownloadLocation(button,false);
+  case 'reset-download-location': return changeDownloadLocation(button,true);
+  case 'copy-download-option': {
+   const input=document.getElementById('steamDownloadArgument');
+   input.focus();input.select();
+   if(document.execCommand('copy'))say('Steam launch option copied.',true);
+   return;
+  }
+  case 'favorite-server': return toggleFavorite(button);
   case 'join-server':
    button.disabled=true;
    return post('join-server?id='+encodeURIComponent(id)+(source==='browser'?'&source=browser':''))
-    .then(result=>detailMessage(button,result)).finally(()=>{button.disabled=false;});
+    .then(async result=>{detailMessage(button,result);if(result&&!result.error)await loadServerCollection();})
+    .finally(()=>{button.disabled=false;});
   case 'check-updates': return post('update-mods?scope=all&check=1',{quiet:true}).then(result=>{
    if(!result||result.error)say(result?.error||'Could not reach the downloader.',false);
    else tick(true);
@@ -1283,6 +1378,8 @@ inspection.addEventListener('change',event=>{
 inspection.addEventListener('click',event=>{if(event.target.closest('a[href="#library"]'))inspection.close();});
 document.addEventListener('toggle',event=>{
  const details=event.target;
+ if(details.id==='downloadLocation'&&details.open)directoryGet('/download-location').then(showDownloadLocation)
+  .catch(()=>{document.getElementById('currentDownloadFolder').textContent='Could not load the download location.';});
  if(details.matches('details[data-server]')&&details.open&&details.isConnected)loadLibraryPreview(details);
  if(details.matches('details[data-versions-id]')&&details.open)loadVersions(details);
 },true);

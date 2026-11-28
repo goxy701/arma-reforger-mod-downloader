@@ -4,7 +4,9 @@ Browse Arma Reforger servers and Workshop mods, then queue downloads before you 
 
 You can download mods without installing the game. The downloader uses the free Arma Reforger dedicated server.
 
-On Windows, mods download straight into the game's **Documents → My Games → ArmaReforger → addons** folder. The downloader creates it on first use. Use **Open addons folder** in Library or in the Downloads queue tools.
+On Windows, mods download by default to **Documents → My Games → ArmaReforger → addons**. To use another drive or folder, open **Downloads → Download location → Choose folder**, then close and reopen the app. The picker accepts an existing **addons** folder or a folder that will contain one. Your existing files stay where they are.
+
+To use a custom folder in the game, copy the Steam launch option shown under **Download location**. Paste it into Arma Reforger’s **Properties → General → Launch Options**. Remove that option if you return to the default folder.
 
 [Download for Windows x64](https://github.com/goxy701/arma-reforger-mod-downloader/releases/latest/download/ReforgerModDownloader.exe) · [Download for Linux x64](https://github.com/goxy701/arma-reforger-mod-downloader/releases/latest/download/ReforgerModDownloader-linux-x64.tar.gz) · [Project website](https://goxy701.github.io/arma-reforger-mod-downloader/) · [Releases](https://github.com/goxy701/arma-reforger-mod-downloader/releases/latest)
 
@@ -20,9 +22,11 @@ Open **Servers** to search by name or scenario and filter by region, platform, m
 
 Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. **Measure regional ping** checks the directory's regional ping sites from your device.
 
+Use the star in **Servers** to save a favorite. **Library** shows favorites and recent Steam joins started from the app.
+
 **Workshop** searches by name, author, tag, or mod ID. Open an item for screenshots, dependencies, version history, and release notes. You can copy mod-list JSON from Workshop and server details.
 
-The **App** menu has both uninstall options. On Windows, it also has **Check for app updates**. Uninstalling keeps your game mods and presets.
+The **Settings** menu holds app updates and both uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
 In **Library**, select **Check for mod updates**, then update all or individual mods. Expand a saved server to see its current scenario, region, platforms, and player count. Open **Player history & live mods** for the full report.
 

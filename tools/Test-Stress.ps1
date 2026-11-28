@@ -263,6 +263,38 @@ Check 'Workshop release notes preserve newlines' ((Ask $main "/mod-versions?id=$
 Check 'Workshop paths reject non-IDs and invalid version segments' ((Ask $main '/mod-details?id=bad').status -ne 200 -and
   (Ask $main "/mod-versions?id=$alpha&version=%2e%2e").status -ne 200)
 
+"== favorites and recent servers"
+$favoriteId = $fixture.serverId
+Check 'saving a favorite requires the action token' ((Ask $main "/favorite-server?id=$favoriteId" 'POST').status -eq 403)
+$favorite = Ask $main "/favorite-server?id=$favoriteId&t=$tok" 'POST'
+Check 'favoriting a server leaves the download queue alone' ($favorite.status -eq 200 -and $favorite.json.favorites -is [array] -and $favorite.json.favorites[0].id -eq $favoriteId -and @(QueueIds).Count -eq 0) $favorite.body
+Check 'the favorite is persisted' ((Ask $main '/server-collection').json.favorites[0].id -eq $favoriteId)
+$openInvite = Ask $main "/join-server?id=$favoriteId&t=$tok" 'POST'
+Check 'a favorite can be joined without tracking a mod list' ($openInvite.status -eq 200 -and $openInvite.json.receipt -match '^[0-9a-f]{32}$') $openInvite.body
+Check 'an unresolved Steam launch does not appear in recent servers' (@((Ask $main '/server-collection').json.recent).Count -eq 0)
+$receipt = $openInvite.json.receipt
+$played = Ask $main "/record-server-join?receipt=$receipt&t=$tok" 'POST'
+Check 'a confirmed Steam launch becomes a recent server' ($played.status -eq 200 -and $played.json.recent -is [array] -and $played.json.recent[0].id -eq $favoriteId -and $played.json.recent[0].joinedAt) $played.body
+Check 'a launch receipt can only be recorded once' ((Ask $main "/record-server-join?receipt=$receipt&t=$tok" 'POST').status -ne 200)
+$removedFavorite = Ask $main "/favorite-server?id=$favoriteId&remove=1&t=$tok" 'POST'
+Check 'removing a favorite preserves its recent entry' ($removedFavorite.json.favorites -is [array] -and $removedFavorite.json.favorites.Count -eq 0 -and $removedFavorite.json.recent.Count -eq 1) $removedFavorite.body
+
+"== download location"
+$customRoot = Join-Path $tmp 'Chosen storage'
+$customAddons = Join-Path $customRoot 'addons'
+[void][IO.Directory]::CreateDirectory($customAddons)
+$encodedFolder = [uri]::EscapeDataString($customAddons)
+Check 'download folder changes require the action token' ((Ask $main "/save-download-folder?folder=$encodedFolder" 'POST').status -eq 403)
+$chosen = Ask $main "/save-download-folder?folder=$encodedFolder&t=$tok" 'POST'
+$steamRoot = if ($IsLinux) { 'Z:' + $customRoot.Replace('/','\') } else { $customRoot }
+Check 'choosing an addons folder stages that exact path for the next launch' ($chosen.status -eq 200 -and
+  $chosen.json.current -eq $gameAddons -and $chosen.json.next -eq $customAddons -and
+  $chosen.json.steamOption -ceq ('-addonDownloadDir "'+$steamRoot+'"')) $chosen.body
+Check 'a managed downloader folder cannot become the add-on destination' ((Ask $main "/save-download-folder?folder=$([uri]::EscapeDataString($data))&t=$tok" 'POST').status -ne 200)
+Check 'the current session keeps its original download location' ((Ask $main "/open-addons-folder?t=$tok" 'POST').json.folder -eq $gameAddons)
+$restored = Ask $main "/save-download-folder?default=1&t=$tok" 'POST'
+Check 'restoring the default cancels a staged folder change' ($restored.json.next -eq $gameAddons -and !$restored.json.custom)
+
 "== add server, auto-start, no duplicates"
 $add = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'adding a server queues its missing mods' (@(QueueIds).Count -eq 3 -and @((Get-Content (Join-Path $data 'batch1-servers.json') -Raw | ConvertFrom-Json).servers).Count -eq 1) "status=$($add.status) queue=$(@(QueueIds).Count) raw=$((Get-Content (Join-Path $data 'batch1-servers.json') -Raw))"

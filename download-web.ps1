@@ -21,6 +21,13 @@ $JsonType = 'application/json; charset=utf-8'
 
 . (Join-Path $PSScriptRoot 'dashboard-core.ps1')
 $project = Get-ProjectRepository
+$DownloadFolderFile = Join-Path $Data 'download-folder.json'
+$ServerCollectionFile = Join-Path $Data 'server-collection.json'
+$script:joinReceipts = @{}
+if ($Desktop) {
+  $savedDownloadFolder = Read-Json $DownloadFolderFile $null
+  if ($savedDownloadFolder) { $env:RFMM_DOWNLOAD_ROOT = [string]$savedDownloadFolder.root }
+}
 
 # State changes require a per-session token.
 $token = [guid]::NewGuid().ToString('N')
@@ -129,7 +136,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping'
+$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join'
 $script:modUpdateJob = $null
 
 function Start-DownloadHelpers {
@@ -221,14 +228,43 @@ function Invoke-DashboardRequest($ctx) {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
         $payload = if ($path -eq '/join-server') {
           $browser = $ctx.Request.QueryString['source'] -eq 'browser'
-          @{ url = Get-LibraryJoinUrl $ctx.Request.QueryString['id'] -Browser:$browser; msg = 'Opening Arma Reforger through Steam...' }
+          $join = Get-LibraryJoin $ctx.Request.QueryString['id'] -Browser:$browser
+          $receipt = [guid]::NewGuid().ToString('N')
+          if ($script:joinReceipts.Count -ge 25) { $script:joinReceipts.Clear() }
+          $script:joinReceipts[$receipt] = @{ server = $join.server; until = [datetime]::UtcNow.AddMinutes(2) }
+          @{ url = $join.url; receipt = $receipt; msg = 'Opening Arma Reforger through Steam...' }
         } else {
+          if ($env:RFMM_DOWNLOAD_ROOT -and ![IO.Directory]::Exists($env:RFMM_DOWNLOAD_ROOT)) { throw 'The selected download folder is unavailable.' }
           [void][IO.Directory]::CreateDirectory($Addons)
           @{ folder = $Addons; msg = 'Opened the addons folder.' }
         }
         $b = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress))
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
+      }
+      { $_ -in '/download-location','/choose-download-folder','/save-download-folder' } {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to change the download location.'; return }
+        if ($path -eq '/save-download-folder') {
+          if ($ctx.Request.QueryString['default'] -eq '1') { Save-Json @{ root = '' } $DownloadFolderFile }
+          else { Set-DownloadLocation $ctx.Request.QueryString['folder'] }
+        }
+        Write-DirectoryJson $ctx.Response (Get-DownloadLocation)
+      }
+      '/server-collection' { Write-DirectoryJson $ctx.Response (Get-ServerCollection) }
+      '/favorite-server' {
+        $id = $ctx.Request.QueryString['id']
+        if (!(Test-DirectoryServerId $id)) { throw 'Invalid server ID.' }
+        $entry = if ($ctx.Request.QueryString['remove'] -ne '1') { Get-ServerPreview (Get-Detail $id -AllowEmpty) }
+        Write-DirectoryJson $ctx.Response (Save-ServerCollectionEntry $entry $id)
+      }
+      '/record-server-join' {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Desktop only.'; return }
+        $receipt = [string]$ctx.Request.QueryString['receipt']
+        $record = $script:joinReceipts[$receipt]
+        if (!$record -or $record.until -lt [datetime]::UtcNow) { throw 'This Steam join has expired.' }
+        $script:joinReceipts.Remove($receipt)
+        $record.server.joinedAt = [datetime]::UtcNow.ToString('o')
+        Write-DirectoryJson $ctx.Response (Save-ServerCollectionEntry $record.server $record.server.id -Recent)
       }
       '/' {
         $html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))

@@ -15,7 +15,8 @@ import subprocess
 import sys
 from threading import Event, Lock, Thread
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import gi
 
@@ -28,7 +29,8 @@ LAUNCHER = Path(__file__).resolve()
 SOURCE = LAUNCHER.parent
 SOURCE = SOURCE / "lib" if (SOURCE / "lib").is_dir() else SOURCE.parent
 PACKAGE_FILES = SOURCE / ".package-files"
-PROJECT_PAGE = "https://github.com/" + (SOURCE / "repository.txt").read_text(encoding="utf-8").splitlines()[0]
+REPOSITORY, REPOSITORY_ID = (SOURCE / "repository.txt").read_text(encoding="utf-8").splitlines()
+PROJECT_PAGE = "https://github.com/" + REPOSITORY
 DEFAULT_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reforger-mod-downloader"
 HOME = Path(os.environ.get("RFMM_HOME", DEFAULT_HOME)).expanduser().resolve()
 DATA = Path(os.environ.get("RFMM_DATA", HOME / "data")).expanduser().resolve()
@@ -55,6 +57,42 @@ BRIDGE = r"""
 </script>
 """
 
+class NoUpdateRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def find_app_update():
+    endpoint = f"https://api.github.com/repositories/{int(REPOSITORY_ID)}"
+    client = build_opener(NoUpdateRedirect())
+
+    def read(url):
+        with client.open(Request(url, headers={"User-Agent": "ReforgerModDownloader"}), timeout=8) as response:
+            body = response.read(1024 * 1024 + 1)
+            if len(body) > 1024 * 1024:
+                raise ValueError("The update response is too large.")
+            return json.loads(body)
+
+    repository = read(endpoint)
+    if repository.get("id") != int(REPOSITORY_ID) or repository.get("full_name") != REPOSITORY:
+        raise ValueError("GitHub returned a different repository.")
+    release = read(endpoint + "/releases/latest")
+    tag = release.get("tag_name", "")
+    if release.get("draft") or release.get("prerelease") or not re.fullmatch(r"v[0-9]{1,9}(?:\.[0-9]{1,9}){2}", tag):
+        return None
+    if not re.fullmatch(rf"https://api\.github\.com/repos/{re.escape(REPOSITORY)}/releases/[1-9][0-9]*", release.get("url", "")):
+        raise ValueError("GitHub returned a release outside the update repository.")
+    current = tuple(map(int, (SOURCE / "version.txt").read_text(encoding="utf-8").strip().split(".")))
+    asset = "ReforgerModDownloader-linux-x64.tar.gz"
+    if tuple(map(int, tag[1:].split("."))) > current and any(
+        item.get("name") == asset and item.get("state") == "uploaded" and item.get("size", 0) > 0
+        and item.get("browser_download_url") == f"{PROJECT_PAGE}/releases/download/{tag}/{asset}"
+        and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", item.get("digest") or "")
+        for item in release.get("assets", [])
+    ):
+        return tag
+    return None
+
 
 def uninstall_package(launcher, manifest, home, data, game_profile, remove_engine):
     lib = launcher.parent / "lib"
@@ -68,7 +106,8 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
         targets.append(home / "serverprofile")
         owned = {
             "actions.log", "batch1-serverconfig.json", "batch1-servers.json", "batch1-sizes.json",
-            "desktop-owner.json", "desktop-token.json", "desktop.log", "engine-error.log", "engine-output.log",
+            "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "server-collection.json",
+            "engine-error.log", "engine-output.log",
             "mod-update-available.json", "mod-update-batch.json", "paused.flag", "preset-scenarios.log",
             "queue-revision.txt", "redownload.json", "setup.log", "skipped.json", "update-progress.json",
             "verify.json", "watchdog-error.log", "watchdog-output.log", "watchdog.log",
@@ -267,6 +306,8 @@ class Downloader(Gtk.Application):
         self.uninstall_engine = None
         self.game_profile = find_game_profile()
         self.view = None
+        self.checking_update = False
+        self.closing = False
 
     def do_activate(self):
         if self.window:
@@ -275,18 +316,22 @@ class Downloader(Gtk.Application):
         self.window = Gtk.ApplicationWindow(application=self, title="Arma Reforger Mod Downloader")
         self.window.set_default_size(1024, 740)
         self.window.connect("delete-event", self.close_window)
+        header = Gtk.HeaderBar(title="Arma Reforger Mod Downloader", show_close_button=True)
+        menu = Gtk.Menu()
+        item = Gtk.MenuItem(label="Check for app updates")
+        item.connect("activate", lambda _item: self.check_app_update(manual=True))
+        menu.append(item)
         if PACKAGE_FILES.is_file():
-            header = Gtk.HeaderBar(title="Arma Reforger Mod Downloader", show_close_button=True)
-            menu = Gtk.Menu()
+            menu.append(Gtk.SeparatorMenuItem())
             for label, engine in (("Uninstall downloader", False), ("Uninstall downloader and engine", True)):
                 item = Gtk.MenuItem(label=label)
                 item.connect("activate", self.confirm_uninstall, engine)
                 menu.append(item)
-            button = Gtk.MenuButton(label="App", popup=menu)
-            header.pack_end(button)
-            menu.show_all()
-            header.show_all()
-            self.window.set_titlebar(header)
+        button = Gtk.MenuButton(label="Settings", popup=menu)
+        header.pack_end(button)
+        menu.show_all()
+        header.show_all()
+        self.window.set_titlebar(header)
         if not shutil.which("pwsh"):
             self.show_error("PowerShell 7 is required. Install pwsh and reopen the downloader.")
         elif find_engine():
@@ -294,6 +339,45 @@ class Downloader(Gtk.Application):
         else:
             self.show_setup()
         self.window.show_all()
+        self.check_app_update()
+
+    def check_app_update(self, manual=False):
+        if self.checking_update or self.closing or self.stopping_downloads:
+            return
+        self.checking_update = True
+
+        def check():
+            try:
+                GLib.idle_add(self.show_app_update, find_app_update(), manual, False)
+            except (OSError, ValueError):
+                GLib.idle_add(self.show_app_update, None, manual, True)
+
+        Thread(target=check, daemon=True).start()
+
+    def show_app_update(self, tag, manual, failed):
+        self.checking_update = False
+        if self.closing or self.stopping_downloads or (not tag and not manual):
+            return False
+        dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.INFO,
+                                   buttons=Gtk.ButtonsType.NONE, text=f"{tag} is available" if tag else
+                                   ("Could not check for app updates" if failed else "You are up to date"))
+        if tag:
+            dialog.format_secondary_text("Update opens the GitHub release to download the Linux package.")
+            dialog.add_buttons("Skip", Gtk.ResponseType.CANCEL, "Update", Gtk.ResponseType.OK)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        else:
+            dialog.add_button("OK", Gtk.ResponseType.CANCEL)
+        response = dialog.run()
+        dialog.destroy()
+        if tag and response == Gtk.ResponseType.OK:
+            try:
+                Gio.AppInfo.launch_default_for_uri(f"{PROJECT_PAGE}/releases/tag/{tag}", None)
+            except GLib.Error:
+                dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.ERROR,
+                                           buttons=Gtk.ButtonsType.OK, text="Could not open the release page.")
+                dialog.run()
+                dialog.destroy()
+        return False
 
     def confirm_uninstall(self, _item, remove_engine):
         if self.stopping_downloads or self.installing:
@@ -564,7 +648,7 @@ class Downloader(Gtk.Application):
         use_status = self.status_worker and method == "GET" and route.path in ("/status", "/completed")
         pool, worker = (self.status_pool, self.status_worker) if use_status else (self.pool, self.worker)
         pool.submit(worker.request, path, method).add_done_callback(
-            lambda future: GLib.idle_add(self.deliver_reply, identity, route.path, method, future)
+            lambda future: GLib.idle_add(self.deliver_reply, identity, route, method, future)
         )
 
     def deliver_reply(self, identity, route, method, future):
@@ -572,9 +656,24 @@ class Downloader(Gtk.Application):
             return False
         try:
             reply = future.result()
-            if reply["status"] == 200 and method == "POST" and route in ("/join-server", "/open-addons-folder"):
+            if reply["status"] == 200 and method == "POST" and route.path == "/choose-download-folder":
+                location = json.loads(reply["body"])
+                picker = Gtk.FileChooserNative.new("Choose where to store the addons folder", self.window,
+                                                   Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel")
+                folder = Path(location["next"]).parent
+                if folder.is_dir():
+                    picker.set_current_folder(str(folder))
+                chosen = picker.get_filename() if picker.run() == Gtk.ResponseType.ACCEPT else None
+                picker.destroy()
+                if chosen:
+                    path = "/save-download-folder?" + route.query + "&folder=" + quote(chosen, safe="")
+                    self.pool.submit(self.worker.request, path, "POST").add_done_callback(
+                        lambda result: GLib.idle_add(self.deliver_reply, identity, urlsplit(path), "POST", result)
+                    )
+                    return False
+            if reply["status"] == 200 and method == "POST" and route.path in ("/join-server", "/open-addons-folder"):
                 action = json.loads(reply["body"])
-                if route == "/join-server":
+                if route.path == "/join-server":
                     destination = action["url"]
                     if not re.fullmatch(r"steam://run/1874880//[A-Za-z0-9_-]{16,2048}={0,2}/", destination):
                         raise ValueError("The Steam invite was invalid.")
@@ -585,6 +684,9 @@ class Downloader(Gtk.Application):
                     destination = folder.as_uri()
                 if not Gio.AppInfo.launch_default_for_uri(destination, None):
                     raise OSError("Could not open the destination.")
+                receipt = action.get("receipt", "")
+                if route.path == "/join-server" and re.fullmatch(r"[0-9a-f]{32}", receipt):
+                    self.pool.submit(self.worker.request, "/record-server-join?" + route.query + "&receipt=" + receipt, "POST")
                 reply["body"] = json.dumps({"msg": action["msg"]})
         except Exception as error:
             reply = {"status": 503, "type": "application/json; charset=utf-8", "body": json.dumps({"error": str(error)})}
@@ -592,6 +694,7 @@ class Downloader(Gtk.Application):
                                       -1, None, ORIGIN, None, None, None)
 
     def do_shutdown(self):
+        self.closing = True
         if self.installing:
             self.cancel_install()
         for worker in (self.worker, self.status_worker):

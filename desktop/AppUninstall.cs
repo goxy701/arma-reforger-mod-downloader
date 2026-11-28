@@ -23,6 +23,8 @@ internal static class AppUninstall
             info.EnvironmentVariables["RFMM_UNINSTALL_ROOT"] = root;
             info.EnvironmentVariables["RFMM_UNINSTALL_EXE"] = Application.ExecutablePath;
             info.EnvironmentVariables["RFMM_UNINSTALL_ENGINE"] = removeEngine ? "1" : "0";
+            info.EnvironmentVariables["RFMM_UNINSTALL_DATA"] = Environment.GetEnvironmentVariable("RFMM_DATA") ?? Path.Combine(root, "data");
+            info.EnvironmentVariables["RFMM_UNINSTALL_GAME_PROFILE"] = Environment.GetEnvironmentVariable("RFMM_GAME_PROFILE") ?? "";
             using (var process = Process.Start(info)) { }
         }
         catch

@@ -48,6 +48,11 @@ internal static class AppUpdates
         internal Version Version;
         internal string Digest;
     }
+    internal sealed class Offer
+    {
+        internal Version Version;
+        internal Asset Asset;
+    }
 
     private static HttpClient CreateClient()
     {
@@ -93,7 +98,7 @@ internal static class AppUpdates
         return assets[0];
     }
 
-    internal static async Task<Pending> CheckAsync()
+    internal static async Task<Offer> CheckAsync()
     {
         string endpoint = Api + "repositories/" + RepoId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var json = new JavaScriptSerializer();
@@ -104,7 +109,13 @@ internal static class AppUpdates
             await DownloadAsync(new Uri(endpoint + "/releases/latest"), false)));
         Version version = NewerVersion(release, Assembly.GetExecutingAssembly().GetName().Version);
         if (version == null) return null;
-        Asset asset = SelectAsset(release, repository);
+        return new Offer { Version = version, Asset = SelectAsset(release, repository) };
+    }
+
+    internal static async Task<Pending> PrepareAsync(Offer offer)
+    {
+        Asset asset = offer.Asset;
+        Version version = offer.Version;
         byte[] payload = await DownloadAsync(new Uri(asset.browser_download_url), true);
         string digest = asset.digest.Substring(7);
         using (var sha = SHA256.Create())

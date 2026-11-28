@@ -55,11 +55,18 @@ function Get-GameProfile {
   Join-Path ([Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')) 'My Games/ArmaReforger'
 }
 function Get-ClientAddons([string]$EngineProfile) {
+  if ($env:RFMM_DOWNLOAD_ROOT) { return [IO.Path]::Combine($env:RFMM_DOWNLOAD_ROOT, 'addons') }
+  Get-DefaultAddons $EngineProfile
+}
+function Get-DefaultAddons([string]$EngineProfile) {
   $game = Get-GameProfile
   if ($game) { return (Join-Path (Get-NormalizedFilePath $game) 'addons') }
   Join-Path $EngineProfile 'addons'
 }
 function Initialize-EngineAddonsDirectory([string]$Path) {
+  if ($env:RFMM_DOWNLOAD_ROOT -and ![IO.Directory]::Exists($env:RFMM_DOWNLOAD_ROOT)) {
+    throw 'The selected download folder is unavailable. Reconnect the drive or choose another location.'
+  }
   $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
   if ($item.LinkType -in 'Junction', 'SymbolicLink') {
     # Windows can report that a junction exists even when its target is gone.
@@ -81,6 +88,7 @@ function Get-EngineExecutable([string]$InstallRoot) {
 }
 function Start-DownloadEngine {
   $downloadRoot = Split-Path -Parent (Get-ClientAddons $DsProfile)
+  if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
   $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}"' -f $Cfg,$DsProfile,$downloadRoot
   if ($IsLinux) {
     Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory (Split-Path $Exe -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')

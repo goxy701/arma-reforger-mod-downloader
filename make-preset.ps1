@@ -25,7 +25,7 @@ $conf = if ($ConfPath) { $ConfPath } else {
   $f.FullName
 }
 $srvs = Get-Content -LiteralPath (Join-Path $Data 'batch1-servers.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$clAddons = if ($AddonsDir) { $AddonsDir } else { (Join-Path (Get-GameProfile) 'addons') }
+$clAddons = if ($AddonsDir) { $AddonsDir } else { Get-ClientAddons '' }
 
 # Wait for the game client to exit and save its settings before editing them.
 $gameProc = Get-Process -Name 'ArmaReforger*' -ErrorAction SilentlyContinue |
