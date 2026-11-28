@@ -18,7 +18,9 @@ To use a custom folder in the game, copy the Steam launch option shown under **D
 
 ## Download a server's mod list
 
-Open **Servers** to search by name or scenario and filter by region, platform, mod support, and more. Select a server to see its player history and exact reported mod versions. **Track & queue mod list** adds missing mods to **Downloads**. You can save a preset from **Library** after downloads finish and the game is closed.
+Open **Servers** to search by name or scenario and filter by region, platform, mod support, and more. **Track & queue** adds a server to your Library and queues its missing mods. Select a server name to see its player history and reported mod versions. You can save a preset from **Library** after downloads finish and the game is closed.
+
+If two servers ask for different versions of the same mod, use **Track & queue** or **Queue first** for the server you plan to join.
 
 Select one or more **Population** options to filter online servers. **None** means empty and **Full** means at capacity. **Low**, **Medium**, and **High** divide the space between into thirds.
 

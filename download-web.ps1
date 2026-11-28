@@ -24,10 +24,6 @@ $project = Get-ProjectRepository
 $DownloadFolderFile = Join-Path $Data 'download-folder.json'
 $ServerCollectionFile = Join-Path $Data 'server-collection.json'
 $script:joinReceipts = @{}
-if ($Desktop) {
-  $savedDownloadFolder = Read-Json $DownloadFolderFile $null
-  if ($savedDownloadFolder) { $env:RFMM_DOWNLOAD_ROOT = [string]$savedDownloadFolder.root }
-}
 
 # State changes require a per-session token.
 $token = [guid]::NewGuid().ToString('N')
@@ -39,22 +35,33 @@ if ($Desktop) {
     if ($sessionToken -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid desktop session token.' }
     $token = $sessionToken
   }
-  if ($ReadOnly -and !$sessionToken) {
-    # Use the action worker's current token. Ignore a token file older than this worker.
+  if ($ReadOnly) {
+    # Both workers use the same download folder until the desktop session ends.
     $startedUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $accepted = $false
     for ($i = 0; $i -lt 600; $i++) {
       $saved = Read-Json $tokenFile $null
-      if ($saved -and $saved.token -and $saved.written -and [long]$saved.written -ge ($startedUnix - 2)) {
+      $matchingSession = if ($sessionToken) { $saved.token -ceq $sessionToken }
+        else { $saved.token -and [long]$saved.written -ge ($startedUnix - 2) }
+      if ($matchingSession -and $null -ne $saved.downloadRoot) {
         $token = [string]$saved.token
+        $env:RFMM_DOWNLOAD_ROOT = [string]$saved.downloadRoot
         $accepted = $true
         break
       }
       Start-Sleep -Milliseconds 100
     }
     if (-not $accepted) { throw 'The downloader token is not ready. Reopen the app.' }
-  } elseif (!$ReadOnly) {
-    Save-Json @{ token = $token; written = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } $tokenFile
+  } else {
+    $saved = if ($sessionToken) { Read-Json $tokenFile $null }
+    if ($saved.token -ceq $token -and $null -ne $saved.downloadRoot) {
+      $env:RFMM_DOWNLOAD_ROOT = [string]$saved.downloadRoot
+    } else {
+      $folder = Read-Json $DownloadFolderFile $null
+      if ($folder) { $env:RFMM_DOWNLOAD_ROOT = [string]$folder.root }
+    }
+    Save-Json @{ token = $token; written = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+      downloadRoot = [string]$env:RFMM_DOWNLOAD_ROOT } $tokenFile
   }
 }
 $Exe = Get-EngineExecutable $Root
@@ -335,8 +342,11 @@ function Invoke-DashboardRequest($ctx) {
         $have = Get-UiHaveIds
         $rows = @($serverList | ForEach-Object {
           $s = $_
-          [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $s.mods
-                             changed = $s.changed; haveCount = @($s.mods | Where-Object { $have.ContainsKey($_.id) }).Count } })
+          $mods = @(foreach ($mod in $s.mods) {
+            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; have = (Test-InstalledServerMod $mod $have) }
+          })
+          [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
+                             changed = $s.changed; haveCount = @($mods | Where-Object { $_.have }).Count } })
         $b = [Text.Encoding]::UTF8.GetBytes((@{ servers = $rows } | ConvertTo-Json -Depth 6 -Compress))
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
@@ -356,7 +366,7 @@ function Invoke-DashboardRequest($ctx) {
           if (!$id) { continue }
           $exp = if ($mod.size -gt 0) { [double]$mod.size }
                  elseif ($sizeMap.ContainsKey($id)) { [double]$sizeMap[$id].bytes } else { 0 }
-          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; have = $have.ContainsKey($id) }
+          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; have = (Test-InstalledServerMod $mod $have) }
         })
         $missing = @($rows | Where-Object { -not $_.have })
         $out = Get-ServerPreview $s

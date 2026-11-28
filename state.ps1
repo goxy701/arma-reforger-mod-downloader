@@ -238,12 +238,17 @@ function Lock-Engine([int]$Milliseconds = 20000) {
 }
 
 function Save-Json($obj, [string]$Path, [int]$Depth = 5) {
+  $json = $obj | ConvertTo-Json -Depth $Depth
+  Save-AtomicText $Path ($json + [Environment]::NewLine)
+}
+
+function Save-AtomicText([string]$Path, [string]$Content) {
   # Write beside the destination and swap files after the write completes.
-  if ($Path -notmatch '[\\/]') { throw "Save-Json: refusing to write to '$Path'" }
+  if ($Path -notmatch '[\\/]') { throw "Refusing to write state to '$Path'" }
   $Path = Get-NormalizedFilePath $Path
   $tmp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
   try {
-    $obj | ConvertTo-Json -Depth $Depth | Set-Content -LiteralPath $tmp -Encoding UTF8 -ErrorAction Stop
+    [IO.File]::WriteAllText($tmp, $Content)
     for ($attempt = 0; ; $attempt++) {
       try {
         if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }

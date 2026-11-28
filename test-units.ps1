@@ -687,6 +687,25 @@ $null = Invoke-AddServer '55555555-5555-5555-5555-555555555555'
 Check 'adding an already queued server mod leaves the installed cache unchanged' (!$script:installedFixture.ContainsKey('ABCDEF0123456789'))
 
 Reset-State
+function Get-Detail { param($Id) [pscustomobject]@{ name = 'Pinned'; passwordProtected = $false; mods = @(
+  [pscustomobject]@{ id = 'ABCDEF0123456789'; name = 'M'; version = '1.2.3'; size = 10; sizeKnown = $true }) } }
+$installedMod = Join-Path $tmp 'versioned-mod'
+$null = [IO.Directory]::CreateDirectory($installedMod)
+[IO.File]::WriteAllText((Join-Path $installedMod 'meta'), '{"meta":{"selectedRev":0,"versions":[{"version":"2.0.0"}]}}')
+$script:installedFixture = @{ 'ABCDEF0123456789' = $installedMod }
+Update-Cfg { param($config) $config.game.mods = @([pscustomobject]@{ modId = 'ABCDEF0123456789'; name = 'Waiting' }) } $Cfg | Out-Null
+$null = Invoke-AddServer '55555555-5555-5555-5555-555555555555'
+$pinned = @((Get-Cfg).game.mods)
+Check 'tracking a server replaces an unpinned entry with its required version' ($pinned.Count -eq 1 -and $pinned[0].version -eq '1.2.3')
+Check 'tracking a server preserves its required version in the Library' ($serverList[0].mods[0].version -eq '1.2.3')
+$null = Invoke-ClearQueue
+$null = Invoke-ResumeAll
+Check 'resuming saved server mods queues the required version despite another version on disk' ((Get-Cfg).game.mods.version -eq '1.2.3')
+Update-Cfg { param($config) $config.game.mods[0].version = '2.0.0' } $Cfg | Out-Null
+$null = Invoke-QueueServer '55555555-5555-5555-5555-555555555555'
+Check 'queue first replaces a conflicting queued mod version' ((Get-Cfg).game.mods.version -eq '1.2.3')
+
+Reset-State
 $script:serverList = @([pscustomobject]@{ id = '66666666-6666-6666-6666-666666666666'; name = 'S'; mods = @(
   [pscustomobject]@{ id = '0000000000000010'; name = 'm1'; e = 1 },
   [pscustomobject]@{ id = '0000000000000011'; name = 'm2'; e = 1 }) })
@@ -715,7 +734,8 @@ Check 'bulk queue does not restore a removed standalone mod from size history' (
 
 Reset-State
 $script:sizeMap = @{}
-$want = [ordered]@{ '0000000000000020' = 'a'; '0000000000000021' = 'b' }
+$want = [ordered]@{ '0000000000000020' = @{ id = '0000000000000020'; name = 'a' }
+  '0000000000000021' = @{ id = '0000000000000021'; name = 'b' } }
 Update-Cfg { param($cfg) $cfg.game.mods = @([pscustomobject]@{ modId = '0000000000000021'; name = 'b' }) } $Cfg | Out-Null
 $qres = Add-MissingToQueue $want
 $qafter = @((Get-Content $Cfg -Raw | ConvertFrom-Json).game.mods)

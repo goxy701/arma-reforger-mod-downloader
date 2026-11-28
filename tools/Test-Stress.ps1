@@ -327,6 +327,8 @@ Check 'restoring the default cancels a staged folder change' ($restored.json.nex
 "== add server, auto-start, no duplicates"
 $add = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'adding a server queues its missing mods' (@(QueueIds).Count -eq 3 -and @((Get-Content (Join-Path $data 'batch1-servers.json') -Raw | ConvertFrom-Json).servers).Count -eq 1) "status=$($add.status) queue=$(@(QueueIds).Count) raw=$((Get-Content (Join-Path $data 'batch1-servers.json') -Raw))"
+Check 'the queue uses the server version instead of the newer Workshop version' (
+  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
 Check 'adding a server starts the download' ((ReplyText $add) -match 'Downloads started') (ReplyText $add)
 $null = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'adding the same server again keeps one entry' (@((Get-Content (Join-Path $data 'batch1-servers.json') -Raw | ConvertFrom-Json).servers).Count -eq 1) "raw=$((Get-Content (Join-Path $data 'batch1-servers.json') -Raw))"
@@ -371,6 +373,8 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 Check 'the refresh job completes' ($done -and $done.state -eq 'done')
 Check 'refresh keeps one server entry' (@(Get-ServersData).Count -eq 1) "servers=$(@(Get-ServersData).Count)"
+Check 'refresh keeps the required version in the saved server list' (
+  ((Get-ServersData).mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
 $rem = Ask $main "/remove-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'removing a server keeps its mods' ($rem.status -eq 200 -and @(Get-ServersData).Count -eq 0 -and @(QueueIds).Count -gt 0)
 $back = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'

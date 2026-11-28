@@ -59,6 +59,8 @@ class SlowWorkshop(BaseHTTPRequestHandler):
         routes = {
             "/v2/servers": {"data": SERVERS, "meta": {"totalServers": len(SERVERS), "totalPages": 1}},
             f"/v2/servers/{SERVER_ID}": {"server": SERVER},
+            f"/v2/servers/{SERVERS[2]['id']}": {"server": {
+                **SERVERS[2], "mods": [{**SERVER["mods"][0], "version": "1.0.0"}]}},
             f"/v2/servers/{SERVER_ID}/history": {"points": [{"t": 1700000000, "avg": 54, "max": 104}]},
             "/v2/mods": {"data": MODS, "meta": {"totalMods": len(MODS), "totalPages": 1}},
             f"/v2/mods/{MOD_ID}": {"mod": MOD},
@@ -365,6 +367,17 @@ sys.exit(3)
                         await waitFor('#bstatus span', '4 servers');
                         document.getElementById('serverFilters').reset();
                         await waitFor('#bstatus span', '5 servers');
+                        const trackId = '11111111-1111-1111-1111-000000000003';
+                        const track = await waitFor('#bs .server-actions [data-action="add-server"][data-id="' + trackId + '"]');
+                        if (track.getAttribute('aria-label') !== 'Track & queue mod list' ||
+                            !track.parentElement.querySelector('[data-action="join-server"]') ||
+                            !track.parentElement.querySelector('[data-action="favorite-server"]')) {
+                          throw new Error('The server row is missing a quick action.');
+                        }
+                        track.click();
+                        await waitFor('#bs .server-row:has([data-action="add-server"][data-id="' + trackId + '"])', 'Tracked');
+                        await post('remove-server?id=' + trackId);
+                        SRVAt=0;await loadSrv();refreshTrackedRows();
                         server = await waitFor('#bs [data-id="' + serverId + '"]');
                         const star=document.querySelector('#bs [data-action="favorite-server"][data-id="'+serverId+'"]');
                         star.click();

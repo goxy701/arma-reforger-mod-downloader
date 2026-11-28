@@ -143,7 +143,7 @@ details.card:not([open]){padding-bottom:0}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
 .result-head{justify-content:space-between;margin-bottom:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .browser-empty{margin:0;padding:20px 14px;color:var(--muted);overflow-wrap:anywhere}
-.server-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.2fr) minmax(80px,1fr) minmax(0,.75fr) 92px;align-items:center;gap:9px;padding:9px 10px;border-bottom:1px solid var(--line);min-width:0}
+.server-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.2fr) minmax(80px,1fr) minmax(0,.75fr) 122px;align-items:center;gap:9px;padding:9px 10px;border-bottom:1px solid var(--line);min-width:0}
 .server-row:last-child{border-bottom:0}
 .server-labels{background:var(--wash);color:var(--muted);font-size:12px;font-weight:700;border-radius:var(--radius) var(--radius) 0 0}
 .server-row:not(.server-labels):hover,.server-row:not(.server-labels):focus-within{background:var(--hover)}
@@ -158,6 +158,7 @@ details.card:not([open]){padding-bottom:0}
 .population::-webkit-progress-value{background:var(--accent);border-radius:4px}
 .population::-moz-progress-bar{background:var(--accent);border-radius:4px}
 .server-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+@media(min-width:661px){.server-actions .server-track{flex-basis:100%}}
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;background:#253758;color:#e3edff;font-weight:700;font-size:16px}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px}
@@ -561,8 +562,14 @@ function renderSrv(D,A,B){
  const expanded=new Set(Array.from(document.querySelectorAll('#srv details[open]'),d=>d.dataset.server));
  const visible=SRV.servers.filter(server=>match(server.name,FILTER.srv));
  if(!visible.length){document.getElementById('srv').textContent='No tracked servers match this filter.';return;}
+ const versions=new Map(RECENT.map(mod=>[mod.id,mod.version]));
+ const installed=mod=>{
+  if(!mod.version)return D[mod.id];
+  if(versions.has(mod.id))return D[mod.id]&&versions.get(mod.id)===mod.version;
+  return mod.have&&(D[mod.id]||LAST?.inventoryPending);
+ };
  document.getElementById('srv').innerHTML=visible.map(v=>{
-  const done=LAST?.inventoryPending&&v.haveCount!=null?v.haveCount:v.mods.filter(m=>D[m.id]).length;
+  const done=LAST?.inventoryPending&&v.haveCount!=null?v.haveCount:v.mods.filter(installed).length;
   const scenario=libraryPreviews.get(v.id)?.details?.scenarioName;
   return '<details class="library-row" data-server="'+escAttr(v.id)+'"'+(expanded.has(String(v.id))?' open':'')+'><summary><b>'+esc(v.name)+'</b> <span class="dim">'+
    (v.mods.length?done+' / '+v.mods.length+' downloaded':'Vanilla')+'</span>'+
@@ -574,9 +581,9 @@ function renderSrv(D,A,B){
    (v.mods.length?actionButton('Update mods','update',v.id,'mini','data-scope="server"')+actionButton('Queue first','queue-server',v.id)+actionButton('Make preset','preset',v.id):'')+
    actionButton('Refresh','refresh-one',v.id)+actionButton('Remove','remove-server',v.id)+'</div><ul>'+
    v.mods.map(m=>{
-    const t=D[m.id]?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
+    const t=installed(m)?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
     const s2=B[m.id]!=null?sz(B[m.id]):(m.e>0?sz(m.e):'');
-    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+s2+'</span></li>';
+    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+[m.version?'v'+esc(m.version):'',s2].filter(Boolean).join(' · ')+'</span></li>';
    }).join('')+'</ul></details>';
  }).join('');
 }
@@ -816,13 +823,16 @@ function renderBrowse(){
   const mods=v.modCount===0?'Vanilla':v.modCount!=null?resultCount(v.modCount,'mod'):'Unknown';
   const name=actionButton(v.name||'Unnamed server','server-details',v.id,'text-button');
   const queue=serverQueueLabel(v);
+  const track=!v.locked&&(v.modCount>0||v.online&&v.modCount===0)
+   ? actionButton(v.modCount>0?'Track & queue':'Track server','add-server',v.id,'mini server-track',
+    v.modCount>0?'aria-label="Track &amp; queue mod list" title="Track &amp; queue mod list"':'') : '';
   return '<article class="server-row"><div class="server-name">'+cover(v.image,v.scenarioName||v.name,'',index<4)+'<div>'+name+
    '<span class="subline">'+esc(v.scenarioName||'Unknown scenario')+'</span></div></div>'+
    '<div>'+esc(regionLabel(v.region))+'<span class="subline">'+esc(platformLabel(v))+'</span>'+
    (regionPing(v.region)?'<span class="subline">'+regionPing(v.region)+'</span>':'')+'</div>'+
    '<div class="server-pop">'+esc(playerCount(v))+populationBar(v)+(queue?'<span class="subline">'+esc(queue)+'</span>':'')+'</div><div><span>'+esc(mods)+'</span>'+
    (tags.length?'<span class="subline">'+tags.join(' · ')+'</span>':'')+'</div>'+
-   '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+'</div></article>';
+   '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+track+'</div></article>';
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
 }
@@ -1041,13 +1051,18 @@ async function addSrv(id,ev){
  ev.stopPropagation();
  const button=ev.target.closest('button');
  const caption=button.textContent;
+ const wasFocused=document.activeElement===button;
  button.disabled=true;button.textContent='Adding…';
  const result=await post('add-server?id='+encodeURIComponent(id));
  button.disabled=false;button.textContent=caption;
  detailMessage(button,result);
  if(result&&!result.error){
   SRVAt=0;await loadSrv();
+  const restoreFocus=wasFocused&&(document.activeElement===button||document.activeElement===document.body);
   refreshTrackedRows();
+  if(restoreFocus&&!button.isConnected&&!document.getElementById('servers').hidden){
+   document.querySelector('#bs [data-action="add-server"][data-id="'+CSS.escape(id)+'"]')?.focus();
+  }
  }
 }
 function refreshTrackedRows(){
@@ -1090,8 +1105,9 @@ async function refreshStatus(){
   }
   if(finishingBatch){
    const installed=new Set([...(s.installedIds||[]),...(s.cl||[])]);
+   const versions=new Map(RECENT.map(mod=>[mod.id,mod.version]));
    if(finishingBatch.revision!==s.queueRevision||finishingBatch.mods.some(mod=>(s.failed||[]).includes(mod.name)))finishingBatch=null;
-   else if(finishingBatch.mods.every(mod=>installed.has(mod.id))){
+   else if(finishingBatch.mods.every(mod=>installed.has(mod.id)&&(!mod.version||versions.get(mod.id)===mod.version))){
     showNotice('finished','Downloads finished.');
     finishingBatch=null;
    }
