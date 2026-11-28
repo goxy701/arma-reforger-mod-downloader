@@ -125,8 +125,9 @@ while ($listener.IsListening) {
     } elseif ($path -eq "/v2/servers/$($fx.serverId)/history" -and $query['range'] -eq '7d') {
       $body = '{"points":[{"t":1700000000,"avg":25,"min":20,"max":30,"cap":60}]}'
     } elseif ($path -match '^/v2/servers/([0-9a-fA-F-]{36})$') {
+      $serverVersions = (Get-Content -LiteralPath $fixturePath -Raw | ConvertFrom-Json).serverVersion
       $mods = @($fx.mods | ForEach-Object {
-        $v = if ($fx.serverVersion.PSObject.Properties[$_.id]) { [string]$fx.serverVersion.($_.id) } else { $_.version }
+        $v = if ($serverVersions.PSObject.Properties[$_.id]) { [string]$serverVersions.($_.id) } else { $_.version }
         @{ id = $_.id; name = $_.name; version = $v; size = $_.size; sizeKnown = $true } })
       $invite = @{ id = $fx.serverId; inviteToken = '' } | ConvertTo-Json -Compress
       $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($invite)).TrimEnd('=').Replace('+','-').Replace('/','_')
@@ -344,8 +345,6 @@ $trackedVanilla = Ask $main "/add-server?id=$($fixture.vanillaId)&t=$tok" 'POST'
 $trackedRows = (Ask $main '/servers').json.servers
 Check 'tracking a vanilla server adds no mods to the queue' ($trackedVanilla.status -eq 200 -and @(QueueIds).Count -eq 3 -and
   @($trackedRows | Where-Object id -eq $fixture.vanillaId).Count -eq 1)
-$null = Ask $main "/remove-server?id=$($fixture.vanillaId)&t=$tok" 'POST'
-
 "== add mod"
 $newMod = 'DDDDDDDDDDDDDDD1'
 $m1 = Ask $main "/add-mod?id=$newMod&t=$tok" 'POST'
@@ -364,6 +363,8 @@ Check 'clear queue empties it' ((Ask $main "/clear-queue?t=$tok" 'POST').status 
 Check 'resume all requeues missing mods' ((Ask $main "/resume-all?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -gt 0)
 
 "== refresh and server management"
+$fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
+Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $job = Ask $main "/refresh-servers?t=$tok" 'POST'
 $done = $null
 for ($i = 0; $i -lt 60; $i++) {
@@ -372,9 +373,14 @@ for ($i = 0; $i -lt 60; $i++) {
   if ($st.json.state -ne 'running') { $done = $st.json; break }
 }
 Check 'the refresh job completes' ($done -and $done.state -eq 'done')
-Check 'refresh keeps one server entry' (@(Get-ServersData).Count -eq 1) "servers=$(@(Get-ServersData).Count)"
+Check 'refresh includes a vanilla server whose mod list was omitted' ($done.msg -match 'Refreshed 2 of 2 servers')
 Check 'refresh keeps the required version in the saved server list' (
-  ((Get-ServersData).mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
+  ((Get-ServersData).mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.1')
+Check 'refresh replaces the previously required version in the queue' (
+  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.1')
+$null = Ask $main "/remove-server?id=$($fixture.vanillaId)&t=$tok" 'POST'
+$fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.0'
+Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $rem = Ask $main "/remove-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'removing a server keeps its mods' ($rem.status -eq 200 -and @(Get-ServersData).Count -eq 0 -and @(QueueIds).Count -gt 0)
 $back = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'

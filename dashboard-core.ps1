@@ -1162,14 +1162,20 @@ function Get-StartNote {
   try { " ($(Start-DS))" } catch { " (could not start: $($_.Exception.Message))" }
 }
 
-function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion) {
+function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try adding the mods again.' }
   try {
+    $shouldReplace = {
+      param($requested, $queued)
+      $requested.version -and $requested.version -ne $queued.version -and
+        ($PreferRequestedVersion -or ($ReplaceVersions.ContainsKey($requested.modId) -and
+          $queued.version -eq $ReplaceVersions[$requested.modId]))
+    }
     $existing = @{}
     foreach ($mod in (Get-Cfg).game.mods) { $existing[$mod.modId] = $mod }
     if (!($Mods | Where-Object { !$existing.ContainsKey($_.modId) -or
-      ($PreferRequestedVersion -and $_.version -and $_.version -ne $existing[$_.modId].version) } | Select-Object -First 1)) {
+      (& $shouldReplace $_ $existing[$_.modId]) } | Select-Object -First 1)) {
       return @{ count = 0; note = '' }
     }
     $engine = Get-DS -Fresh
@@ -1192,9 +1198,9 @@ function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion) {
           $positions[$mod.modId] = $queue.Count
           $queue.Add($mod)
           $changed++
-        } elseif ($PreferRequestedVersion -and $mod.version) {
+        } else {
           $index = $positions[$mod.modId]
-          if ($queue[$index].version -ne $mod.version) {
+          if (& $shouldReplace $mod $queue[$index]) {
             $queue[$index] = $mod
             $changed++
             $replaced = $true
@@ -1534,6 +1540,7 @@ function Start-RefreshJob([string[]]$Ids) {
         }
         $mods = @()
         foreach ($m in @($d.server.mods)) {
+          if ($m.id -notmatch '^[a-fA-F0-9]{16}$') { continue }
           $mods += [PSCustomObject]@{ id = $m.id; name = $m.name; version = [string]$m.version; size = [double]$m.size; sizeKnown = [bool]$m.sizeKnown }
           if ($known -notcontains $m.id -and -not ($m.sizeKnown -and $m.size)) { $need[$m.id] = $true }
         }
@@ -1572,6 +1579,7 @@ function Save-RefreshState($Payload) {
     $ok = 0
     $changed = 0
     $want = [ordered]@{}
+    $replaceVersions = @{}
     foreach ($incoming in $Payload.servers) {
       $server = $servers | Where-Object id -eq $incoming.id | Select-Object -First 1
       if (!$server -or $incoming.error) { continue }
@@ -1580,14 +1588,19 @@ function Save-RefreshState($Payload) {
       foreach ($mod in $server.mods) { $previous[$mod.id] = [string]$mod.version }
       Merge-ServerMods $server @($incoming.mods) $document
       foreach ($mod in $server.mods) {
-        if (!$previous.ContainsKey($mod.id) -or ($mod.version -and $mod.version -ne $previous[$mod.id])) { $want[$mod.id] = $mod }
+        $oldVersion = $previous[$mod.id]
+        if (!$previous.ContainsKey($mod.id) -or ($mod.version -and $mod.version -ne $oldVersion)) {
+          $want[$mod.id] = $mod
+          $replaceVersions.Remove($mod.id)
+          if ($oldVersion -and $mod.version) { $replaceVersions[$mod.id] = $oldVersion }
+        }
       }
       if ($server.changed) { $changed++ }
       $ok++
     }
     Save-WorkshopSizes $document
     Save-TrackedServers $servers
-    @{ ok = $ok; changed = $changed; want = $want }
+    @{ ok = $ok; changed = $changed; want = $want; replaceVersions = $replaceVersions }
   } finally { Unlock-WorkshopState $mutex }
 }
 function Complete-RefreshJob([string]$Id) {
@@ -1618,7 +1631,9 @@ function Complete-RefreshJob([string]$Id) {
       $script:dirCacheAt = (Get-Date).AddMinutes(-10)
       $script:clCacheAt = (Get-Date).AddMinutes(-10)
       $saved = Save-RefreshState $payload
-      $q = if ($rj.queueRevision -eq (Get-QueueRevision)) { Add-MissingToQueue $saved.want }
+      $q = if ($rj.queueRevision -eq (Get-QueueRevision)) {
+        Add-MissingToQueue $saved.want -ReplaceVersions $saved.replaceVersions
+      }
         else { @{ count = 0; note = ' - queue changed during refresh' } }
       $summary = "Refreshed $($saved.ok) of $(@($payload.servers).Count) servers."
       if ($q.count) { $summary += " Queued $($q.count) mods$($q.note)." }
@@ -1634,10 +1649,11 @@ function Complete-RefreshJob([string]$Id) {
   }
   $result
 }
-function Add-MissingToQueue($want) {
-  $new = @(Get-ServerModsToQueue $want.Values | ForEach-Object { ConvertTo-ServerQueueMod $_ })
+function Add-MissingToQueue($want, [hashtable]$ReplaceVersions = @{}) {
+  $new = @(Get-ServerModsToQueue $want.Values -PreferRequestedVersion:($ReplaceVersions.Count -gt 0) |
+    ForEach-Object { ConvertTo-ServerQueueMod $_ })
   if (!$new.Count) { return @{ count = 0; note = '' } }
-  Add-QueuedMods $new
+  Add-QueuedMods $new -ReplaceVersions $ReplaceVersions
 }
 function Invoke-RemoveServer([string]$Id) {
   $mutex = Lock-WorkshopState $Data
@@ -1700,12 +1716,13 @@ function Invoke-CancelDownloads {
   try {
     $tracked = @{}
     $preservePackages = @{}
+    $queuedVersions = @{}
     foreach ($id in $sizeMap.Keys) { $tracked[$id] = $true }
     foreach ($mod in (Get-Cfg).game.mods) {
       $id = Test-ModId $mod.modId
       if (!$id) { continue }
       $tracked[$id] = $true
-      if ($mod.version) { $preservePackages[$id] = $true }
+      if ($mod.version) { $queuedVersions[$id] = $mod.version }
     }
     $updates = Read-Json (Join-Path $Data 'mod-update-batch.json') $null
     foreach ($update in $updates.updates) {
@@ -1749,6 +1766,10 @@ function Invoke-CancelDownloads {
         try {
           $previous = Get-Content -LiteralPath $metadata -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
           $keepPackage = !$previous.meta -or @($previous.meta.versions).Count -gt 1
+          if (!$keepPackage -and $queuedVersions.ContainsKey($id)) {
+            $installedVersion = Get-InstalledVersion $folder.FullName
+            $keepPackage = [bool]($installedVersion -and $installedVersion -ne $queuedVersions[$id])
+          }
         } catch { $keepPackage = $true }
       }
       $candidate = if ($keepPackage) { Get-Item -LiteralPath (Join-Path $folder.FullName 'temp') -Force -ErrorAction SilentlyContinue } else { $folder }

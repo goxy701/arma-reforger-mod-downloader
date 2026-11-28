@@ -705,6 +705,14 @@ Update-Cfg { param($config) $config.game.mods[0].version = '2.0.0' } $Cfg | Out-
 $null = Invoke-QueueServer '55555555-5555-5555-5555-555555555555'
 Check 'queue first replaces a conflicting queued mod version' ((Get-Cfg).game.mods.version -eq '1.2.3')
 
+$required = [ordered]@{ 'ABCDEF0123456789' = @{ id = 'ABCDEF0123456789'; name = 'M'; version = '2.0.0' } }
+$null = Add-MissingToQueue $required -ReplaceVersions @{ 'ABCDEF0123456789' = '1.2.3' }
+Check 'refresh replaces the old queued requirement even if the new version is installed' ((Get-Cfg).game.mods.version -eq '2.0.0')
+$required['ABCDEF0123456789'].version = '3.0.0'
+$result = Add-MissingToQueue $required -ReplaceVersions @{ 'ABCDEF0123456789' = '1.2.3' }
+Check 'refresh preserves a queued version that differs from the old requirement' (
+  $result.count -eq 0 -and (Get-Cfg).game.mods.version -eq '2.0.0')
+
 Reset-State
 $script:serverList = @([pscustomobject]@{ id = '66666666-6666-6666-6666-666666666666'; name = 'S'; mods = @(
   [pscustomobject]@{ id = '0000000000000010'; name = 'm1'; e = 1 },
@@ -908,26 +916,32 @@ Write-Host 'cancel removes tracked partials and preserves installed packages'
   $external = Join-Path $Addons 'Untracked_1111222233334444'
   $patch = Join-Path $Addons 'Updating_2222333344445555'
   $patchTemp = Join-Path $patch 'temp'
-  New-Item -ItemType Directory -Path $partial,$installed,$external,$patchTemp -Force | Out-Null
+  $older = Join-Path $Addons 'Older_3333444455556666'
+  New-Item -ItemType Directory -Path $partial,$installed,$external,$patchTemp,$older -Force | Out-Null
   'half' | Set-Content -LiteralPath (Join-Path $partial 'partial.pak')
   'local' | Set-Content -LiteralPath (Join-Path $external 'partial.pak')
   'chunk' | Set-Content -LiteralPath (Join-Path $patchTemp 'chunk.pak')
   [IO.File]::WriteAllText((Join-Path $installed 'data.pak'), 'data')
   [IO.File]::WriteAllText((Join-Path $patch 'older.pak'), 'keep')
+  [IO.File]::WriteAllText((Join-Path $older 'older.pak'), 'keep')
+  '{"meta":{"selectedRev":0,"versions":[{"version":"1.0","package":{"files":[{"name":"older.pak","size":8}]}}]}}' |
+    Set-Content -LiteralPath (Join-Path $older 'meta')
   '{"meta":{"selectedRev":0,"versions":[{"package":{"files":[{"name":"data.pak","size":4}]}}]}}' |
     Set-Content -LiteralPath (Join-Path $installed 'meta')
-  '{"game":{"name":"Cancel","scenarioId":"fixture","mods":[{"modId":"2222333344445555","name":"Updating","version":"2.0"}]}}' |
+  '{"game":{"name":"Cancel","scenarioId":"fixture","mods":[{"modId":"AAAABBBBCCCCDDDD","name":"Incomplete","version":"1.0"},{"modId":"2222333344445555","name":"Updating","version":"2.0"},{"modId":"3333444455556666","name":"Older","version":"2.0"}]}}' |
     Set-Content -LiteralPath $Cfg
+  Save-Json @{ updates = @(@{ modId = '2222333344445555'; version = '2.0' }) } (Join-Path $Data 'mod-update-batch.json')
   $sizeMap = @{ AAAABBBBCCCCDDDD = @{}; EEEEFFFF00001111 = @{} }
   function Stop-DS { 'paused' }
   function Get-Process {}
   function Get-EngineProcesses {}
   $result = Invoke-CancelDownloads
-  Check 'cancel clears the queue and deletes finished transfer fragments only' (
+  Check 'cancel removes a first-time pinned download and preserves a package being updated' (
     $result -match 'Removed 2 partial downloads' -and !@((Get-Cfg).game.mods).Count -and
     !(Test-Path $partial) -and !(Test-Path $patchTemp) -and
     (Test-Path (Join-Path $patch 'older.pak')) -and (Test-Path (Join-Path $installed 'data.pak')) -and
     (Test-Path (Join-Path $external 'partial.pak')))
+  Check 'cancel preserves files from a different installed version' (Test-Path (Join-Path $older 'older.pak'))
 }
 
 Write-Host 'item 13: braces in a mod name do not block the preset'
