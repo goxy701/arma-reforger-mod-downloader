@@ -20,6 +20,7 @@ $JsonType = 'application/json; charset=utf-8'
 . (Join-Path $PSScriptRoot 'workshop-api.ps1')
 
 . (Join-Path $PSScriptRoot 'dashboard-core.ps1')
+. (Join-Path $PSScriptRoot 'preset-manager.ps1')
 $project = Get-ProjectRepository
 $DownloadFolderFile = Join-Path $Data 'download-folder.json'
 $ServerCollectionFile = Join-Path $Data 'server-collection.json'
@@ -142,7 +143,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join'
+$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join'
 $script:modUpdateJob = $null
 
 function Start-DownloadHelpers {
@@ -393,6 +394,30 @@ function Invoke-DashboardRequest($ctx) {
           $r = Start-PresetJob $id
           $msg = $r.msg; $jobId = $r.job
         } else { $msg = Invoke-MakePreset $id }
+      }
+      '/custom-presets' { Write-DirectoryJson $ctx.Response (Invoke-CustomPreset $ctx.Request.QueryString -Read) }
+      '/choose-preset-folder' {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to choose an addons folder.'; return }
+        $presetId = $ctx.Request.QueryString['id']
+        if ($presetId -cnotmatch '\A[0-9a-f]{32}\z') { throw 'Invalid preset ID.' }
+        $preset = (Get-PresetStore).presets | Where-Object id -eq $presetId | Select-Object -First 1
+        if (!$preset -or $preset.revision -ne $ctx.Request.QueryString['revision']) { throw 'Reload the preset before choosing a folder.' }
+        Write-DirectoryJson $ctx.Response @{ folder = if ($preset.folder) { $preset.folder } else { Get-ClientAddons $DsProfile } }
+      }
+      '/edit-preset' {
+        $query = $ctx.Request.QueryString
+        if (!$Desktop -and $query['action'] -in 'play','folder') {
+          Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'
+          return
+        }
+        if ($query['action'] -in 'queue','play','remove-preview','sync-preview') {
+          $result = Invoke-CustomPreset $query
+        } else {
+          $lock = Lock-WorkshopState $Data -Scope preset
+          try { $result = Invoke-CustomPreset $query }
+          finally { Unlock-WorkshopState $lock }
+        }
+        Write-DirectoryJson $ctx.Response $result
       }
       '/search-mods' { Write-DirectoryJson $ctx.Response (Search-Mods $ctx.Request.QueryString) }
       '/mod-details' { Write-DirectoryJson $ctx.Response (Get-WorkshopDetails $ctx.Request.QueryString['id']) }

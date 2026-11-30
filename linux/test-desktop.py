@@ -428,6 +428,23 @@ sys.exit(3)
                         document.querySelector('#srv [data-action="server-details"]').click();
                         await waitFor('#historyPlot canvas');
                         document.getElementById('inspection').close();
+                        tracked.querySelector('[data-action="preset-from-server"]').click();
+                        await waitFor('#presetCreate select[name="server"] option[value="' + serverId + '"]');
+                        const create=document.getElementById('presetCreate');
+                        for(let attempt=0; attempt<80 && create.querySelector('button').disabled; attempt++){
+                          await new Promise(resolve=>setTimeout(resolve,75));
+                        }
+                        if(create.elements.server.value!==serverId || create.elements.name.value!=='North Coast') {
+                          throw new Error('The server preset form did not retain the selected server.');
+                        }
+                        create.requestSubmit();
+                        await waitFor('#presetEditorTitle','North Coast');
+                        await waitFor('#presetMods li','Field Radio');
+                        (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
+                        await waitFor('#confirmAction[open] #confirmCopy','Field Radio');
+                        document.getElementById('confirmSubmit').click();
+                        await waitFor('#presetEmpty:not([hidden])');
+                        document.querySelector('nav a[href="#library"]').click();
                         document.getElementById('checkModUpdates').click();
                         await waitFor('#availableUpdatesList li', 'Field Radio');
                         document.querySelector('nav a[href="#downloads"]').click();

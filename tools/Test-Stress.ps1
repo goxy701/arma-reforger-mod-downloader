@@ -363,8 +363,26 @@ Check 'clear queue empties it' ((Ask $main "/clear-queue?t=$tok" 'POST').status 
 Check 'resume all requeues missing mods' ((Ask $main "/resume-all?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -gt 0)
 
 "== refresh and server management"
+$copied = (Ask $main "/edit-preset?action=create&server=$($fixture.serverId)&t=$tok" 'POST').json.preset
+Check 'copying a server preset does not change the download queue' ($copied.serverId -eq $fixture.serverId -and
+  @($copied.mods | Where-Object source -eq 'server').Count -eq @($fixture.mods).Count -and @(QueueIds).Count -eq 3)
+$edit = "/edit-preset?id=$($copied.id)&t=$tok"
+Check 'queueing a preset preserves the requested version and avoids duplicates' (
+  (Ask $main "$edit&action=queue&revision=$($copied.revision)" 'POST').status -eq 200 -and @(QueueIds).Count -eq 3 -and
+  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
+$gamma = $fixture.mods[2].id
+$presetRemoval = (Ask $main "$edit&action=remove-preview&mod=$gamma" 'POST').json
+$copied = (Ask $main "$edit&action=remove&mod=$gamma&key=$($presetRemoval.key)&revision=$($copied.revision)" 'POST').json.preset
+$copied = (Ask $main "$edit&action=add&mod=$newMod&revision=$($copied.revision)" 'POST').json.preset
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
+$presetSync = (Ask $main "$edit&action=sync-preview" 'POST').json
+Check 'server sync previews the updated version before applying it' ($presetSync.changes.Count -eq 1 -and
+  $presetSync.changes[0].version -eq '1.0.1' -and ($copied.mods | Where-Object name -eq 'Beta').requiredVersion -eq '1.0.0')
+Check 'server sync rejects an outdated preview' ((Ask $main "$edit&action=sync&key=old&revision=$($copied.revision)" 'POST').status -ne 200)
+$copied = (Ask $main "$edit&action=sync&key=$($presetSync.key)&revision=$($copied.revision)" 'POST').json.preset
+Check 'server sync preserves manual additions and excluded mods' ($newMod -in $copied.mods.id -and $gamma -notin $copied.mods.id -and
+  ($copied.mods | Where-Object name -eq 'Beta').requiredVersion -eq '1.0.1')
 $job = Ask $main "/refresh-servers?t=$tok" 'POST'
 $done = $null
 for ($i = 0; $i -lt 60; $i++) {

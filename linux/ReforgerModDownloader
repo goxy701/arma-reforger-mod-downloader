@@ -105,11 +105,12 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
     if (data / "batch1-serverconfig.json").is_file():
         targets.append(home / "serverprofile")
         owned = {
-            "actions.log", "batch1-serverconfig.json", "batch1-servers.json", "batch1-sizes.json",
+            "actions.log", "batch1-serverconfig.json", "batch1-servers.json", "batch1-sizes.json", "custom-presets.json",
             "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "server-collection.json",
             "engine-error.log", "engine-output.log",
             "mod-update-available.json", "mod-update-batch.json", "paused.flag", "preset-scenarios.log",
             "queue-revision.txt", "redownload.json", "setup.log", "skipped.json", "update-progress.json",
+            "preset-launch.out.log", "preset-launch.err.log", ".preset-state.lock",
             "verify.json", "watchdog-error.log", "watchdog-output.log", "watchdog.log",
         }
         for path in data.iterdir():
@@ -656,17 +657,20 @@ class Downloader(Gtk.Application):
             return False
         try:
             reply = future.result()
-            if reply["status"] == 200 and method == "POST" and route.path == "/choose-download-folder":
+            if reply["status"] == 200 and method == "POST" and route.path in ("/choose-download-folder", "/choose-preset-folder"):
                 location = json.loads(reply["body"])
-                picker = Gtk.FileChooserNative.new("Choose where to store the addons folder", self.window,
-                                                   Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel")
-                folder = Path(location["next"]).parent
+                preset = route.path == "/choose-preset-folder"
+                title = "Choose the folder containing your packed mods" if preset else "Choose where to store the addons folder"
+                picker = Gtk.FileChooserNative.new(title, self.window, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel")
+                folder = Path(location["folder"]) if preset else Path(location["next"]).parent
                 if folder.is_dir():
                     picker.set_current_folder(str(folder))
                 chosen = picker.get_filename() if picker.run() == Gtk.ResponseType.ACCEPT else None
                 picker.destroy()
                 if chosen:
-                    path = "/save-download-folder?" + route.query + "&folder=" + quote(chosen, safe="")
+                    target = "/edit-preset?" if preset else "/save-download-folder?"
+                    action = "&action=folder" if preset else ""
+                    path = target + route.query + action + "&folder=" + quote(chosen, safe="")
                     self.pool.submit(self.worker.request, path, "POST").add_done_callback(
                         lambda result: GLib.idle_add(self.deliver_reply, identity, urlsplit(path), "POST", result)
                     )

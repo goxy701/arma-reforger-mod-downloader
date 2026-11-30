@@ -54,6 +54,11 @@ function Get-GameProfile {
   if ($IsLinux) { return $null }
   Join-Path ([Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')) 'My Games/ArmaReforger'
 }
+function Assert-ReforgerClientClosed {
+  $client = Get-Process -Name 'ArmaReforger*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessName -match '^ArmaReforger(?:Steam|Ste$|$)' } | Select-Object -First 1
+  if ($client) { throw 'Close Arma Reforger first. The game saves its current settings when it exits.' }
+}
 function Get-ClientAddons([string]$EngineProfile) {
   if ($env:RFMM_DOWNLOAD_ROOT) { return [IO.Path]::Combine($env:RFMM_DOWNLOAD_ROOT, 'addons') }
   Get-DefaultAddons $EngineProfile
@@ -266,16 +271,17 @@ function Save-AtomicText([string]$Path, [string]$Content) {
   }
 }
 
-function Lock-WorkshopState([string]$Directory) {
+function Lock-WorkshopState([string]$Directory, [ValidateSet('workshop','preset','game-settings')][string]$Scope = 'workshop') {
   $path = Get-NormalizedFilePath $Directory
   if ($IsLinux) {
     # A file lock works across graphical and headless sessions without a session runtime directory.
-    $file = Join-Path $path '.workshop-state.lock'
+    $file = Join-Path $path ".$Scope-state.lock"
     $lock = Enter-DownloaderFileLock $file 20000
     if ($lock) { return $lock }
     throw 'Workshop state is busy. Try again.'
   }
   $path = $path.ToUpperInvariant()
+  if ($Scope -ne 'workshop') { $path = "$Scope`:$path" }
   $sha = [Security.Cryptography.SHA256]::Create()
   try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($path))).Replace('-', '') }
   finally { $sha.Dispose() }

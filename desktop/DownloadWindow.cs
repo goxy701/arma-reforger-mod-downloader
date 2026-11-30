@@ -444,15 +444,23 @@ internal sealed class DownloadWindow : Form
                     bool isStatus = args.Request.Method == "GET" && (uri.AbsolutePath == "/status" || uri.AbsolutePath == "/completed");
                     PowerShellHost host = isStatus && backendRead != null ? backendRead : backend;
                     reply = await host.SendAsync(uri.PathAndQuery, args.Request.Method);
-                    if (reply.status == 200 && args.Request.Method == "POST" && uri.AbsolutePath == "/choose-download-folder")
+                    if (reply.status == 200 && args.Request.Method == "POST" &&
+                        (uri.AbsolutePath == "/choose-download-folder" || uri.AbsolutePath == "/choose-preset-folder"))
                     {
                         var location = new JavaScriptSerializer().Deserialize<DesktopAction>(reply.body);
-                        using (var picker = new FolderBrowserDialog { Description = "Choose where to store the addons folder. Applies after reopening the downloader." })
+                        bool preset = uri.AbsolutePath == "/choose-preset-folder";
+                        string description = preset ? "Choose a packed mod folder or a folder containing several."
+                            : "Choose where to store the addons folder. Applies after reopening the downloader.";
+                        using (var picker = new FolderBrowserDialog { Description = description, ShowNewFolderButton = !preset })
                         {
-                            string folder = Path.GetDirectoryName(location.next);
+                            string folder = preset ? location.folder : Path.GetDirectoryName(location.next);
                             if (Directory.Exists(folder)) picker.SelectedPath = folder;
                             if (picker.ShowDialog(this) == DialogResult.OK)
-                                reply = await host.SendAsync("/save-download-folder" + uri.Query + "&folder=" + Uri.EscapeDataString(picker.SelectedPath), "POST");
+                            {
+                                string route = preset ? "/edit-preset" : "/save-download-folder";
+                                string action = preset ? "&action=folder" : "";
+                                reply = await host.SendAsync(route + uri.Query + action + "&folder=" + Uri.EscapeDataString(picker.SelectedPath), "POST");
+                            }
                         }
                     }
                     if (reply.status == 200 && args.Request.Method == "POST" &&

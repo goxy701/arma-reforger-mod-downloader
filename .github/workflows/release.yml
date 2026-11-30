@@ -22,6 +22,7 @@ jobs:
         run: |
           .\desktop\Build.ps1
           .\desktop\Test.ps1
+          .\tools\Test-Presets.ps1
           .\desktop\Test-AppUpdates.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -44,6 +45,7 @@ jobs:
           cp linux/test-desktop.py "$RUNNER_TEMP/ReforgerModDownloader/"
           timeout 90s xvfb-run -a /usr/bin/python3 "$RUNNER_TEMP/ReforgerModDownloader/test-desktop.py"
           python3 tools/Test-LinuxStart.py "$RUNNER_TEMP/ReforgerModDownloader/lib"
+          pwsh -NoProfile -File ./tools/Test-Presets.ps1 -Source "$RUNNER_TEMP/ReforgerModDownloader/lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux

@@ -18,7 +18,9 @@ To use a custom folder in the game, copy the Steam launch option shown under **D
 
 ## Download a server's mod list
 
-Open **Servers** to search by name or scenario and filter by region, platform, mod support, and more. **Track & queue** adds a server to your Library and queues its missing mods. Select a server name to see its player history and reported mod versions. You can save a preset from **Library** after downloads finish and the game is closed.
+Open **Servers** to search by name or scenario and filter by region, platform, and mod support. **Track & queue** adds a server to your Library and queues its missing mods. Select a server name to see its player history and reported mod versions.
+
+Open **Presets** to build a named mod list or copy one from a server. Add installed mods, Workshop mods by ID, or packed local mods from your own folder. The manager includes dependencies and shows what will be disabled before you remove a mod. Use **Check server list** to review changes while keeping your own edits. Once the required mods are installed, close Reforger and select **Play preset** to launch through Steam or **Save to game** to add the list to the in-game Workshop. Packed local mods outside the game’s addons folder can be played from the manager.
 
 If two servers ask for different versions of the same mod, use **Track & queue** or **Queue first** for the server you plan to join.
 

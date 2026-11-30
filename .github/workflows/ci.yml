@@ -33,6 +33,8 @@ jobs:
           if-no-files-found: error
       - name: Start and pause with packaged backend
         run: python3 tools/Test-LinuxStart.py "$RUNNER_TEMP/ReforgerModDownloader/lib"
+      - name: Edit and export presets with packaged backend
+        run: pwsh -NoProfile -File ./tools/Test-Presets.ps1 -Source "$RUNNER_TEMP/ReforgerModDownloader/lib"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ReforgerModDownloader-linux-x64
@@ -68,7 +70,9 @@ jobs:
         run: .\desktop\Build.ps1
       - name: Test the desktop transport
         shell: powershell
-        run: .\desktop\Test.ps1
+        run: |
+          .\desktop\Test.ps1
+          .\tools\Test-Presets.ps1
       - name: Test the Windows app updater
         shell: powershell
         run: .\desktop\Test-AppUpdates.ps1

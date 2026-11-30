@@ -1363,9 +1363,9 @@ function Get-Browse($Query) {
      page = if ($r.meta.currentPage) { [int]$r.meta.currentPage } else { $page }
      dataset = $r.dataset | Select-Object warming, stale, lastCollectionAt, snapshotAgeSeconds }
 }
-function Get-Detail([string]$Id, [switch]$AllowEmpty) {
+function Get-Detail([string]$Id, [switch]$AllowEmpty, [switch]$Refresh) {
   if (!(Test-DirectoryServerId $Id)) { throw 'Invalid server ID.' }
-  $server = (Get-DirectoryResponse "servers/$Id").server
+  $server = (Get-DirectoryResponse "servers/$Id" -Refresh:$Refresh).server
   if ($server.id -ne $Id) { throw 'This server is unavailable.' }
   if (!$AllowEmpty -and !($server.mods | Select-Object -First 1)) { throw 'This server has no public mod list.' }
   $server
