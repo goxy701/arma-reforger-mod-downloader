@@ -338,7 +338,9 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
       if ($Query['key'] -cne $key) { throw 'The dependency list changed. Review the removal again.' }
       $preset.excluded = @(@($preset.excluded) + @($preset.mods | Where-Object { $_.source -eq 'server' -and $_.id -in $plan.affected.id } | ForEach-Object id) | Select-Object -Unique)
       $preset.mods = $plan.remaining
-      $message = "Disabled $($plan.affected.Count) mods in this preset."
+      $count = $plan.affected.Count
+      $label = if ($count -eq 1) { 'mod' } else { 'mods' }
+      $message = "Disabled $count $label in this preset."
     }
     { $_ -in 'sync-preview','sync' } {
       $server = Get-PresetServer $preset.serverId -Live -Refresh:($action -eq 'sync-preview')

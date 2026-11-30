@@ -186,7 +186,7 @@ sys.exit(3)
     addon.mkdir(parents=True)
     (addon / "data.pak").write_bytes(b"x")
     (addon / "meta").write_text(
-        '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
+        '{"meta":{"name":"Field Radio","selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
         encoding="utf-8",
     )
     app.DATA.mkdir(exist_ok=True)
