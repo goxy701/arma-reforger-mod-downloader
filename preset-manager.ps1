@@ -69,7 +69,7 @@ function Get-PresetGraph($Roots, [hashtable]$Inventory, $Workshop) {
     $deps = if ($addon.known) { $addon.dependencies } else { $entry.dependencies }
     $dependencies = @($deps | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin '58D0FB3206B6F859','5614BBCCBB55ED1C' } | Select-Object -Unique)
     foreach ($dep in $dependencies) { Visit-PresetAddon $dep }
-    $name = if ($addon.name) { $addon.name } elseif ($root.name) { $root.name } elseif ($entry.name) { $entry.name } else { $Id }
+    $name = if ($root.name) { $root.name } elseif ($entry.name) { $entry.name } elseif ($addon.name) { $addon.name } else { $Id }
     $node = [pscustomobject]@{ id = $Id; name = $name; installed = [bool]$addon; explicit = [bool]$root
       known = [bool]($addon.known -or $entry.known); dependencies = $dependencies
       version = [string]$addon.version; requiredVersion = [string]$root.version; source = [string]$root.source

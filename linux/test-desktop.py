@@ -340,7 +340,8 @@ sys.exit(3)
                           if (element && (!expectedText || element.textContent.includes(expectedText))) return element;
                           await new Promise(resolve => setTimeout(resolve, 75));
                         }
-                        throw new Error('Did not render ' + selector);
+                        const status = location.hash === '#presets' ? ' / ' + document.getElementById('presetStatus').textContent : '';
+                        throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
                         document.querySelector('nav a[href="#servers"]').click();

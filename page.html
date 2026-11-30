@@ -1458,7 +1458,7 @@ function renderPreset(preset){
  const missing=preset.mods.filter(mod=>!mod.installed||(mod.requiredVersion&&mod.requiredVersion!==mod.version));
  const readiness=document.getElementById('presetReadiness');
  readiness.textContent=preset.cycles?'Circular dependency. Update or remove the affected mods before playing.':
-  missing.length?resultCount(missing.length,'mod')+' need installation or a different version.':
+  missing.length?resultCount(missing.length,'mod')+(missing.length===1?' needs':' need')+' installation or a different version.':
   preset.mods.length?'Ready to play. Close the game before switching presets.':'Add mods to start a game with this preset.';
  if(preset.exportedName&&preset.exportedName!==preset.name)readiness.textContent+=' Save to game to update the game preset name.';
  const play=presetEditor.querySelector('[data-action="preset-play"]');

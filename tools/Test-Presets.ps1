@@ -73,7 +73,7 @@ GameUserSettings {
 }
 '@
   [IO.File]::WriteAllText($conf, $config)
-  $tracked = @{ servers = @(@{ id = $server; name = 'Test server'; mods = @(@{ id = $root; name = 'Local pack' }, @{ id = $missing; name = 'Missing Workshop item'; version = '2.0.0' }) }) }
+  $tracked = @{ servers = @(@{ id = $server; name = 'Test server'; mods = @(@{ id = $root; name = 'Local pack from server' }, @{ id = $missing; name = 'Missing Workshop item'; version = '2.0.0' }) }) }
   [IO.File]::WriteAllText((Join-Path $data 'batch1-servers.json'), ($tracked | ConvertTo-Json -Depth 6))
 
   $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
@@ -139,6 +139,9 @@ GameUserSettings {
   Assert ($preset.cycles -and $preset.mods.Count -eq 2 -and (Edit-Preset 'export' -ExpectError).json.error -match 'circular') 'Circular dependencies terminate and block native export'
   $preset = (Edit-Preset 'create' "&server=$server").json.preset
   Assert ($preset.name -eq 'Test server' -and $preset.serverId -eq $server -and $missing -in $preset.mods.id) 'A tracked server can be copied with its missing mods and version requirements'
+  $preset = (Edit-Preset 'folder' ('&folder=' + [uri]::EscapeDataString($extra))).json.preset
+  $copiedMod = $preset.mods | Where-Object id -eq $root
+  Assert ($copiedMod.installed -and $copiedMod.name -eq 'Local pack from server') 'An installed server mod keeps its server display name'
   Assert ((Edit-Preset 'export' -ExpectError).json.error -match 'missing') 'Export refuses a preset with unavailable required mods'
   $preset = (Edit-Preset 'create' '&name=Existing%20preset').json.preset
   Assert ((Edit-Preset 'export' -ExpectError).json.error -match 'already') 'Export protects an independently created game preset'
