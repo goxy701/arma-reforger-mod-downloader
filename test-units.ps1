@@ -46,7 +46,10 @@ $retiredReferences = @(Get-ChildItem -LiteralPath $PSScriptRoot -Recurse -File |
       ($_.Extension -in '.cs','.ps1','.py','.yml','.sh','.json','.md','.txt','.html','.cmd' -or
         $_.Name -in 'LICENSE','NOTICE','ReforgerModDownloader')
   } |
-  Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch $retiredOwner -Quiet })
+  Where-Object {
+    $text = [IO.File]::ReadAllText($_.FullName).Replace("https://ko-fi.com/$retiredOwner", '')
+    $text.IndexOf($retiredOwner, [StringComparison]::OrdinalIgnoreCase) -ge 0
+  })
 foreach ($finding in $retiredReferences) { Write-Host "$($finding.FullName) uses the retired repository owner." }
 Check 'source and docs use the canonical repository owner' ($retiredReferences.Count -eq 0)
 
