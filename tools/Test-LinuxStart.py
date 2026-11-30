@@ -126,6 +126,39 @@ def test_queue_completion(command, env, root, mod_id, worker_log):
         stop(reader)
 
 
+def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
+    pause = request(worker, replies, f"/pause?t={token}", "POST")
+    assert pause["status"] == 200, pause["body"]
+    wait_for("Pause did not stop the engine before the refusal fixture", lambda: not list(fixture_engines(binary)))
+    data = Path(env["RFMM_DATA"])
+    config = data / "batch1-serverconfig.json"
+    batch = json.loads(config.read_text(encoding="utf-8-sig"))
+    rejected = {"modId": "59664C0CB36501CD", "name": "Refused Workshop mod"}
+    good = {"modId": "DDDDDDDDDDDDDDDD", "name": "Other queued mod"}
+    batch["game"]["mods"] = [rejected, good]
+    config.write_text(json.dumps(batch), encoding="utf-8")
+    start = request(worker, replies, f"/start?t={token}", "POST")
+    assert start["status"] == 200, start["body"]
+    pid = wait_for("The refusal fixture did not start", lambda: next(fixture_engines(binary), None))
+    watchdog = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(lib / "watchdog.ps1")],
+                                env=env, stdout=logs, stderr=logs)
+    try:
+        for attempt in range(3):
+            log = root / "serverprofile" / "logs" / f"refusal-{attempt}" / "console.log"
+            log.parent.mkdir(parents=True)
+            log.write_text(f"13:46:32.467 BACKEND (E): Addon {rejected['modId']} - Addon was not found on workshop.\n"
+                           "13:46:32.468 BACKEND (E): Failed to fetch addon details from workshop API!\n", encoding="utf-8")
+            os.kill(pid, signal.SIGTERM)
+            pid = wait_for("Watchdog did not restart after a Workshop refusal",
+                           lambda: next((candidate for candidate in fixture_engines(binary) if candidate != pid), None))
+        batch = json.loads(config.read_text(encoding="utf-8-sig"))
+        skipped = json.loads((data / "skipped.json").read_text(encoding="utf-8-sig"))
+        assert batch["game"]["mods"] == [good] and rejected["name"] in skipped, (batch, skipped)
+        print("PASS Three startup refusals skip the rejected mod and restart the rest of the queue.")
+    finally:
+        stop(watchdog)
+
+
 def run(lib, root):
     data = root / "data"
     data.mkdir()
@@ -202,6 +235,7 @@ def run(lib, root):
 
             stop(watchdog)
             watchdog = None
+            test_startup_refusal(lib, root, env, binary, worker, replies, token, logs)
             pause = request(worker, replies, f"/pause?t={token}", "POST")
             assert pause["status"] == 200, pause["body"]
             custom = root / "Workshop downloads"

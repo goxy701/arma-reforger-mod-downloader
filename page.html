@@ -466,11 +466,15 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <h2 id="presetAddTitle">Add mods</h2>
  <p class="dim" id="presetAddTarget"></p>
  <label class="preset-search" id="presetAddTargetField" hidden>Add to preset<select id="presetAddTargetSelect"></select></label>
- <label class="preset-search">Search installed mods or paste a Workshop ID<input id="presetAddSearch" type="search" placeholder="Name or mod ID" autocomplete="off" spellcheck="false" autofocus></label>
+ <label class="preset-search">Search installed mods and Workshop<input id="presetAddSearch" type="search" placeholder="Mod name, author, or ID" maxlength="120" autocomplete="off" spellcheck="false" autofocus></label>
  <p id="presetAddStatus" role="status" class="dim preset-feedback"></p>
+ <p id="presetAddLookup" role="status" class="dim preset-feedback"></p>
  <p id="presetAddEmpty" class="dim" hidden></p>
  <ul id="presetAddList" class="preset-mods" aria-label="Mods available to add"></ul>
- <button data-action="preset-enable" id="presetAddWorkshop" hidden>Add from Workshop</button>
+ <div class="controls">
+  <button data-action="preset-enable" id="presetAddWorkshop" hidden>Download by Workshop ID</button>
+  <button data-action="preset-search-more" id="presetAddMore" hidden>More Workshop results</button>
+ </div>
  <p class="dim" id="presetFolder" hidden></p>
  <div class="controls"><button class="desktop-only" data-action="preset-folder" hidden>Choose local mod folder</button><span class="desktop-only" hidden><button data-action="preset-reset-folder" hidden>Clear folder</button></span><button data-action="preset-close">Done</button></div>
 </dialog>
@@ -1251,6 +1255,7 @@ async function refreshStatus(){
   s.active.forEach(a=>{A[a.id]=1});
   (s.cl||[]).forEach(id=>{D[id]=1});   // installed client-side before the batch counts as on disk
   LAST={recent:RECENT,active:s.active||[],queue:s.queue||[],D:D,A:A,B:B,running:!!s.running,queueRevision:s.queueRevision,inventoryPending:s.inventoryPending};
+  refreshPresetAfterDownload(s,D);
   renderAvailableUpdates();
   renderActive(s.active||[]);
   const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),LAST.queue.map(q=>q.id).join(','),s.active.map(a=>a.id).join(',')].join('|');
@@ -1260,6 +1265,7 @@ async function refreshStatus(){
    renderRec(LAST.recent);
    renderSrv(D,A,B);
    syncWorkshopActions();
+    if(location.hash==='#presets'&&selectedPreset)updatePresetModStatuses();
   }
   showNotice('failed',s.failed?.length===1?'Workshop skipped '+s.failed[0]+'.':s.failed?.length?s.failed.length+' mods skipped after Workshop errors.':'');
   const al=document.getElementById('addonsline');
@@ -1448,6 +1454,7 @@ const presetNameDialog=document.getElementById('presetNameDialog'), presetAddDia
 const presetSearch=document.getElementById('presetSearch'), presetAddSearch=document.getElementById('presetAddSearch');
 const presetMore=document.getElementById('presetMore');
 let selectedPreset=null, presetServers=[], presetShortcut=null, presetNameSource=null, presetNameMod='', presetBusy=false;
+let presetWorkshop={}, presetLookupTimer, presetLookupPending=false, presetRefreshKey='', presetRefreshRetry=0;
 function presetMessage(message,error=false){
  const status=presetNameDialog.open?document.getElementById('presetNameStatus'):
   presetAddDialog.open?document.getElementById('presetAddStatus'):presetStatus;
@@ -1514,7 +1521,21 @@ function renderPreset(preset){
  if(presetAddDialog.open)renderPresetAdd();
 }
 function findPresetMods(mods,query){
- return mods.filter(mod=>match(mod.name,query)||match(mod.id,query));
+ return mods.filter(mod=>match(mod.name,query)||match(mod.id,query)||(mod.author&&match(mod.author,query)));
+}
+function presetModDetails(mod){
+ const state=!mod.installed?(LAST?.A[mod.id]?'Downloading':LAST?.queue.some(entry=>entry.id===mod.id)?'Queued':'Missing'):mod.version?'v'+mod.version:'Installed';
+ const details=[mod.author,mod.explicit?'':'Dependency',state];
+ if(mod.requiredVersion&&mod.requiredVersion!==mod.version)details.push('Requires v'+mod.requiredVersion);
+ if(!mod.known)details.push('Dependencies unknown');
+ return details.filter(Boolean).join(' · ');
+}
+function updatePresetModStatuses(){
+ const mods=new Map(selectedPreset.mods.map(mod=>[mod.id,mod]));
+ for(const label of document.querySelectorAll('#presetMods [data-preset-mod-status]')){
+  const mod=mods.get(label.dataset.presetModStatus);
+  if(mod)label.textContent=presetModDetails(mod);
+ }
 }
 function renderPresetMods(){
  const mods=selectedPreset.mods;
@@ -1527,11 +1548,8 @@ function renderPresetMods(){
  empty.hidden=!!visible.length;
  empty.textContent=mods.length?'No mods match your search.':'Add mods to get started.';
  document.getElementById('presetMods').innerHTML=visible.map(mod=>{
-  const details=[mod.explicit?'':'Dependency',!mod.installed?'Missing':mod.version?'v'+mod.version:'Installed'];
-  if(mod.requiredVersion&&mod.requiredVersion!==mod.version)details.push('Requires v'+mod.requiredVersion);
-  if(!mod.known)details.push('Dependencies unknown');
   const label='Disable '+mod.name;
-  return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(details.filter(Boolean).join(' · '))+'</span></span>'+
+  return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline" data-preset-mod-status="'+escAttr(mod.id)+'">'+esc(presetModDetails(mod))+'</span></span>'+
    actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"')+'</li>';
  }).join('');
 }
@@ -1541,21 +1559,77 @@ function renderPresetAdd(){
  document.getElementById('presetAddTargetSelect').value=preset.id;
  const query=presetAddSearch.value.trim();
  const enabled=new Set(preset.mods.filter(mod=>mod.explicit).map(mod=>mod.id));
- const visible=findPresetMods(preset.installed.filter(mod=>!enabled.has(mod.id)),query);
+ const installed=new Map(preset.installed.map(mod=>[mod.id,mod]));
+ const matchingWorkshop=presetWorkshop.query===query?presetWorkshop:{};
+ const visible=new Map(findPresetMods(preset.installed.filter(mod=>!enabled.has(mod.id)),query).map(mod=>[mod.id,mod]));
+ for(const mod of matchingWorkshop.mods||[])if(!enabled.has(mod.id))visible.set(mod.id,mod);
  const workshop=document.getElementById('presetAddWorkshop');
  const id=query.toUpperCase();
  workshop.dataset.id=id;
- workshop.hidden=!/^[A-F0-9]{16}$/.test(id)||enabled.has(id)||visible.some(mod=>mod.id===id);
- document.getElementById('presetAddList').innerHTML=visible.map(mod=>'<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(mod.id)+'</span></span>'+
-  actionButton('Add','preset-enable',mod.id,'mini','aria-label="'+escAttr('Add '+mod.name)+'"')+'</li>').join('');
+ workshop.hidden=!/^[A-F0-9]{16}$/.test(id)||enabled.has(id)||visible.has(id);
+ document.getElementById('presetAddMore').hidden=matchingWorkshop.loading||!(matchingWorkshop.page<matchingWorkshop.pages);
+ document.getElementById('presetAddLookup').textContent=matchingWorkshop.loading?'Searching Workshop…':matchingWorkshop.error||'';
+ document.getElementById('presetAddList').innerHTML=[...visible.values()].map(mod=>{
+  const action=installed.has(mod.id)?'Add':'Download & add';
+  const byline=[mod.author,mod.id].filter(Boolean).join(' · ');
+  return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(byline)+'</span></span>'+
+   actionButton(action,'preset-enable',mod.id,'mini','aria-label="'+escAttr(action+' '+mod.name)+'"')+'</li>';
+ }).join('');
  const empty=document.getElementById('presetAddEmpty');
- empty.hidden=!!visible.length||!workshop.hidden;
- empty.textContent=enabled.has(id)?'This mod is already in the preset.':query?'No installed mods match your search.':
+ empty.hidden=!!visible.size||!workshop.hidden||matchingWorkshop.loading||!!matchingWorkshop.error;
+ empty.textContent=enabled.has(id)?'This mod is already in the preset.':query?'No mods match your search.':
   preset.installed.length?'All installed mods are in this preset.':'No installed mods found.';
  const folder=document.getElementById('presetFolder');
  folder.textContent=preset.folder;
  folder.hidden=!preset.folder;
  presetAddDialog.querySelector('[data-action="preset-reset-folder"]').hidden=!preset.folder;
+}
+function searchPresetWorkshop(){
+ clearTimeout(presetLookupTimer);
+ const query=presetAddSearch.value.trim();
+ presetWorkshop={query,mods:[],page:0,pages:0,loading:query.length>=2};
+ renderPresetAdd();
+ if(presetWorkshop.loading)presetLookupTimer=setTimeout(()=>loadPresetWorkshop(1),300);
+}
+async function loadPresetWorkshop(page){
+ const search=presetWorkshop;
+ if(!presetAddDialog.open||presetLookupPending)return;
+ presetLookupPending=true;
+ search.loading=true;
+ search.error='';
+ renderPresetAdd();
+ try{
+  const result=await directoryGet('/search-mods',{q:search.query,page});
+  search.mods.push(...result.mods);
+  search.page=page;
+  search.pages=result.pages;
+ }catch{search.error='Workshop search is unavailable. You can still add installed mods.';}
+ finally{
+  presetLookupPending=false;
+  search.loading=false;
+  if(presetWorkshop===search&&presetAddDialog.open)renderPresetAdd();
+  else if(presetWorkshop.loading&&presetAddDialog.open){
+   clearTimeout(presetLookupTimer);
+   loadPresetWorkshop(1);
+  }
+ }
+}
+function refreshPresetAfterDownload(status,installed){
+ const preset=selectedPreset;
+ if(location.hash!=='#presets'||!preset||presetBusy||Date.now()<presetRefreshRetry)return;
+ const queued=new Set(status.queue.map(mod=>mod.id));
+ const completed=preset.mods.filter(mod=>(!mod.installed||(mod.requiredVersion&&mod.requiredVersion!==mod.version))&&installed[mod.id]&&!queued.has(mod.id));
+ if(!completed.length)return;
+ const key=[preset.revision,status.recentRev,...completed.map(mod=>mod.id)].join('|');
+ if(key===presetRefreshKey)return;
+ presetRefreshKey=key;
+ directoryGet('/custom-presets',{id:preset.id}).then(result=>{
+  if(selectedPreset===preset&&!presetBusy&&location.hash==='#presets')renderPreset(result);
+  else if(presetRefreshKey===key)presetRefreshKey='';
+ }).catch(()=>{
+  if(presetRefreshKey===key)presetRefreshKey='';
+  presetRefreshRetry=Date.now()+5000;
+ });
 }
 async function getPreset(id){
  renderPreset(id?await directoryGet('/custom-presets',{id}):null);
@@ -1603,9 +1677,9 @@ function openPresetAdd(mod=''){
  document.getElementById('presetAddTargetField').hidden=!chooseTarget;
  if(chooseTarget)document.getElementById('presetAddTargetSelect').replaceChildren(...[...presetSelect.options].map(option=>option.cloneNode(true)));
  presetAddSearch.value=mod;
- renderPresetAdd();
  presetAddDialog.showModal();
  presetMessage('');
+ searchPresetWorkshop();
  presetAddSearch.focus();
 }
 async function sendPreset(action,params={},route='edit-preset'){
@@ -1624,6 +1698,7 @@ async function presetAction(action,mod){
  if(action==='new')return openPresetName('create');
  if(!selectedPreset)return;
  if(action==='add')return openPresetAdd();
+ if(action==='search-more')return loadPresetWorkshop(presetWorkshop.page+1);
  if(action==='rename')return openPresetName('rename');
  await usePresetControls(async()=>{
   if(action==='enable'){
@@ -1684,7 +1759,8 @@ for(const select of [presetSelect,document.getElementById('presetAddTargetSelect
  finally{if(selectedPreset)select.value=selectedPreset.id;}
 }));
 presetSearch.addEventListener('input',renderPresetMods);
-presetAddSearch.addEventListener('input',renderPresetAdd);
+presetAddSearch.addEventListener('input',searchPresetWorkshop);
+presetAddDialog.addEventListener('close',()=>{clearTimeout(presetLookupTimer);presetWorkshop={};});
 for(const dialog of [presetNameDialog,presetAddDialog])dialog.addEventListener('cancel',event=>{if(presetBusy)event.preventDefault();});
 presetMore.addEventListener('keydown',event=>{
  if(event.key!=='Escape'||!presetMore.open)return;

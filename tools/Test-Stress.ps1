@@ -73,6 +73,8 @@ $fixture = @{
   )
   serverVersion = @{ AAAAAAAAAAAAAAA2 = '1.0.0' }
   depsId = 'CCCCCCCCCCCCCCC1'
+  presetDownloadId = 'DDDDDDDDDDDDDDD1'
+  presetDependencyId = 'DDDDDDDDDDDDDDD2'
 }
 Set-Content (Join-Path $tmp 'fixture.json') ($fixture | ConvertTo-Json -Depth 6)
 $mockCode = @'
@@ -109,11 +111,14 @@ while ($listener.IsListening) {
       if ($id -eq $fx.depsId) {
         $deps = @(1..300 | ForEach-Object { @{ id = ('{0:X16}' -f $_); name = "Dep$_"; size = 1024 } })
         $body = @{ data = @{ dependencies = $deps } } | ConvertTo-Json -Depth 5
+      } elseif ($id -eq $fx.presetDownloadId) {
+        $body = @{ data = @{ dependencies = @(@{ id = $fx.presetDependencyId; name = 'Preset dependency' }) } } | ConvertTo-Json -Depth 5
       } else { $body = @{ data = @{ dependencies = @() } } | ConvertTo-Json -Depth 5 }
     } elseif ($path -match '^/v2/mods/([0-9A-Fa-f]{16})$') {
       $id = $Matches[1].ToUpperInvariant()
       $mod = @($fx.mods | Where-Object { $_.id -eq $id })[0]
       if (!$mod) { $mod = @{ id = $id; name = "Mod $id"; version = '9.9.9'; size = 4096; sizeKnown = $true } }
+      if ($id -eq $fx.presetDownloadId) { $mod.author = 'Preset author' }
       if ($id -eq $fx.mods[0].id) {
         $mod | Add-Member -NotePropertyName description -NotePropertyValue 'Alpha description'
         $mod | Add-Member -NotePropertyName dependencies -NotePropertyValue @($fx.mods[1])
@@ -346,7 +351,7 @@ $trackedRows = (Ask $main '/servers').json.servers
 Check 'tracking a vanilla server adds no mods to the queue' ($trackedVanilla.status -eq 200 -and @(QueueIds).Count -eq 3 -and
   @($trackedRows | Where-Object id -eq $fixture.vanillaId).Count -eq 1)
 "== add mod"
-$newMod = 'DDDDDDDDDDDDDDD1'
+$newMod = $fixture.presetDownloadId
 $m1 = Ask $main "/add-mod?id=$newMod&t=$tok" 'POST'
 Check 'adding a mod queues it' ((QueueIds) -contains $newMod)
 Check 'adding a mod starts the download' ((ReplyText $m1) -match 'Downloads started')
@@ -373,7 +378,13 @@ Check 'queueing a preset preserves the requested version and avoids duplicates' 
 $gamma = $fixture.mods[2].id
 $presetRemoval = (Ask $main "$edit&action=remove-preview&mod=$gamma" 'POST').json
 $copied = (Ask $main "$edit&action=remove&mod=$gamma&key=$($presetRemoval.key)&revision=$($copied.revision)" 'POST').json.preset
-$copied = (Ask $main "$edit&action=add&mod=$newMod&revision=$($copied.revision)" 'POST').json.preset
+Check 'the preset download fixture is absent before adding it' ($newMod -notin (QueueIds) -and $fixture.presetDependencyId -notin (QueueIds))
+$added = Ask $main "$edit&action=add&mod=$newMod&revision=$($copied.revision)" 'POST'
+$copied = $added.json.preset
+Check 'adding a public Workshop mod enables it and automatically queues it with its dependency' (
+  $added.status -eq 200 -and $added.json.msg -match 'Queued 2 preset mods' -and $newMod -in (QueueIds) -and
+  $fixture.presetDependencyId -in (QueueIds) -and $fixture.presetDependencyId -in $copied.mods.id -and
+  ($copied.mods | Where-Object id -eq $newMod).author -eq 'Preset author') $added.body
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $presetSync = (Ask $main "$edit&action=sync-preview" 'POST').json

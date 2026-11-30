@@ -147,26 +147,32 @@ while ($true) {
       if ($fail.Count) {
         $drop = @($fail.Keys | Where-Object { $fail[$_] -ge 3 })
         if ($drop.Count) {
-          # serialised read-modify-write; the engine is dead in this branch
-          $gone = @()
+          $ctl = Lock-Engine 0
+          if (!$ctl) { continue }
           try {
+            $current = Get-OwnEngine $Cfg
+            if ($null -eq $current -or @($current).Count -or (Test-Path -LiteralPath $PauseFlag)) { continue }
             $gone = @(Update-Cfg {
               param($cfg)
-              $names = @($cfg.game.mods | Where-Object { $drop -contains $_.modId } | ForEach-Object { $_.name })
+              $removed = @($cfg.game.mods | Where-Object { $drop -contains $_.modId })
               $cfg.game.mods = @($cfg.game.mods | Where-Object { $drop -notcontains $_.modId })
-              $names
+              $removed
             } $Cfg)
           } catch {
             Write-Wd "could not rewrite the queue (skipping this tick): $($_.Exception.Message)"
             continue
-          }
+          } finally { $ctl.ReleaseMutex() }
+          foreach ($id in $drop) { $fail.Remove($id) }
           $queued = Get-Queued $Cfg
           if ($null -eq $queued) { $queued = ,@() }
-          Write-Wd "skipped after 3 Workshop errors: $($gone -join ', ')"
-          try {
-            $prev = @(Read-Json $SkipFile @())
-            Save-Json @($prev + $gone | Select-Object -Unique) $SkipFile
-          } catch { Write-Wd "could not save the Workshop skip history: $($_.Exception.Message)" }
+          if ($gone.Count) {
+            $names = @($gone | ForEach-Object { if ($_.name) { $_.name } else { $_.modId } })
+            Write-Wd "skipped after 3 Workshop errors: $($names -join ', ')"
+            try {
+              $prev = @(Read-Json $SkipFile @())
+              Save-Json @($prev + $names | Select-Object -Unique) $SkipFile
+            } catch { Write-Wd "could not save the Workshop skip history: $($_.Exception.Message)" }
+          }
         }
       }
     }

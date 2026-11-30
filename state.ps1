@@ -376,6 +376,13 @@ function Get-WorkshopFailures($Lines, [int]$From = 0, $Current = $null) {
   $counts = @{}
   for ($i = $From; $i -lt $all.Count; $i++) {
     $ln = $all[$i]
+    if ($ln -match '\bAddon ([0-9A-F]{16}) - Addon was not found on workshop\b') {
+      # Startup can fail before any download begins. The engine identifies the rejected ID itself.
+      $id = $Matches[1].ToUpperInvariant()
+      if (!$counts.ContainsKey($id)) { $counts[$id] = 1 }
+      $Current = $null
+      continue
+    }
     if ($ln -match 'Addon Download started ([0-9A-F]{16})') { $Current = $Matches[1]; continue }
     if ($Current -and $ln -match 'Failed to fetch addon details') {
       if ($counts.ContainsKey($Current)) { $counts[$Current]++ } else { $counts[$Current] = 1 }

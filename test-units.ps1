@@ -238,6 +238,11 @@ $scan2 = Get-WorkshopFailures $logLines $scan1.next $scan1.current
 Check 're-reading the same log counts nothing twice' ($scan2.counts.Count -eq 0)
 $scan3 = Get-WorkshopFailures $logLines 1 'AAAABBBBCCCCDDDD'
 Check 'a resumed scan still attributes the pending mod' ($scan3.counts['AAAABBBBCCCCDDDD'] -eq 1)
+$startupRefusal = '13:46:32.467 BACKEND (E): Addon 59664C0CB36501CD - Addon was not found on workshop.'
+$startupLog = @($startupRefusal, $startupRefusal, 'BACKEND (E): Failed to fetch addon details from workshop API!')
+$startupScan = Get-WorkshopFailures $startupLog 0 'AAAABBBBCCCCDDDD'
+Check 'a startup refusal counts the reported ID once without blaming the previous download' (
+  $startupScan.counts.Count -eq 1 -and $startupScan.counts['59664C0CB36501CD'] -eq 1)
 
 Write-Host 'download checksum'
 $hf = Join-Path $tmp 'hash.bin'

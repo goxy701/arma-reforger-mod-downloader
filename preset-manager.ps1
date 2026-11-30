@@ -31,7 +31,7 @@ function Get-PresetAddon($Directory) {
   $ids = if ($dependencies.Success) {
     [regex]::Matches($dependencies.Groups[1].Value, '"([0-9a-fA-F]{16})"') | ForEach-Object { $_.Groups[1].Value }
   } else { $revision.dependencies | ForEach-Object { if ($_ -is [string]) { $_ } elseif ($_.id) { $_.id } else { $_.guid } } }
-  [pscustomobject]@{ id = $id; name = $name; version = [string]$revision.version; directory = $Directory.FullName
+  [pscustomobject]@{ id = $id; name = $name; author = [string]$meta.author; version = [string]$revision.version; directory = $Directory.FullName
     dependencies = @($ids | ForEach-Object { Test-ModId $_ } | Where-Object { $_ } | Select-Object -Unique)
     known = [bool]($project -or ($revision -and $revision.PSObject.Properties['dependencies'])) }
 }
@@ -72,7 +72,8 @@ function Get-PresetGraph($Roots, [hashtable]$Inventory, $Workshop) {
     $dependencies = @($deps | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin $script:presetGameAddons } | Select-Object -Unique)
     foreach ($dep in $dependencies) { Visit-PresetAddon $dep }
     $name = if ($root.name) { $root.name } elseif ($entry.name) { $entry.name } elseif ($addon.name) { $addon.name } else { $Id }
-    $node = [pscustomobject]@{ id = $Id; name = $name; installed = [bool]$addon; explicit = [bool]$root
+    $author = if ($entry.author) { [string]$entry.author } else { [string]$addon.author }
+    $node = [pscustomobject]@{ id = $Id; name = $name; author = $author; installed = [bool]$addon; explicit = [bool]$root
       known = [bool]($addon.known -or $entry.known); dependencies = $dependencies
       version = [string]$addon.version; requiredVersion = [string]$root.version; source = [string]$root.source
       queueable = [bool]($entry.workshop -or $root.source -eq 'server') }
@@ -145,12 +146,14 @@ function Get-PresetServerRoots($Server, $Preset) {
 
 function Add-PresetWorkshop($Preset, [string]$Id) {
   $details = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$Id" -Headers $ApiH -TimeoutSec 5).mod
-  if (!$details.name) { throw 'Workshop did not return a mod for this ID. For a local mod, add its folder or place it in the addons folder.' }
+  if (!$details.name -or (Test-ModId $details.id) -ne $Id -or $details.private) {
+    throw 'Workshop did not return a public mod for this ID. For a local mod, choose its folder.'
+  }
   $records = @{}
   foreach ($entry in $Preset.workshop) { if ($entry.id) { $records[$entry.id] = $entry } }
   $pending = [Collections.Generic.Queue[string]]::new()
   $pending.Enqueue($Id)
-  $records[$Id] = [pscustomobject]@{ id = $Id; name = $details.name; workshop = $true; known = $false; dependencies = @() }
+  $records[$Id] = [pscustomobject]@{ id = $Id; name = $details.name; author = [string]$details.author; workshop = $true; known = $false; dependencies = @() }
   $deadline = [datetime]::UtcNow.AddSeconds(6)
   $lookups = 0
   while ($pending.Count -and $lookups -lt 16 -and [datetime]::UtcNow -lt $deadline) {
@@ -165,7 +168,7 @@ function Add-PresetWorkshop($Preset, [string]$Id) {
         if (!$depId -or $depId -in $script:presetGameAddons) { continue }
         $depId
         if (!$records.ContainsKey($depId)) {
-          $records[$depId] = [pscustomobject]@{ id = $depId; name = $dep.name; workshop = $true; known = $false; dependencies = @() }
+          $records[$depId] = [pscustomobject]@{ id = $depId; name = $dep.name; author = [string]$dep.author; workshop = $true; known = $false; dependencies = @() }
           $pending.Enqueue($depId)
         }
       }
@@ -187,7 +190,7 @@ function Get-PresetPlanKey($Preset, $Rows) {
 function Get-PresetDetails($Preset, [hashtable]$Inventory, $Graph) {
   @{ id = $Preset.id; name = $Preset.name; mods = @($Graph.rows.ToArray()); folder = $Preset.folder
     serverId = $Preset.serverId; serverName = $Preset.serverName; exportedName = $Preset.exportedName; cycles = $Graph.cycles
-    installed = @($Inventory.Values | Sort-Object name,id | Select-Object id,name); revision = $Preset.revision }
+    installed = @($Inventory.Values | Sort-Object name,id | Select-Object id,name,author); revision = $Preset.revision }
 }
 
 function Get-PresetFolder([string]$Folder) {
@@ -249,7 +252,7 @@ function Start-PresetGame($Graph, [hashtable]$Inventory) {
   }
 }
 
-function Add-MissingPresetDownloads($Graph) {
+function Add-MissingPresetDownloads($Graph, [switch]$KeepQueuedVersions) {
   $missing = @(Get-PresetMissingMods $Graph)
   if (!$missing.Count) { throw 'All mods required by this preset are installed.' }
   $deadline = [datetime]::UtcNow.AddSeconds(8)
@@ -262,7 +265,7 @@ function Add-MissingPresetDownloads($Graph) {
       try {
         if ([datetime]::UtcNow -lt $deadline) { $item = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$($mod.id)" -Headers $ApiH -TimeoutSec 3).mod }
       } catch { Write-Host "Could not look up missing preset mod $($mod.id): $($_.Exception.Message)" }
-      if (!$item.name -or (Test-ModId $item.id) -ne $mod.id) {
+      if (!$item.name -or (Test-ModId $item.id) -ne $mod.id -or $item.private) {
         $unavailable.Add($(if ($name -eq $mod.id) { $name } else { "$name ($($mod.id))" }))
         continue
       }
@@ -277,7 +280,7 @@ function Add-MissingPresetDownloads($Graph) {
     $unavailableText = "Workshop could not verify: $labels. Check your connection or choose the folder containing those mods."
   }
   if (!$entries.Count) { throw $unavailableText }
-  $result = Add-QueuedMods $entries.ToArray() -PreferRequestedVersion
+  $result = Add-QueuedMods $entries.ToArray() -PreferRequestedVersion:(!$KeepQueuedVersions)
   $message = if ($result.count) { "Queued $($result.count) preset mods$($result.note)." } else { 'Those mods are already queued.' }
   if ($unavailableText) { $message += " $unavailableText" }
   @{ msg = $message }
@@ -322,6 +325,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $inventory = Get-PresetInventory $preset.folder
   $graph = if ($action -in 'remove-preview','remove','queue','export','play') { Get-PresetGraph $preset.mods $inventory $preset.workshop }
   $message = $null
+  $autoInstall = $null
   switch ($action) {
     'create' { $message = 'Preset created.' }
     'rename' {
@@ -338,8 +342,10 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
       if (@($preset.mods).Count -ge 500) { throw 'This preset already has 500 selected mods.' }
       $addon = $inventory[$modId]
       $name = if ($addon) { $addon.name } else { Add-PresetWorkshop $preset $modId }
-      $preset.mods = @($preset.mods) + [pscustomobject]@{ id = $modId; name = $name; version = ''; source = 'manual' }
+      $newMod = [pscustomobject]@{ id = $modId; name = $name; version = ''; source = 'manual' }
+      $preset.mods = @($preset.mods) + $newMod
       $preset.excluded = @($preset.excluded | Where-Object { $_ -ne $modId })
+      if (!$addon) { $autoInstall = Get-PresetGraph @($newMod) $inventory $preset.workshop }
       $message = 'Mod enabled in this preset.'
     }
     { $_ -in 'remove-preview','remove' } {
@@ -387,7 +393,17 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
     default { throw 'Unknown preset action.' }
   }
   $preset.revision = [guid]::NewGuid().ToString('N')
-  $details = Get-PresetDetails $preset $inventory (Get-PresetGraph $preset.mods $inventory $preset.workshop)
+  $resolved = Get-PresetGraph $preset.mods $inventory $preset.workshop
+  $details = Get-PresetDetails $preset $inventory $resolved
   Save-Json $state (Join-Path $Data 'custom-presets.json') 8
+  if ($autoInstall.cycles) {
+    $message += ' Workshop reports a circular dependency. Review the preset before downloading.'
+  } elseif ($autoInstall) {
+    $autoInstall.rows = @($autoInstall.rows | ForEach-Object { $resolved.nodes[$_.id] })
+    try {
+      $download = Add-MissingPresetDownloads $autoInstall -KeepQueuedVersions
+      $message += ' ' + $download.msg
+    } catch { $message += " Could not queue the download: $($_.Exception.Message)" }
+  }
   @{ msg = $message; preset = $details }
 }

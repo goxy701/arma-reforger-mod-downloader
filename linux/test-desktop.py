@@ -67,6 +67,10 @@ class SlowWorkshop(BaseHTTPRequestHandler):
             f"/v2/mods/{MOD_ID}/versions": {"data": {"versions": [{"version": "1.5.0", "published": True}]}},
             f"/v2/mods/{MOD_ID}/versions/1.5.0": {"data": {"version": "1.5.0", "changelog": "Improved radios.\nUpdated UI."}},
         }
+        if url.path == "/v2/mods" and query.get("search"):
+            search = query["search"][0].casefold()
+            found = [mod for mod in MODS if search in mod["name"].casefold() or search in mod["author"].casefold()]
+            routes[url.path] = {"data": found, "meta": {"totalMods": len(found), "totalPages": 1}}
         reply = json.dumps(routes.get(url.path, {}), ensure_ascii=False).encode("utf-8")
         try:
             self.send_response(200)
@@ -482,7 +486,12 @@ sys.exit(3)
                         (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
                         await waitFor('#presetAddDialog[open] #presetAddList li','Field Radio');
                         search('presetAddSearch','does not exist');
-                        await waitFor('#presetAddEmpty:not([hidden])','No installed mods match');
+                        await waitFor('#presetAddEmpty:not([hidden])','No mods match');
+                        search('presetAddSearch','ValterB');
+                        const byAuthor = await waitFor('#presetAddList li','Where Am I');
+                        if(!byAuthor.textContent.includes('ValterB') || !byAuthor.textContent.includes('Download & add')) {
+                          throw new Error('Workshop author search did not expose the downloadable mod.');
+                        }
                         search('presetAddSearch','0123456789abcdef');
                         await waitFor('#presetAddWorkshop:not([hidden])');
                         search('presetAddSearch','field radio');
