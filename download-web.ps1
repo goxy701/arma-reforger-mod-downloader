@@ -1,4 +1,5 @@
-param([switch]$Check, [switch]$Desktop, [switch]$DesktopStop, [switch]$ReadOnly, [switch]$NoHelpers)
+param([switch]$Check, [switch]$Desktop, [switch]$DesktopStop, [switch]$ReadOnly, [switch]$NoHelpers,
+      [ValidateRange(1,65535)][int]$Port = 8123)
 # Serve the desktop dashboard over stdio or the browser dashboard at localhost:8123.
 # RFMM_HOME sets the engine folder. RFMM_DATA sets the queue and log folder.
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,7 @@ $Cfg     = Join-Path $Data 'batch1-serverconfig.json'
 $Sizes   = Join-Path $Data 'batch1-sizes.json'
 $ServersPath = Join-Path $Data 'batch1-servers.json'
 $DsProfile = Join-Path $Root 'serverprofile'
-$Url     = 'http://localhost:8123/'
+$Url     = "http://localhost:$Port/"
 $JsonType = 'application/json; charset=utf-8'
 
 . (Join-Path $PSScriptRoot 'state.ps1')
@@ -187,7 +188,7 @@ function Test-LocalDashboardRequest($Request) {
   $hostHeader = [string]$Request.Headers['Host']
   $origin = [string]$Request.Headers['Origin']
   [Net.IPAddress]::IsLoopback($address) -and
-    $hostHeader -in 'localhost:8123','127.0.0.1:8123' -and
+    $hostHeader -in "localhost:$Port","127.0.0.1:$Port" -and
     (!$origin -or $origin -eq "http://$hostHeader")
 }
 function Write-DashboardError($Response, [int]$Status, [string]$Message) {
@@ -581,7 +582,7 @@ if ($Desktop) {
 function New-LocalDashboardListener {
   $listener = [Net.HttpListener]::new()
   $listener.Prefixes.Add($Url)
-  $listener.Prefixes.Add('http://127.0.0.1:8123/')
+  $listener.Prefixes.Add("http://127.0.0.1:$Port/")
   $listener
 }
 $l = New-LocalDashboardListener

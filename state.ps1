@@ -243,7 +243,7 @@ function Lock-Engine([int]$Milliseconds = 20000) {
 }
 
 function Save-Json($obj, [string]$Path, [int]$Depth = 5) {
-  $json = $obj | ConvertTo-Json -Depth $Depth
+  $json = ConvertTo-Json -InputObject $obj -Depth $Depth
   Save-AtomicText $Path ($json + [Environment]::NewLine)
 }
 

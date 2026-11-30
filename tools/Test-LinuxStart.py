@@ -153,7 +153,7 @@ def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
                            lambda: next((candidate for candidate in fixture_engines(binary) if candidate != pid), None))
         batch = json.loads(config.read_text(encoding="utf-8-sig"))
         skipped = json.loads((data / "skipped.json").read_text(encoding="utf-8-sig"))
-        assert batch["game"]["mods"] == [good] and rejected["name"] in skipped, (batch, skipped)
+        assert batch["game"]["mods"] == [good] and skipped == [rejected["name"]], (batch, skipped)
         print("PASS Three startup refusals skip the rejected mod and restart the rest of the queue.")
     finally:
         stop(watchdog)

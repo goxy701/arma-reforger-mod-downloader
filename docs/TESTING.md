@@ -10,7 +10,8 @@
 | `tools/Test-LinuxStart.py` | Start, trim, Pause, Resume, presets, and watchdog restart against a compiled ELF fixture engine. Runs against source and packaged scripts. |
 | `linux/test-desktop.py` | Packaged GTK/WebKit smoke test, Steam discovery and setup retry, rendered labels, confirmation, status latency, and shutdown. |
 | `desktop/Test.ps1`, `desktop/Test-AppUpdates.ps1` | Windows worker protocol, packaged files, release identity and digest checks, and update handoff and restart. |
-| `tools/audit.ps1` | Checks required files, PowerShell syntax, unit tests, and PSScriptAnalyzer on Windows. A missing check reports `INCOMPLETE`. |
+| `tools/Test-SourceUpdate.ps1` | An interrupted source update keeps the previous version marker and can be retried. |
+| `tools/audit.ps1` | Checks required files, PowerShell syntax, unit tests, and PSScriptAnalyzer on Windows. Add `-Deep` to run the stress, rules, and torture suites on a temporary profile and a separate loopback port. A missing required check reports `INCOMPLETE`. |
 
 ## Commands
 

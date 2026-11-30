@@ -52,6 +52,7 @@ jobs:
         run: |
           pwsh -NoProfile -File ./test-units.ps1
           pwsh -NoProfile -File ./tools/Test-StateWrites.ps1
+          pwsh -NoProfile -File ./tools/Test-SourceUpdate.ps1
       - name: Test source Start, Pause, trim and watchdog restart
         run: python3 tools/Test-LinuxStart.py .
       - name: Run stress, rules, and torture suites against an isolated mock install
@@ -75,7 +76,9 @@ jobs:
           .\tools\Test-Presets.ps1
       - name: Test the Windows app updater
         shell: powershell
-        run: .\desktop\Test-AppUpdates.ps1
+        run: |
+          .\desktop\Test-AppUpdates.ps1
+          .\tools\Test-SourceUpdate.ps1
       - name: Attest the executable built on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
@@ -106,9 +109,9 @@ jobs:
         # exit 0 PASS, 1 FAIL, 2 INCOMPLETE (a mandatory check could not run)
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1
 
-      - name: Backend stress test (isolated, mock API)
+      - name: Backend stress, rules and HTTP tests (isolated, mock API)
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Stress.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Stress.ps1 -RunHttpSuites
 
       - name: Verify atomic state writes
         shell: powershell

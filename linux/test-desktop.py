@@ -476,6 +476,13 @@ sys.exit(3)
                         search('presetSearch','bbbbbbbbbbbbbbbb');
                         await waitFor('#presetMods li','Field Radio');
                         search('presetSearch','radio');
+                        const upgrade={id: 'BBBBBBBBBBBBBBBB', installed:true, version:'1.0.0', requiredVersion:'1.4.0', explicit:true, known:true};
+                        const pending={queue:[{id:upgrade.id,version:'1.4.0'}],A:{}};
+                        if(!presetModDetails(upgrade,pending).includes('Queued')) throw new Error('Queued preset upgrade looks idle.');
+                        pending.A[upgrade.id]=1;
+                        if(!presetModDetails(upgrade,pending).includes('Downloading')) throw new Error('Active preset upgrade looks idle.');
+                        pending.queue[0].version='1.2.0';
+                        if(presetModDetails(upgrade,pending).includes('Downloading')) throw new Error('Wrong queued version appears to satisfy the preset.');
                         if(document.querySelector('[data-action="preset-export"]').disabled || !document.querySelector('[data-action="preset-play"]').disabled) {
                           throw new Error('A missing version should block Play and allow Save to game.');
                         }

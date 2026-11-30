@@ -1258,14 +1258,14 @@ async function refreshStatus(){
   refreshPresetAfterDownload(s,D);
   renderAvailableUpdates();
   renderActive(s.active||[]);
-  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),LAST.queue.map(q=>q.id).join(','),s.active.map(a=>a.id).join(',')].join('|');
+  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),LAST.queue.map(q=>q.id+'@'+(q.version||'')).join(','),s.active.map(a=>a.id).join(',')].join('|');
   if(key!==lastKey){          // lists only re-render when something actually finished/started
    lastKey=key;
    renderQueue(LAST.queue,A);
    renderRec(LAST.recent);
    renderSrv(D,A,B);
    syncWorkshopActions();
-    if(location.hash==='#presets'&&selectedPreset)updatePresetModStatuses();
+   if(location.hash==='#presets'&&selectedPreset)updatePresetModStatuses();
   }
   showNotice('failed',s.failed?.length===1?'Workshop skipped '+s.failed[0]+'.':s.failed?.length?s.failed.length+' mods skipped after Workshop errors.':'');
   const al=document.getElementById('addonsline');
@@ -1381,7 +1381,7 @@ async function queueSrv(id,ev){
 }
 async function presetSrv(id,ev){
  ev.stopPropagation();
- const b=ev.target; b.disabled=true; b.textContent='building...';
+ const b=ev.target; const label=b.textContent; b.disabled=true; b.textContent='Saving…';
  say('Saving preset…');
  const response=await post('make-preset?id='+encodeURIComponent(id)+'&background=1');
  if(response?.job){
@@ -1389,7 +1389,7 @@ async function presetSrv(id,ev){
   if(result.state==='done')say(result.msg,true);
   else say(result.error||'Could not save the preset.',false);
  }
- b.disabled=false; b.textContent='Make preset';
+ b.disabled=false; b.textContent=label;
 }
 async function refreshSrv(ev){
  ev.stopPropagation();
@@ -1502,7 +1502,7 @@ function renderPreset(preset){
  if([...presetSelect.options].some(option=>option.value===preset.id))presetSelect.value=preset.id;
  document.getElementById('presetEditorTitle').textContent=preset.name;
  document.getElementById('presetServerSource').textContent=preset.serverName?'From '+preset.serverName:'';
- const missing=preset.mods.filter(mod=>!mod.installed||(mod.requiredVersion&&mod.requiredVersion!==mod.version));
+ const missing=preset.mods.filter(presetNeedsDownload);
  const readiness=document.getElementById('presetReadiness');
  const renamed=preset.exportedName&&preset.exportedName!==preset.name;
  readiness.textContent=preset.cycles?'Circular dependency. Update or remove the affected mods before playing.':
@@ -1523,9 +1523,18 @@ function renderPreset(preset){
 function findPresetMods(mods,query){
  return mods.filter(mod=>match(mod.name,query)||match(mod.id,query)||(mod.author&&match(mod.author,query)));
 }
-function presetModDetails(mod){
- const state=!mod.installed?(LAST?.A[mod.id]?'Downloading':LAST?.queue.some(entry=>entry.id===mod.id)?'Queued':'Missing'):mod.version?'v'+mod.version:'Installed';
- const details=[mod.author,mod.explicit?'':'Dependency',state];
+function presetNeedsDownload(mod){return !mod.installed||!!(mod.requiredVersion&&mod.requiredVersion!==mod.version);}
+function presetModDetails(mod,status=LAST){
+ const details=[mod.author,mod.explicit?'':'Dependency'];
+ if(mod.installed)details.push(mod.version?'v'+mod.version:'Installed');
+ if(presetNeedsDownload(mod)){
+  const queued=status?.queue.find(entry=>entry.id===mod.id);
+  if(!mod.requiredVersion||queued?.version===mod.requiredVersion){
+   if(status?.A[mod.id])details.push('Downloading');
+   else if(queued)details.push('Queued');
+   else if(!mod.installed)details.push('Missing');
+  }else if(!mod.installed){details.push('Missing');}
+ }
  if(mod.requiredVersion&&mod.requiredVersion!==mod.version)details.push('Requires v'+mod.requiredVersion);
  if(!mod.known)details.push('Dependencies unknown');
  return details.filter(Boolean).join(' · ');
@@ -1618,7 +1627,7 @@ function refreshPresetAfterDownload(status,installed){
  const preset=selectedPreset;
  if(location.hash!=='#presets'||!preset||presetBusy||Date.now()<presetRefreshRetry)return;
  const queued=new Set(status.queue.map(mod=>mod.id));
- const completed=preset.mods.filter(mod=>(!mod.installed||(mod.requiredVersion&&mod.requiredVersion!==mod.version))&&installed[mod.id]&&!queued.has(mod.id));
+ const completed=preset.mods.filter(mod=>presetNeedsDownload(mod)&&installed[mod.id]&&!queued.has(mod.id));
  if(!completed.length)return;
  const key=[preset.revision,status.recentRev,...completed.map(mod=>mod.id)].join('|');
  if(key===presetRefreshKey)return;

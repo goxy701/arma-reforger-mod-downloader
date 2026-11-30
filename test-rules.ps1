@@ -4,6 +4,7 @@
 # is up. Also asserts the inverse: any folder the dashboard would treat as "have"
 # (resume/queue skip it) must pass the same rule, and a partial folder must stay
 # queued - an unqueued partial is never re-downloaded.
+param([string]$Base = 'http://localhost:8123')
 $ErrorActionPreference = 'Stop'
 $Root = if ($env:RFMM_HOME) { $env:RFMM_HOME } else { $PSScriptRoot }
 $Data = if ($env:RFMM_DATA) { $env:RFMM_DATA } else { Join-Path $PSScriptRoot 'data' }
@@ -12,15 +13,15 @@ $s = try {
   $completed = $null
   $deadline = [datetime]::UtcNow.AddSeconds(20)
   do {
-    $status = Invoke-RestMethod 'http://localhost:8123/status' -TimeoutSec 10
-    $completed = Invoke-RestMethod 'http://localhost:8123/completed' -TimeoutSec 10
+    $status = Invoke-RestMethod "$Base/status" -TimeoutSec 10
+    $completed = Invoke-RestMethod "$Base/completed" -TimeoutSec 10
     if (!$status.inventoryPending -and $status.recentRev -eq $completed.rev) { break }
     Start-Sleep -Milliseconds 100
   } while ([datetime]::UtcNow -lt $deadline)
   if ($status.inventoryPending -or $status.recentRev -ne $completed.rev) { throw 'The library inventory did not become ready.' }
   $completed
 }
-     catch { "FAIL dashboard not reachable at http://localhost:8123/ ($($_.Exception.Message))"; exit 1 }
+catch { "FAIL dashboard not reachable at $Base ($($_.Exception.Message))"; exit 1 }
 $ds = Get-ClientAddons (Join-Path $Root 'serverprofile')
 if (-not (Test-Path $ds)) {
   "FAIL no addons folder at $ds"
@@ -63,7 +64,7 @@ Get-ChildItem $ds -Directory -ErrorAction SilentlyContinue |
 # the served page script must be syntactically valid: one stray bracket leaves
 # the whole page stuck at "connecting to dashboard..." (that happened)
 if (Get-Command node -ErrorAction SilentlyContinue) {
-  $page = (Invoke-WebRequest 'http://localhost:8123/' -UseBasicParsing -TimeoutSec 30).Content
+  $page = (Invoke-WebRequest "$Base/" -UseBasicParsing -TimeoutSec 30).Content
   $js = [regex]::Match($page, '(?s)<script\b[^>]*>(.*)</script>').Groups[1].Value
   $tmpJs = Join-Path ([IO.Path]::GetTempPath()) "rfmm-page-$PID.js"
   Set-Content $tmpJs $js -Encoding UTF8

@@ -95,6 +95,10 @@ Check 'round-trips'                           ((Read-Json $f $null).a -eq 1)
 Check 'no .tmp left behind'                   (-not (Test-Path "$f.tmp"))
 Save-Json ([ordered]@{ a = 2 }) $f
 Check 'replace overwrites'                    ((Read-Json $f $null).a -eq 2)
+Save-Json @('Refused mod') $f
+Check 'one skipped mod is stored as a JSON list' (([IO.File]::ReadAllText($f)).Trim() -match '^\[\s*"Refused mod"\s*\]$')
+Save-Json @() $f
+Check 'an empty list is valid JSON' (([IO.File]::ReadAllText($f)).Trim() -match '^\[\s*\]$')
 Set-Content $f '{"a":1,"b":' -NoNewline
 $got = Read-Json $f ([pscustomobject]@{ a = -1 })
 Check 'corrupt file falls back to default'    ($got.a -eq -1)
@@ -646,6 +650,16 @@ function Invoke-WorkshopApi { param($Uri, $Headers, $Method, $Body, $ContentType
   if ("$Uri" -match '/mods/([0-9A-Fa-f]{16})$') { return [pscustomobject]@{ mod = [pscustomobject]@{ id = $Matches[1].ToUpper(); name = 'Mod'; size = 10 } } }
   return [pscustomobject]@{ data = @() } }
 function Get-ModDeps { param($Id) @() }
+
+& {
+  foreach ($record in @($null, @{ id = 'DDDDDDDDDDDDDDDD'; name = 'Other mod' },
+      @{ id = 'ABCDEF0123456789'; name = 'Private mod'; private = $true })) {
+    Reset-State
+    function Invoke-WorkshopApi { @{ mod = $record } }
+    $refused = try { $null = Invoke-AddMod 'ABCDEF0123456789'; $false } catch { $_.Exception.Message -match 'public Workshop' }
+    Check 'an unavailable Workshop record leaves the queue alone' ($refused -and !((Get-Cfg).game.mods.Count))
+  }
+}
 
 Reset-State
 $null = Invoke-AddMod 'ABCDEF0123456789'

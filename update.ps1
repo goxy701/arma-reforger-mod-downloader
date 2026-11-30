@@ -80,10 +80,11 @@ try {
     Get-ChildItem -LiteralPath $payload -Force |
         Where-Object {
             ($_.PSIsContainer -and $_.Name -eq 'docs') -or
-            (!$_.PSIsContainer -and ($_.Extension -in '.ps1', '.cmd', '.md', '.txt', '.html' -or $_.Name -in '.gitignore', 'LICENSE'))
+            (!$_.PSIsContainer -and $_.Name -ne 'version.txt' -and
+                ($_.Extension -in '.ps1', '.cmd', '.md', '.txt', '.html' -or $_.Name -in '.gitignore', 'LICENSE'))
         } |
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Root -Recurse -Force }
-    Set-Content -LiteralPath (Join-Path $Root 'version.txt') $new
+    Save-AtomicText (Join-Path $Root 'version.txt') ($new + [Environment]::NewLine)
 } catch {
     Write-Host "Could not apply the update: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
@@ -91,3 +92,4 @@ try {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
 Write-Host "Updated to $new. Restart the tool if it is running." -ForegroundColor Green
+exit 0

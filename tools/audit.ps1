@@ -1,7 +1,7 @@
 # Local audit for this repository.
 #
 #   powershell -File tools\audit.ps1           fast (files, parse, unit tests, analyzer)
-#   powershell -File tools\audit.ps1 -Deep     also docs and the live torture test
+#   powershell -File tools\audit.ps1 -Deep     also docs and isolated backend/HTTP suites
 #
 # Every check reports PASS, FAIL or INCOMPLETE. A mandatory check that could not run
 # (tool missing, crash) makes the whole audit INCOMPLETE - never PASS. Exit codes:
@@ -94,27 +94,13 @@ if ($Deep) {
   Add-Row 'documentation' $(if ($docs.Count) { 'INCOMPLETE' } else { 'PASS' }) $false $(
     if ($docs.Count) { "missing: $($docs -join ', ')" } else { 'all guides present' })
 
-  # --- backend stress test (optional, isolated) ---------------------------------
   try {
-    $sr = Invoke-Child 'powershell' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Root 'tools\Test-Stress.ps1'))
+    $sr = Invoke-Child 'powershell' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $Root 'tools\Test-Stress.ps1'),'-RunHttpSuites')
     $line = @($sr.output | Where-Object { "$_" -match 'checks:' }) | Select-Object -Last 1
-    Add-Row 'backend stress test' $(if ($sr.code -eq 0) { 'PASS' } else { 'FAIL' }) $false ([string]$line)
-  } catch { Add-Row 'backend stress test' 'INCOMPLETE' $false $_.Exception.Message }
-
-  # --- live torture test (optional) --------------------------------------------
-  $live = $false
-  try { $live = (Invoke-WebRequest 'http://localhost:8123/status' -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { }
-  if (-not $live) {
-    Add-Row 'live torture test' 'INCOMPLETE' $false 'dashboard not running on localhost:8123'
-  } else {
-    try {
-      $r = Invoke-Child 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'test-torture.ps1'))
-      $summary = @($r.output | Where-Object { "$_" -match 'checks:' }) | Select-Object -Last 1
-      Add-Row 'live torture test' $(if ($r.code -eq 0) { 'PASS' } else { 'FAIL' }) $false ([string]$summary)
-    } catch {
-      Add-Row 'live torture test' 'INCOMPLETE' $false $_.Exception.Message
-    }
-  }
+    $status = if ($sr.code -eq 0) { 'PASS' } elseif ($sr.code -eq 2) { 'INCOMPLETE' } else { 'FAIL' }
+    if (!$line) { $line = $sr.output | Where-Object { "$_".Trim() } | Select-Object -Last 1 }
+    Add-Row 'isolated stress, rules and torture' $status $true ([string]$line)
+  } catch { Add-Row 'isolated stress, rules and torture' 'INCOMPLETE' $true $_.Exception.Message }
 }
 
 $rows | Format-Table @{ n = 'check'; e = { $_.check } }, @{ n = 'type'; e = { if ($_.mandatory) { 'required' } else { 'optional' } } }, status, detail -AutoSize |

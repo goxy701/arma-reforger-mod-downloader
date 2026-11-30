@@ -20,7 +20,14 @@ $profile = Join-Path $installRoot 'serverprofile'
 $engineDir = Join-Path $installRoot 'armar-server'
 $configFile = Join-Path $data 'batch1-serverconfig.json'
 $addonsDir = $gameAddons
-$port = 18765
+function Get-FixturePort {
+  $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  try {
+    $probe.Start()
+    $probe.LocalEndpoint.Port
+  } finally { $probe.Stop() }
+}
+$port = Get-FixturePort
 $api = "http://localhost:$port/v2"
 $script:checks = 0
 $script:failed = 0
@@ -184,7 +191,7 @@ if (-not (Test-Path (Join-Path $tmp 'ready'))) { throw 'The mock API did not sta
 function Start-Worker([string]$mode, [switch]$Http) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $shell
-  $flags = if ($Http) { '-NoHelpers' } else { "-Desktop -NoHelpers $mode" }
+  $flags = if ($Http) { "-NoHelpers -Port $httpPort" } else { "-Desktop -NoHelpers $mode" }
   $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path $repo 'download-web.ps1'), $flags
   $psi.WorkingDirectory = $repo
   $psi.UseShellExecute = $false
@@ -531,13 +538,18 @@ if ($RunHttpSuites) {
     })
   } $configFile | Out-Null
   foreach ($file in Get-ChildItem -LiteralPath $keep -File) { $file.LastWriteTime = (Get-Date).AddMinutes(-5) }
+  $httpPort = Get-FixturePort
+  $base = "http://localhost:$httpPort"
   $http = Start-Worker -Http
-  $deadline = [datetime]::UtcNow.AddSeconds(15)
+  # Only the child that successfully bound the port may authorize the HTTP suites.
+  $deadline = [datetime]::UtcNow.AddSeconds(20)
   do {
-    try { $ready = (Invoke-WebRequest 'http://localhost:8123/status' -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 }
-    catch { Start-Sleep -Milliseconds 100 }
-  } until ($ready -or $http.HasExited -or [datetime]::UtcNow -ge $deadline)
-  if (!$ready) { throw 'The fixture HTTP dashboard did not start.' }
+    $line = $http.StandardOutput.ReadLineAsync()
+    $remaining = $deadline - [datetime]::UtcNow
+    if ($remaining.TotalMilliseconds -le 0 -or !$line.Wait($remaining) -or $null -eq $line.Result) {
+      throw 'The fixture HTTP dashboard did not start.'
+    }
+  } until ($line.Result.StartsWith("open: $base/ "))
   $saveEnvironment = @{}
   foreach ($key in 'RFMM_HOME', 'RFMM_DATA', 'RFMM_GAME_PROFILE', 'RFMM_DOWNLOAD_ROOT') { $saveEnvironment[$key] = [Environment]::GetEnvironmentVariable($key) }
   try {
@@ -545,9 +557,9 @@ if ($RunHttpSuites) {
     $env:RFMM_DATA = $data
     $env:RFMM_GAME_PROFILE = $game
     $env:RFMM_DOWNLOAD_ROOT = $null
-    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-rules.ps1')
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-rules.ps1') -Base $base
     Check 'live completion and integrity suite passed' ($LASTEXITCODE -eq 0)
-    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-torture.ps1') -ServerRoundTrip
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'test-torture.ps1') -Base $base -ServerRoundTrip
     Check 'legacy dashboard torture suite passed' ($LASTEXITCODE -eq 0)
   } finally {
     foreach ($key in $saveEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key, $saveEnvironment[$key]) }

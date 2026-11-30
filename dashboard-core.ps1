@@ -1227,6 +1227,9 @@ function Invoke-AddMod([string]$Id) {
   foreach ($m in $j.game.mods) { $queued[$m.modId] = $true }
   if ($queued.ContainsKey($Id) -or $have.ContainsKey($Id)) { return "already $(if ($have.ContainsKey($Id)) { 'installed' } else { 'queued' }) - nothing to add" }
   $m = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$Id" -Headers $ApiH -TimeoutSec 10).mod
+  if ((Test-ModId $m.id) -ne $Id -or !$m.name -or $m.private) {
+    throw 'No public Workshop mod matches this ID. Check the ID or choose another mod.'
+  }
   $add = @([PSCustomObject]@{ modId = $Id; name = [string]$m.name; size = [double]$m.size })
   $depNames = @()
   $seen = @{}; $seen[$Id] = $true
