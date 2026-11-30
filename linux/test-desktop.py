@@ -430,7 +430,7 @@ sys.exit(3)
                         await waitFor('#historyPlot canvas');
                         document.getElementById('inspection').close();
                         tracked.querySelector('[data-action="preset-from-server"]').click();
-                        await waitFor('#presetCreate select[name="server"] option[value="' + serverId + '"]');
+                        await waitFor('#presetNameDialog[open] #presetCreate select[name="server"] option[value="' + serverId + '"]');
                         const create=document.getElementById('presetCreate');
                         for(let attempt=0; attempt<80 && create.querySelector('button').disabled; attempt++){
                           await new Promise(resolve=>setTimeout(resolve,75));
@@ -440,11 +440,39 @@ sys.exit(3)
                         }
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','North Coast');
+                        await waitFor('#presetEditor[aria-busy="false"] #presetMods li','Field Radio');
+                        const search = (id, value) => {
+                          const input = document.getElementById(id);
+                          input.value = value;
+                          input.dispatchEvent(new Event('input',{bubbles:true}));
+                        };
+                        search('presetSearch','does not exist');
+                        if(document.querySelector('#presetMods li')) throw new Error('Preset search did not filter the mod list.');
+                        await waitFor('#presetEmpty:not([hidden])','No mods match');
+                        search('presetSearch','bbbbbbbbbbbbbbbb');
                         await waitFor('#presetMods li','Field Radio');
+                        search('presetSearch','radio');
                         (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
                         await waitFor('#confirmAction[open] #confirmCopy','Field Radio');
                         document.getElementById('confirmSubmit').click();
-                        await waitFor('#presetEmpty:not([hidden])');
+                        await waitFor('#presetEmpty:not([hidden])','Add mods to get started');
+                        (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
+                        await waitFor('#presetAddDialog[open] #presetAddList li','Field Radio');
+                        search('presetAddSearch','does not exist');
+                        await waitFor('#presetAddEmpty:not([hidden])','No installed mods match');
+                        search('presetAddSearch','0123456789abcdef');
+                        await waitFor('#presetAddWorkshop:not([hidden])');
+                        search('presetAddSearch','field radio');
+                        (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
+                        await waitFor('#presetAddStatus','Mod enabled');
+                        (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();
+                        await waitFor('#presetMods li','Field Radio');
+                        document.querySelector('#presetMore summary').click();
+                        (await waitFor('#presetMore[open] [data-action="preset-rename"]')).click();
+                        await waitFor('#presetNameDialog[open] #presetNameTitle','Rename preset');
+                        create.elements.name.value='Radio loadout';
+                        create.requestSubmit();
+                        await waitFor('#presetEditorTitle','Radio loadout');
                         document.querySelector('nav a[href="#library"]').click();
                         document.getElementById('checkModUpdates').click();
                         await waitFor('#availableUpdatesList li', 'Field Radio');

@@ -214,20 +214,37 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 .mod-list li,.version-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .mod-list .subline{display:inline}
 .export-config{width:100%;min-height:180px;margin-top:8px;font:13px/1.5 ui-monospace,monospace}
-.preset-layout{display:grid;gap:14px;align-items:start;min-width:0}
-.preset-sidebar,.preset-editor,.preset-form{display:grid;gap:12px;min-width:0}
-.preset-form label{display:grid;gap:4px;min-width:0}
-.preset-form input,.preset-form select{width:100%;min-width:0}
-.preset-form button{justify-self:start}
-.preset-editor .row{margin:0;flex-wrap:wrap}
+.preset-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.preset-toolbar select{min-width:min(150px,100%);max-width:min(240px,100%)}
+.preset-editor{display:grid;gap:16px;min-width:0;padding:clamp(14px,2vw,22px)}
+.preset-editor .row{margin:0;align-items:center;flex-wrap:wrap}
+#presetEditorTitle,.preset-subtitle{overflow-wrap:anywhere}
+#presetEditorTitle{font-size:19px}
+.preset-subtitle{display:grid;gap:4px}
+.preset-subtitle p:empty,.preset-feedback:empty{display:none}
+.preset-controls{position:relative}
+.preset-menu summary{background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:7px 10px;font-weight:650}
+.preset-menu summary:hover{background:var(--wash)}
+.preset-menu-items{position:absolute;z-index:2;inset-inline-end:0;inset-block-start:calc(100% + 4px);display:grid;gap:2px;width:205px;max-width:calc(100vw - 44px);padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px #18244026}
+.preset-menu-items button{text-align:start;border-color:transparent}
+.preset-search{display:grid;gap:4px;max-width:420px}
+.preset-search input{width:100%}
+.preset-editor [data-action="preset-add"],.preset-editor [data-action="preset-play"],.preset-toolbar button,.preset-toolbar select,.preset-menu summary,.preset-search input{min-height:44px}
+.preset-menu summary{display:list-item;padding-block:10px}
+.preset-list-head{display:grid;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
 .preset-mods{list-style:none;margin:0;padding:0}
 .preset-mods li{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;overflow-wrap:anywhere}
 .preset-mods li span{min-width:0}
 .preset-mods li button{flex:none}
-#presetStatus{min-height:1.5em}
-#presetFolderEditor p{margin-block:6px}
+.preset-form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.preset-form label{display:grid;gap:4px}
+.preset-form input,.preset-form select{width:100%}
+.preset-dialog .controls{justify-content:flex-end;margin-top:12px}
+.preset-dialog p{margin:8px 0}
+#presetAddList{margin-top:8px;max-height:min(42vh,380px);overflow:auto;padding-inline:3px}
+#presetAddList:not(:empty){border-block:1px solid var(--line)}
+#presetFolder{overflow-wrap:anywhere}
 #confirmCopy{white-space:pre-line;max-height:45vh;overflow:auto;overflow-wrap:anywhere}
-@media(min-width:752px){.preset-layout{grid-template-columns:minmax(220px,1fr) minmax(0,3fr)}}
 @media(max-width:740px){
  .shell-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding-top:10px}
  .shell nav{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:3px}
@@ -392,51 +409,57 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <ul id="rec"></ul></details>
 </div></section>
 <section class="view" id="presets" aria-labelledby="presetsTitle" hidden>
- <div class="view-head"><h2 id="presetsTitle">Presets</h2></div>
- <p id="presetStatus" role="status" class="dim"></p>
- <div class="preset-layout">
-  <aside class="panel preset-sidebar" aria-label="Preset collection">
-   <div class="preset-form" id="presetSaved"><label>Saved presets<select id="presetSelect"><option value="">Choose a preset</option></select></label></div>
-   <form class="preset-form" id="presetCreate">
-    <h3>New preset</h3>
-    <label>Copy mods from<select name="server"><option value="">Start empty</option></select></label>
-    <label>Preset name<input name="name" maxlength="60" autocomplete="off"></label>
-    <button type="submit" class="primary">Create preset</button>
-   </form>
-  </aside>
+ <div class="view-head"><h2 id="presetsTitle">Presets</h2><div class="preset-toolbar">
+  <select id="presetSelect" aria-label="Saved presets" hidden></select>
+  <button id="presetNew" data-action="preset-new">New preset</button>
+ </div></div>
+ <p id="presetStatus" role="status" class="dim preset-feedback"></p>
+ <p class="panel dim" id="presetsEmpty" hidden>Create a preset for your mods or start with a saved server&rsquo;s mod list.</p>
   <section class="panel preset-editor" id="presetEditor" aria-labelledby="presetEditorTitle" hidden>
-   <div class="row"><h3 id="presetEditorTitle" tabindex="-1"></h3><button data-action="preset-reload">Refresh mods</button></div>
-   <p id="presetServerSource" class="dim" hidden></p>
-   <div class="controls">
-    <button data-action="preset-play" class="primary desktop-only" hidden>Play preset</button>
-    <button data-action="preset-export">Save to game</button>
-    <button data-action="preset-sync" hidden>Check server list</button>
-    <button data-action="preset-queue" hidden>Queue missing mods</button>
+   <div class="row">
+    <div class="preset-subtitle"><h3 id="presetEditorTitle" tabindex="-1"></h3><p id="presetServerSource" class="dim"></p></div>
+    <div class="controls preset-controls">
+     <button data-action="preset-add">Add mods</button>
+     <button data-action="preset-play" class="primary desktop-only" hidden>Play preset</button>
+     <details class="preset-menu" id="presetMore"><summary>More</summary><div class="preset-menu-items">
+      <button data-action="preset-export">Save to game</button>
+      <button data-action="preset-sync" hidden>Check server changes</button>
+      <button data-action="preset-reload">Refresh installed mods</button>
+      <button data-action="preset-rename">Rename preset</button>
+      <button data-action="preset-delete">Delete preset</button>
+     </div></details>
+    </div>
    </div>
-   <p id="presetReadiness" class="dim"></p>
-   <form id="presetAdd" class="preset-form">
-    <label>Installed mod<select name="installed"><option value="">Choose an installed mod</option></select></label>
-    <label>Or enter a Workshop mod ID<input name="workshop" maxlength="16" pattern="[0-9a-fA-F]{16}" autocomplete="off" spellcheck="false"></label>
-    <button type="submit">Enable mod</button>
-   </form>
-   <h3 id="presetEnabledTitle">Enabled mods</h3>
-   <p id="presetEmpty" class="dim">This preset is empty.</p>
+   <div class="controls" id="presetReadinessBar" hidden><p id="presetReadiness" class="dim"></p><button data-action="preset-queue" hidden>Queue missing mods</button></div>
+   <div class="preset-list-head">
+    <h3 id="presetEnabledTitle">Mods</h3>
+    <label id="presetSearchField" class="preset-search">Search preset mods<input id="presetSearch" type="search" placeholder="Name or mod ID" autocomplete="off"></label>
+   </div>
+   <p id="presetEmpty" role="status" class="dim" hidden></p>
    <ul class="preset-mods" id="presetMods" aria-labelledby="presetEnabledTitle"></ul>
-   <details id="presetFolderEditor" class="desktop-only" hidden><summary>Local mods folder</summary>
-    <p class="dim">Choose a packed mod folder or a folder containing several. The downloader also checks the game and download folders.</p>
-    <p id="presetFolder" class="dim"></p>
-    <div class="controls"><button data-action="preset-folder">Choose folder</button><button data-action="preset-reset-folder" hidden>Clear folder</button></div>
-   </details>
-   <details><summary>Manage preset</summary>
-    <form id="presetRename" class="preset-form">
-     <label>Preset name<input name="name" maxlength="60" required autocomplete="off"></label>
-     <button type="submit">Rename preset</button>
-    </form>
-    <div class="controls"><button data-action="preset-delete">Delete preset</button></div>
-   </details>
   </section>
- </div>
 </section></main>
+<dialog class="preset-dialog" id="presetNameDialog" aria-labelledby="presetNameTitle">
+ <h2 id="presetNameTitle">New preset</h2>
+ <form class="preset-form" id="presetCreate">
+  <label>Name<input name="name" maxlength="60" autocomplete="off" autofocus></label>
+  <label id="presetServerField">Start with<select name="server"><option value="">An empty preset</option></select></label>
+  <p id="presetNameStatus" role="status" class="dim preset-feedback"></p>
+  <div class="controls"><button type="button" data-action="preset-close">Cancel</button><button type="submit" class="primary">Create preset</button></div>
+ </form>
+</dialog>
+<dialog class="preset-dialog" id="presetAddDialog" aria-labelledby="presetAddTitle">
+ <h2 id="presetAddTitle">Add mods</h2>
+ <p class="dim" id="presetAddTarget"></p>
+ <label class="preset-search" id="presetAddTargetField" hidden>Add to preset<select id="presetAddTargetSelect"></select></label>
+ <label class="preset-search">Search installed mods or paste a Workshop ID<input id="presetAddSearch" type="search" placeholder="Name or mod ID" autocomplete="off" spellcheck="false" autofocus></label>
+ <p id="presetAddStatus" role="status" class="dim preset-feedback"></p>
+ <p id="presetAddEmpty" class="dim" hidden></p>
+ <ul id="presetAddList" class="preset-mods" aria-label="Mods available to add"></ul>
+ <button data-action="preset-enable" id="presetAddWorkshop" hidden>Add from Workshop</button>
+ <p class="dim" id="presetFolder" hidden></p>
+ <div class="controls"><button class="desktop-only" data-action="preset-folder" hidden>Choose local mod folder</button><span class="desktop-only" hidden><button data-action="preset-reset-folder" hidden>Clear folder</button></span><button data-action="preset-close">Done</button></div>
+</dialog>
 <dialog class="inspection" id="inspection" aria-labelledby="inspectionTitle">
  <header><h2 id="inspectionTitle"></h2><form method="dialog"><button autofocus>Close</button></form></header>
  <div id="inspectionBody" class="inspection-body"></div>
@@ -1407,16 +1430,21 @@ function confirmAction(title,copy,action){
 }
 const presetEditor=document.getElementById('presetEditor'), presetStatus=document.getElementById('presetStatus');
 const presetSelect=document.getElementById('presetSelect'), presetCreate=document.getElementById('presetCreate');
-const presetAdd=document.getElementById('presetAdd'), presetRename=document.getElementById('presetRename');
-let selectedPreset=null, pendingPresetServer=null, pendingPresetMod='', presetBusy=false;
+const presetNameDialog=document.getElementById('presetNameDialog'), presetAddDialog=document.getElementById('presetAddDialog');
+const presetSearch=document.getElementById('presetSearch'), presetAddSearch=document.getElementById('presetAddSearch');
+const presetMore=document.getElementById('presetMore');
+let selectedPreset=null, presetServers=[], presetShortcut=null, presetNameSource=null, presetNameMod='', presetBusy=false;
 function presetMessage(message,error=false){
- presetStatus.textContent=message;
- presetStatus.className=error?'bad':'dim';
+ const status=presetNameDialog.open?document.getElementById('presetNameStatus'):
+  presetAddDialog.open?document.getElementById('presetAddStatus'):presetStatus;
+ status.textContent=message;
+ status.classList.toggle('bad',error);
+ status.classList.toggle('dim',!error);
 }
 function setPresetBusy(busy){
  presetBusy=busy;
  presetEditor.setAttribute('aria-busy',String(busy));
- for(const control of document.querySelectorAll('#presets button,#presets input,#presets select')){
+ for(const control of document.querySelectorAll('#presets :is(button,input,select),.preset-dialog :is(button,input,select)')){
   if(busy)control.dataset.presetDisabled=String(control.disabled);
   if(busy||'presetDisabled' in control.dataset){
    control.disabled=busy||control.dataset.presetDisabled==='true';
@@ -1433,34 +1461,33 @@ async function usePresetControls(work){
  if(focus?.isConnected&&location.hash==='#presets')focus.focus();
 }
 function presetOptions(select,first,rows,current){
- select.replaceChildren(new Option(first,''),...rows.map(row=>new Option(row.name,row.id)));
- select.value=rows.some(row=>row.id===current)?current:'';
+ const options=rows.map(row=>new Option(row.name,row.id));
+ if(first)options.unshift(new Option(first,''));
+ select.replaceChildren(...options);
+ select.value=rows.some(row=>row.id===current)?current:first?'':rows[0]?.id||'';
 }
 async function loadPresetChoices(){
  const data=await directoryGet('/custom-presets');
- presetOptions(presetSelect,'Choose a preset',data.presets,selectedPreset?.id);
- document.getElementById('presetSaved').hidden=!data.presets.length;
- const server=pendingPresetServer;
- const servers=server?.live&&!data.servers.some(row=>row.id===server.id)?[server,...data.servers]:data.servers;
- const select=presetCreate.elements.server;
- presetOptions(select,'Start empty',servers,server?.id||select.value);
- if(server){presetCreate.elements.name.value=server.name.split('|')[0].trim().slice(0,60);}
+ presetOptions(presetSelect,'',data.presets,selectedPreset?.id);
+ presetSelect.hidden=!data.presets.length;
+ document.getElementById('presetsEmpty').hidden=!!data.presets.length;
+ presetServers=data.servers;
 }
 function renderPreset(preset){
+ if(selectedPreset?.id!==preset?.id)presetSearch.value='';
  selectedPreset=preset;
  presetEditor.hidden=!preset;
  if(!preset)return;
- presetSelect.value=preset.id;
+ if([...presetSelect.options].some(option=>option.value===preset.id))presetSelect.value=preset.id;
  document.getElementById('presetEditorTitle').textContent=preset.name;
- const server=document.getElementById('presetServerSource');
- server.hidden=!preset.serverId;
- server.textContent=preset.serverName?'Copied from '+preset.serverName:'';
+ document.getElementById('presetServerSource').textContent=preset.serverName?'From '+preset.serverName:'';
  const missing=preset.mods.filter(mod=>!mod.installed||(mod.requiredVersion&&mod.requiredVersion!==mod.version));
  const readiness=document.getElementById('presetReadiness');
+ const renamed=preset.exportedName&&preset.exportedName!==preset.name;
  readiness.textContent=preset.cycles?'Circular dependency. Update or remove the affected mods before playing.':
-  missing.length?resultCount(missing.length,'mod')+(missing.length===1?' needs':' need')+' installation or a different version.':
-  preset.mods.length?'Ready to play. Close the game before switching presets.':'Add mods to start a game with this preset.';
- if(preset.exportedName&&preset.exportedName!==preset.name)readiness.textContent+=' Save to game to update the game preset name.';
+  missing.length?resultCount(missing.length,'mod')+(missing.length===1?' needs':' need')+' installation or a different version.':'';
+ if(renamed)readiness.textContent+=(readiness.textContent?' ':'')+'Use Save to game to update the in-game name.';
+ document.getElementById('presetReadinessBar').hidden=!readiness.textContent;
  const play=presetEditor.querySelector('[data-action="preset-play"]');
  const save=presetEditor.querySelector('[data-action="preset-export"]');
  for(const [button,disabled] of [[play,!!(missing.length||preset.cycles||!preset.mods.length)],[save,!!(missing.length||preset.cycles)]]){
@@ -1469,43 +1496,103 @@ function renderPreset(preset){
  }
  presetEditor.querySelector('[data-action="preset-queue"]').hidden=!missing.length;
  presetEditor.querySelector('[data-action="preset-sync"]').hidden=!preset.serverId;
- presetEditor.querySelector('[data-action="preset-reset-folder"]').hidden=!preset.folder;
- presetRename.elements.name.value=preset.name;
- document.getElementById('presetFolder').textContent=preset.folder||'Using the default addon locations.';
- const active=new Map(preset.mods.map(mod=>[mod.id,mod]));
- const choices=preset.installed.filter(mod=>!active.get(mod.id)?.explicit);
- presetOptions(presetAdd.elements.installed,'Choose an installed mod',choices,'');
- presetAdd.elements.workshop.value=pendingPresetMod;
- document.getElementById('presetEmpty').hidden=!!preset.mods.length;
- document.getElementById('presetMods').innerHTML=preset.mods.map(mod=>{
-  const details=[mod.explicit?'Selected':'Dependency',!mod.installed?'Missing':mod.version?'v'+mod.version:'Installed'];
+ renderPresetMods();
+ if(presetAddDialog.open)renderPresetAdd();
+}
+function findPresetMods(mods,query){
+ return mods.filter(mod=>match(mod.name,query)||match(mod.id,query));
+}
+function renderPresetMods(){
+ const mods=selectedPreset.mods;
+ if(!mods.length)presetSearch.value='';
+ const query=presetSearch.value.trim();
+ const visible=findPresetMods(mods,query);
+ const empty=document.getElementById('presetEmpty');
+ document.getElementById('presetSearchField').hidden=!mods.length;
+ document.getElementById('presetEnabledTitle').textContent=mods.length?'Mods ('+mods.length+')':'Mods';
+ empty.hidden=!!visible.length;
+ empty.textContent=mods.length?'No mods match your search.':'Add mods to get started.';
+ document.getElementById('presetMods').innerHTML=visible.map(mod=>{
+  const details=[mod.explicit?'':'Dependency',!mod.installed?'Missing':mod.version?'v'+mod.version:'Installed'];
   if(mod.requiredVersion&&mod.requiredVersion!==mod.version)details.push('Requires v'+mod.requiredVersion);
   if(!mod.known)details.push('Dependencies unknown');
   const label='Disable '+mod.name;
-  return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(details.join(' · '))+'</span></span>'+
+  return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(details.filter(Boolean).join(' · '))+'</span></span>'+
    actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"')+'</li>';
  }).join('');
+}
+function renderPresetAdd(){
+ const preset=selectedPreset;
+ document.getElementById('presetAddTarget').textContent=preset.name;
+ document.getElementById('presetAddTargetSelect').value=preset.id;
+ const query=presetAddSearch.value.trim();
+ const enabled=new Set(preset.mods.filter(mod=>mod.explicit).map(mod=>mod.id));
+ const visible=findPresetMods(preset.installed.filter(mod=>!enabled.has(mod.id)),query);
+ const workshop=document.getElementById('presetAddWorkshop');
+ const id=query.toUpperCase();
+ workshop.dataset.id=id;
+ workshop.hidden=!/^[A-F0-9]{16}$/.test(id)||enabled.has(id)||visible.some(mod=>mod.id===id);
+ document.getElementById('presetAddList').innerHTML=visible.map(mod=>'<li><span><strong>'+esc(mod.name)+'</strong><span class="subline">'+esc(mod.id)+'</span></span>'+
+  actionButton('Add','preset-enable',mod.id,'mini','aria-label="'+escAttr('Add '+mod.name)+'"')+'</li>').join('');
+ const empty=document.getElementById('presetAddEmpty');
+ empty.hidden=!!visible.length||!workshop.hidden;
+ empty.textContent=enabled.has(id)?'This mod is already in the preset.':query?'No installed mods match your search.':
+  preset.installed.length?'All installed mods are in this preset.':'No installed mods found.';
+ const folder=document.getElementById('presetFolder');
+ folder.textContent=preset.folder;
+ folder.hidden=!preset.folder;
+ presetAddDialog.querySelector('[data-action="preset-reset-folder"]').hidden=!preset.folder;
 }
 async function getPreset(id){
  renderPreset(id?await directoryGet('/custom-presets',{id}):null);
 }
 async function loadPresets(){
+ if(presetBusy)return;
+ let loaded=false;
  await usePresetControls(async()=>{
   presetMessage('Loading presets…');
   await loadPresetChoices();
-  if(!selectedPreset&&pendingPresetMod&&presetSelect.options.length===2)presetSelect.selectedIndex=1;
   await getPreset(presetSelect.value);
-  presetMessage(presetSelect.options.length<2&&!selectedPreset?'Create a preset to start enabling mods.':'');
-  if(pendingPresetServer)return presetCreate.elements.name;
-  if(pendingPresetMod)return selectedPreset?presetAdd.elements.workshop:presetSelect.options.length>1?presetSelect:presetCreate.elements.name;
+  presetMessage('');
+  loaded=true;
  });
+ if(!loaded||!presetShortcut||location.hash!=='#presets')return;
+ const {server,mod}=presetShortcut;
+ presetShortcut=null;
+ if(mod&&selectedPreset)openPresetAdd(mod);
+ else openPresetName('create',server,mod);
 }
 function openPresetManager({server=null,mod=''}={}){
  if(inspection.open)inspection.close();
- pendingPresetServer=server;
- pendingPresetMod=mod;
+ presetShortcut={server,mod};
  if(location.hash==='#presets')loadPresets();
  else location.hash='#presets';
+}
+function openPresetName(action,server=null,mod=''){
+ presetNameSource=server;
+ presetNameMod=mod;
+ const rename=action==='rename';
+ presetCreate.dataset.action=action;
+ document.getElementById('presetNameTitle').textContent=rename?'Rename preset':'New preset';
+ presetCreate.querySelector('[type="submit"]').textContent=rename?'Save name':'Create preset';
+ document.getElementById('presetServerField').hidden=rename;
+ const servers=server?.live&&!presetServers.some(row=>row.id===server.id)?[server,...presetServers]:presetServers;
+ presetOptions(presetCreate.elements.server,'An empty preset',servers,server?.id);
+ presetCreate.elements.name.value=rename?selectedPreset.name:(server?.name||'').split('|')[0].trim().slice(0,60);
+ presetNameDialog.showModal();
+ presetMessage('');
+ presetCreate.elements.name.focus();
+}
+function openPresetAdd(mod=''){
+ const chooseTarget=!!mod&&presetSelect.options.length>1;
+ document.getElementById('presetAddTarget').hidden=chooseTarget;
+ document.getElementById('presetAddTargetField').hidden=!chooseTarget;
+ if(chooseTarget)document.getElementById('presetAddTargetSelect').replaceChildren(...[...presetSelect.options].map(option=>option.cloneNode(true)));
+ presetAddSearch.value=mod;
+ renderPresetAdd();
+ presetAddDialog.showModal();
+ presetMessage('');
+ presetAddSearch.focus();
 }
 async function sendPreset(action,params={},route='edit-preset'){
  const query=new URLSearchParams({id:selectedPreset?.id||'',revision:selectedPreset?.revision||'',...params});
@@ -1519,8 +1606,17 @@ function applyPresetResult(result){
  if(result.msg)presetMessage(result.msg);
 }
 async function presetAction(action,mod){
+ if(presetBusy)return;
+ if(action==='new')return openPresetName('create');
+ if(!selectedPreset)return;
+ if(action==='add')return openPresetAdd();
+ if(action==='rename')return openPresetName('rename');
  await usePresetControls(async()=>{
-  if(!selectedPreset)return;
+  if(action==='enable'){
+   presetMessage('Adding mod…');
+   applyPresetResult(await sendPreset('add',{mod}));
+   return presetAddSearch;
+  }
   if(action==='reload'){
    presetMessage('Refreshing mods…');
    await getPreset(selectedPreset.id);
@@ -1533,7 +1629,7 @@ async function presetAction(action,mod){
     (plan.complete?'':'\n\nSome dependency information is unavailable. Check the list again after those mods are installed.');
    if(await confirmAction('Disable mods?',copy,'Disable mods')){
     applyPresetResult(await sendPreset('remove',{mod,key:plan.key}));
-    return document.getElementById('presetEditorTitle');
+    return selectedPreset.mods.length?presetSearch:document.getElementById('presetEditorTitle');
    }
    return;
   }
@@ -1551,8 +1647,9 @@ async function presetAction(action,mod){
    const result=await sendPreset('delete');
    renderPreset(null);
    await loadPresetChoices();
+   await getPreset(presetSelect.value);
    applyPresetResult(result);
-   return presetCreate.elements.name;
+   return selectedPreset?presetSelect:document.getElementById('presetNew');
   }
   if(action==='folder'){
    applyPresetResult(await sendPreset('folder',{},'choose-preset-folder'));
@@ -1567,40 +1664,36 @@ async function presetAction(action,mod){
   if(action==='queue')tick(true);
  });
 }
-presetSelect.addEventListener('change',()=>usePresetControls(async()=>{presetMessage('');await getPreset(presetSelect.value);}));
-presetCreate.addEventListener('submit',event=>{
+for(const select of [presetSelect,document.getElementById('presetAddTargetSelect')])select.addEventListener('change',()=>usePresetControls(async()=>{
+ presetMessage('');
+ try{await getPreset(select.value);}
+ finally{if(selectedPreset)select.value=selectedPreset.id;}
+}));
+presetSearch.addEventListener('input',renderPresetMods);
+presetAddSearch.addEventListener('input',renderPresetAdd);
+for(const dialog of [presetNameDialog,presetAddDialog])dialog.addEventListener('cancel',event=>{if(presetBusy)event.preventDefault();});
+presetMore.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||!presetMore.open)return;
+ presetMore.open=false;
+ presetMore.querySelector('summary').focus();
+});
+presetCreate.addEventListener('submit',async event=>{
  event.preventDefault();
- usePresetControls(async()=>{
+ let addMod='';
+ await usePresetControls(async()=>{
+  const action=presetCreate.dataset.action;
   const server=presetCreate.elements.server.value, name=presetCreate.elements.name.value.trim();
-  if(!server&&!name)throw new Error('Enter a preset name.');
-  presetMessage('Creating preset…');
-  const result=await sendPreset('create',{name,server,live:pendingPresetServer?.live&&pendingPresetServer.id===server?'1':'0'});
-  pendingPresetServer=null;
-  presetCreate.reset();
+  if(!name&&(action==='rename'||!server))throw new Error('Enter a preset name.');
+  presetMessage(action==='rename'?'Saving name…':'Creating preset…');
+  const params=action==='rename'?{name}:{name,server,live:presetNameSource?.live&&presetNameSource.id===server?'1':'0'};
+  const result=await sendPreset(action,params);
+  presetNameDialog.close();
   applyPresetResult(result);
   await loadPresetChoices();
-  return pendingPresetMod?presetAdd.elements.workshop:document.getElementById('presetEditorTitle');
+  addMod=presetNameMod;
+  return document.getElementById('presetEditorTitle');
  });
-});
-presetAdd.elements.installed.addEventListener('change',()=>{if(presetAdd.elements.installed.value)presetAdd.elements.workshop.value='';});
-presetAdd.elements.workshop.addEventListener('input',()=>{if(presetAdd.elements.workshop.value)presetAdd.elements.installed.value='';});
-presetAdd.addEventListener('submit',event=>{
- event.preventDefault();
- usePresetControls(async()=>{
-  const mod=(presetAdd.elements.workshop.value||presetAdd.elements.installed.value).trim();
-  if(!mod)throw new Error('Choose an installed mod or paste its Workshop ID.');
-  presetMessage('Checking the mod and its dependencies…');
-  const result=await sendPreset('add',{mod});
-  pendingPresetMod='';
-  applyPresetResult(result);
- });
-});
-presetRename.addEventListener('submit',event=>{
- event.preventDefault();
- usePresetControls(async()=>{
-  applyPresetResult(await sendPreset('rename',{name:presetRename.elements.name.value.trim()}));
-  await loadPresetChoices();
- });
+ if(addMod&&location.hash==='#presets')openPresetAdd(addMod);
 });
 let busyAction=false, queueStatus=null;
 function queueControls(status){
@@ -1625,6 +1718,7 @@ async function act(w){
 }
 queueControls(null);
 document.addEventListener('click',event=>{
+ if(presetMore.open&&!presetMore.contains(event.target))presetMore.open=false;
  const button=event.target.closest('button[data-action]');
  if(!button||button.disabled)return;
  if(button.closest('summary'))event.preventDefault();
@@ -1634,7 +1728,14 @@ document.addEventListener('click',event=>{
   return openPresetManager({server:{id,name:name||'',live:source==='browser'}});
  }
  if(action==='preset-from-workshop')return openPresetManager({mod:id});
- if(action.startsWith('preset-'))return presetAction(action.slice(7),id);
+ if(action==='preset-close')return button.closest('dialog').close();
+ if(action.startsWith('preset-')){
+  if(presetMore.contains(button)){
+   presetMore.open=false;
+   presetMore.querySelector('summary').focus();
+  }
+  return presetAction(action.slice(7),id);
+ }
  switch(action){
   case 'dismiss': return dismissNotice(notice);
   case 'queue-control': return act(command);
