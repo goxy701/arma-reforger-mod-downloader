@@ -1,3 +1,5 @@
+$script:presetGameAddons = '58D0FB3206B6F859','5614BBCCBB55ED1C','6566A2D70498DA6B' # Reforger, Enfusion core, and Rally DLC ship with the game.
+
 function Get-PresetAddon($Directory) {
   $project = Get-Item -LiteralPath (Join-Path $Directory.FullName 'addon.gproj') -ErrorAction SilentlyContinue
   if (!$project -or $project.PSIsContainer) {
@@ -59,7 +61,7 @@ function Get-PresetGraph($Roots, [hashtable]$Inventory, $Workshop) {
   foreach ($root in $Roots) { $explicit[$root.id] = $root }
   $graph = @{ rows = [Collections.Generic.List[object]]::new(); nodes = @{}; visiting = @{}; cycles = $false }
   function Visit-PresetAddon([string]$Id) {
-    if ($Id -in '58D0FB3206B6F859','5614BBCCBB55ED1C' -or $graph.nodes[$Id]) { return }
+    if ($Id -in $script:presetGameAddons -or $graph.nodes[$Id]) { return }
     if ($graph.visiting[$Id]) { $graph.cycles = $true; return }
     if ($graph.visiting.Count -ge 128 -or $graph.nodes.Count -ge 2000) { throw 'This preset has too many nested dependencies to resolve safely.' }
     $graph.visiting[$Id] = $true
@@ -67,7 +69,7 @@ function Get-PresetGraph($Roots, [hashtable]$Inventory, $Workshop) {
     $entry = $entries[$Id]
     $root = $explicit[$Id]
     $deps = if ($addon.known) { $addon.dependencies } else { $entry.dependencies }
-    $dependencies = @($deps | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin '58D0FB3206B6F859','5614BBCCBB55ED1C' } | Select-Object -Unique)
+    $dependencies = @($deps | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin $script:presetGameAddons } | Select-Object -Unique)
     foreach ($dep in $dependencies) { Visit-PresetAddon $dep }
     $name = if ($root.name) { $root.name } elseif ($entry.name) { $entry.name } elseif ($addon.name) { $addon.name } else { $Id }
     $node = [pscustomobject]@{ id = $Id; name = $name; installed = [bool]$addon; explicit = [bool]$root
@@ -135,7 +137,7 @@ function Get-PresetServerRoots($Server, $Preset) {
   foreach ($mod in $Preset.mods) { if ($mod.source -eq 'manual') { $saved[$mod.id] = $true; $mod } }
   foreach ($mod in $Server.mods) {
     $id = Test-ModId $mod.id
-    if (!$id -or $saved[$id] -or $id -in $Preset.excluded -or $id -in '58D0FB3206B6F859','5614BBCCBB55ED1C') { continue }
+    if (!$id -or $saved[$id] -or $id -in $Preset.excluded -or $id -in $script:presetGameAddons) { continue }
     $saved[$id] = $true
     [pscustomobject]@{ id = $id; name = [string]$mod.name; version = [string]$mod.version; source = 'server' }
   }
@@ -160,7 +162,7 @@ function Add-PresetWorkshop($Preset, [string]$Id) {
       $reported = @($result.data.dependencies)
       $ids = foreach ($dep in ($reported | Select-Object -First 500)) {
         $depId = Test-ModId $dep.id
-        if (!$depId -or $depId -in '58D0FB3206B6F859','5614BBCCBB55ED1C') { continue }
+        if (!$depId -or $depId -in $script:presetGameAddons) { continue }
         $depId
         if (!$records.ContainsKey($depId)) {
           $records[$depId] = [pscustomobject]@{ id = $depId; name = $dep.name; workshop = $true; known = $false; dependencies = @() }
@@ -204,8 +206,12 @@ function ConvertTo-PresetGamePath([string]$Path) {
   $Path
 }
 
+function Get-PresetMissingMods($Graph) {
+  $Graph.rows | Where-Object { !$_.installed -or ($_.requiredVersion -and $_.version -ne $_.requiredVersion) }
+}
+
 function Get-PresetLaunchArguments($Graph, [hashtable]$Inventory) {
-  $blocking = @($Graph.rows | Where-Object { !$_.installed -or ($_.requiredVersion -and $_.version -ne $_.requiredVersion) })
+  $blocking = @(Get-PresetMissingMods $Graph)
   if ($blocking.Count) { throw 'Install the missing mods and required versions before playing this preset.' }
   if ($Graph.cycles) { throw 'This preset has a circular dependency. Fix the mods before launching it.' }
   if (!$Graph.rows.Count) { throw 'Add a mod to this preset before launching it.' }
@@ -244,27 +250,36 @@ function Start-PresetGame($Graph, [hashtable]$Inventory) {
 }
 
 function Add-MissingPresetDownloads($Graph) {
-  $missing = @($Graph.rows | Where-Object { !$_.installed -or ($_.requiredVersion -and $_.version -ne $_.requiredVersion) })
+  $missing = @(Get-PresetMissingMods $Graph)
   if (!$missing.Count) { throw 'All mods required by this preset are installed.' }
   $deadline = [datetime]::UtcNow.AddSeconds(8)
   $entries = [Collections.Generic.List[object]]::new()
+  $unavailable = [Collections.Generic.List[string]]::new()
   foreach ($mod in $missing) {
     $name = $mod.name
     if (!$mod.queueable) {
-      if ([datetime]::UtcNow -ge $deadline) { continue }
+      $item = $null
       try {
-        $item = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$($mod.id)" -Headers $ApiH -TimeoutSec 3).mod
-        if (!$item.name -or (Test-ModId $item.id) -ne $mod.id) { continue }
-        $name = $item.name
-      } catch { Write-Host "Could not look up missing preset mod $($mod.id): $($_.Exception.Message)"; continue }
+        if ([datetime]::UtcNow -lt $deadline) { $item = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$($mod.id)" -Headers $ApiH -TimeoutSec 3).mod }
+      } catch { Write-Host "Could not look up missing preset mod $($mod.id): $($_.Exception.Message)" }
+      if (!$item.name -or (Test-ModId $item.id) -ne $mod.id) {
+        $unavailable.Add($(if ($name -eq $mod.id) { $name } else { "$name ($($mod.id))" }))
+        continue
+      }
+      $name = $item.name
     }
     $entries.Add((ConvertTo-ServerQueueMod @{ id = $mod.id; name = $name; version = $mod.requiredVersion }))
   }
-  if (!$entries.Count) { throw 'Workshop could not confirm the missing mods. Check the connection or install private mods from their source.' }
+  $unavailableText = ''
+  if ($unavailable.Count) {
+    $labels = ($unavailable | Select-Object -First 3) -join ', '
+    if ($unavailable.Count -gt 3) { $labels += " and $($unavailable.Count - 3) more" }
+    $unavailableText = "Workshop could not verify: $labels. Check your connection or choose the folder containing those mods."
+  }
+  if (!$entries.Count) { throw $unavailableText }
   $result = Add-QueuedMods $entries.ToArray() -PreferRequestedVersion
   $message = if ($result.count) { "Queued $($result.count) preset mods$($result.note)." } else { 'Those mods are already queued.' }
-  $skipped = $missing.Count - $entries.Count
-  if ($skipped) { $message += " Workshop could not confirm $skipped of the missing mods." }
+  if ($unavailableText) { $message += " $unavailableText" }
   @{ msg = $message }
 }
 
@@ -318,7 +333,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
     'folder' { $preset.folder = Get-PresetFolder $Query['folder']; $inventory = Get-PresetInventory $preset.folder; $message = 'Addon folder updated.' }
     'add' {
       $modId = Test-ModId $Query['mod']
-      if (!$modId -or $modId -in '58D0FB3206B6F859','5614BBCCBB55ED1C') { throw 'Enter a 16-character Workshop mod ID.' }
+      if (!$modId -or $modId -in $script:presetGameAddons) { throw 'Enter a 16-character Workshop mod ID.' }
       if ($modId -in $preset.mods.id) { throw 'This mod is already enabled in the preset.' }
       if (@($preset.mods).Count -ge 500) { throw 'This preset already has 500 selected mods.' }
       $addon = $inventory[$modId]
@@ -361,14 +376,12 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
     }
     'queue' { return Add-MissingPresetDownloads $graph }
     'export' {
-      if (@($graph.rows | Where-Object { !$_.installed -or ($_.requiredVersion -and $_.version -ne $_.requiredVersion) }).Count) {
-        throw 'Install the missing mods and required versions before saving this preset to the game.'
-      }
       if ($graph.cycles) { throw 'This preset has a circular dependency. Fix the mods before saving it to the game.' }
-      $mods = @($graph.rows | ForEach-Object { @{ id = $_.id; name = $_.name; directory = $inventory[$_.id].directory } })
+      $mods = @($graph.rows | Select-Object id,name)
       $out = & (Join-Path $PSScriptRoot 'make-preset.ps1') -ModList $mods -PresetId $preset.id -Name $preset.name -PreviousName $preset.exportedName -Summary
       $preset.exportedName = $preset.name
       $message = ($out | Out-String).Trim()
+      if (Get-PresetMissingMods $graph) { $message += ' Install the missing mods or required versions before playing.' }
     }
     'play' { Start-PresetGame $graph $inventory; return @{ msg = 'Opening Arma Reforger in Steam with this preset.' } }
     default { throw 'Unknown preset action.' }

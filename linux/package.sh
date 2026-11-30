@@ -7,7 +7,7 @@ trap 'rm -rf -- "$staging"' EXIT
 app="$staging/ReforgerModDownloader"
 mkdir -p "$app/lib"
 install -m 755 linux/ReforgerModDownloader "$app/ReforgerModDownloader"
-cp dashboard-core.ps1 download-web.ps1 make-preset.ps1 page.html preset-manager.ps1 preset-scenarios.ps1 \
+cp dashboard-core.ps1 download-web.ps1 kofi.png make-preset.ps1 page.html preset-manager.ps1 preset-scenarios.ps1 \
    state.ps1 trim-config.ps1 update-mods.ps1 watchdog.ps1 workshop-api.ps1 version.txt repository.txt LICENSE NOTICE "$app/lib/"
 (cd "$app/lib" && printf '%s\n' * > .package-files)
 tar -czf dist/ReforgerModDownloader-linux-x64.tar.gz -C "$staging" ReforgerModDownloader

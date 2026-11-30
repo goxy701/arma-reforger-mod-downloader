@@ -66,6 +66,9 @@ try {
   }
   $before = (Send-Request '/status').body | ConvertFrom-Json
   if ($before.queue.Count -ne 1 -or $before.totalB -ne 1048576 -or $before.running) { throw 'Unexpected initial queue.' }
+  if (!$page.body.Contains('https://ko-fi.com/goranbalsic') -or $page.body -notmatch 'data:image/png;base64,iVBOR' -or !$page.body.Contains('data-action="check-app-update"') -or
+      (Send-Request '/check-app-update' 'POST').status -ne 403 -or
+      (Send-Request "/check-app-update?t=$($before.tok)" 'POST').status -ne 200) { throw 'The version button or support link was not available through the desktop transport.' }
   $preset = Send-Request "/make-preset?id=$serverId&background=1&t=$($before.tok)" 'POST'
   $presetReply = $preset.body | ConvertFrom-Json
   if ($preset.status -ne 200 -or !$presetReply.job -or $presetReply.msg -cne 'Saving preset...') {

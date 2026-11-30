@@ -189,6 +189,12 @@ sys.exit(3)
         '{"meta":{"name":"Field Radio","selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
         encoding="utf-8",
     )
+    patch_addon = game / "addons" / "Radio Patch"
+    patch_addon.mkdir()
+    (patch_addon / "data.pak").write_bytes(b"x")
+    (patch_addon / "addon.gproj").write_text(
+        f'GameProject {{\n GUID "AAAAAAAAAAAAAAAA"\n TITLE "Radio Patch"\n Dependencies {{ "{MOD_ID}" }}\n}}', encoding="utf-8"
+    )
     app.DATA.mkdir(exist_ok=True)
     (app.DATA / "batch1-servers.json").write_text(json.dumps({
         "servers": [{"id": SERVER_ID, "name": SERVER["name"], "mods": SERVER["mods"]}],
@@ -205,6 +211,7 @@ sys.exit(3)
         screenshots_started = False
         screenshots_done = False
         update_requests = []
+        manual_app_update_checks = 0
         observed = "The WebView has not evaluated a document yet."
 
         def do_activate(self):
@@ -226,6 +233,12 @@ sys.exit(3)
             if path.path == "/update-mods":
                 self.update_requests.append(parse_qs(path.query))
             super().handle_request(manager, message)
+
+        def check_app_update(self, manual=False):
+            if manual:
+                self.manual_app_update_checks += 1
+            else:
+                super().check_app_update(manual)
 
         def check_queue(self):
             self.view.evaluate_javascript(
@@ -251,6 +264,10 @@ sys.exit(3)
             elif probe and probe.get("passed"):
                 if len(self.update_requests) != 1 or self.update_requests[0].get("check") != ["1"] or "auto" in self.update_requests[0]:
                     self.observed += f"\nUnexpected mod update requests: {len(self.update_requests)}."
+                    self.window.close()
+                    return
+                if self.manual_app_update_checks != 1:
+                    self.observed += "\nThe version button did not start a manual app update check."
                     self.window.close()
                     return
                 if self.screenshots_done:
@@ -344,6 +361,9 @@ sys.exit(3)
                         throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
+                        const support = document.querySelector('.support-link');
+                        if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
+                        (await waitFor('[data-action="check-app-update"]:not([hidden])')).click();
                         document.querySelector('nav a[href="#servers"]').click();
                         const serverId = '11111111-1111-1111-1111-111111111111';
                         let server = await waitFor('#bs [data-id="' + serverId + '"]');
@@ -452,9 +472,12 @@ sys.exit(3)
                         search('presetSearch','bbbbbbbbbbbbbbbb');
                         await waitFor('#presetMods li','Field Radio');
                         search('presetSearch','radio');
+                        if(document.querySelector('[data-action="preset-export"]').disabled || !document.querySelector('[data-action="preset-play"]').disabled) {
+                          throw new Error('A missing version should block Play and allow Save to game.');
+                        }
                         (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
-                        await waitFor('#confirmAction[open] #confirmCopy','Field Radio');
-                        document.getElementById('confirmSubmit').click();
+                        await waitFor('#presetStatus','Disabled 1 mod');
+                        if(document.getElementById('confirmAction').open) throw new Error('Disabling one mod should apply directly.');
                         await waitFor('#presetEmpty:not([hidden])','Add mods to get started');
                         (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
                         await waitFor('#presetAddDialog[open] #presetAddList li','Field Radio');
@@ -465,8 +488,15 @@ sys.exit(3)
                         search('presetAddSearch','field radio');
                         (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
                         await waitFor('#presetAddStatus','Mod enabled');
+                        await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled');
+                        search('presetAddSearch','radio patch');
+                        (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
+                        await waitFor('#presetMods [data-id="AAAAAAAAAAAAAAAA"]');
                         (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();
-                        await waitFor('#presetMods li','Field Radio');
+                        (await waitFor('#presetMods [data-id="BBBBBBBBBBBBBBBB"]')).click();
+                        await waitFor('#confirmAction[open] #confirmCopy','Radio Patch');
+                        document.querySelector('#confirmAction [value="cancel"]').click();
+                        await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="AAAAAAAAAAAAAAAA"]');
                         document.querySelector('#presetMore summary').click();
                         (await waitFor('#presetMore[open] [data-action="preset-rename"]')).click();
                         await waitFor('#presetNameDialog[open] #presetNameTitle','Rename preset');

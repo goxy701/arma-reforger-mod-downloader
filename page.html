@@ -32,6 +32,10 @@ h3{font-size:15px;font-weight:650}
 .shell nav a[aria-current="page"]{border-color:var(--accent);color:var(--accent)}
 .shell nav a:focus-visible{outline-offset:-4px}
 .shell-footer{display:flex;align-items:center;gap:10px;margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.shell-footer a,.shell-footer .version-link{color:var(--accent)}
+.shell-footer .version-link{padding:2px 0;min-height:24px;border:0;background:none;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.shell-footer .support-link{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px}
+.shell-footer .support-link:hover,.shell-footer .version-link:hover{background:var(--hover)}
 main{min-width:0;width:100%;max-width:1480px;margin-inline:auto;padding:26px clamp(16px,3vw,40px) 44px}
 .view{display:grid;gap:16px;min-width:0}
 .view-head{display:flex;gap:10px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -280,7 +284,12 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <a href="#library">Library</a>
   <a href="#presets">Presets</a>
  </nav>
- <div class="shell-footer"><a href="https://github.com/__REPO__" target="_blank" rel="noopener noreferrer">GitHub</a><span>v__VERSION__</span></div>
+ <div class="shell-footer">
+  <a href="https://github.com/__REPO__" target="_blank" rel="noopener noreferrer">GitHub</a>
+  <a class="support-link" href="https://ko-fi.com/goranbalsic" target="_blank" rel="noopener noreferrer" title="Support on Ko-fi" aria-label="Support on Ko-fi"><img alt="" width="20" height="16" src="data:image/png;base64,__KOFI_PNG__"></a>
+  <a id="browserVersion" href="https://github.com/__REPO__/releases/latest" target="_blank" rel="noopener noreferrer" title="Latest app release">v__VERSION__</a>
+  <button class="version-link desktop-only" data-action="check-app-update" title="Check for app updates" aria-label="Check for app updates, version __VERSION__" hidden>v__VERSION__</button>
+ </div>
 </div></header><main><div class="notice" id="sayNotice" hidden><span role="status" id="say" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="say">Dismiss</button></div><div class="notice" id="finishedNotice" hidden><span role="status" id="finished" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="finished">Dismiss</button></div><section class="view" id="downloads" aria-labelledby="downloadsTitle">
  <div class="view-head">
   <h2 id="downloadsTitle">Downloads</h2>
@@ -420,10 +429,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <div class="row">
     <div class="preset-subtitle"><h3 id="presetEditorTitle" tabindex="-1"></h3><p id="presetServerSource" class="dim"></p></div>
     <div class="controls preset-controls">
-     <button data-action="preset-add">Add mods</button>
      <button data-action="preset-play" class="primary desktop-only" hidden>Play preset</button>
+     <button data-action="preset-export">Save to game</button>
      <details class="preset-menu" id="presetMore"><summary>More</summary><div class="preset-menu-items">
-      <button data-action="preset-export">Save to game</button>
       <button data-action="preset-sync" hidden>Check server changes</button>
       <button data-action="preset-reload">Refresh installed mods</button>
       <button data-action="preset-rename">Rename preset</button>
@@ -433,7 +441,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    </div>
    <div class="controls" id="presetReadinessBar" hidden><p id="presetReadiness" class="dim"></p><button data-action="preset-queue" hidden>Queue missing mods</button></div>
    <div class="preset-list-head">
-    <h3 id="presetEnabledTitle">Mods</h3>
+    <div class="row"><h3 id="presetEnabledTitle">Mods</h3><button data-action="preset-add">Add mods</button></div>
     <label id="presetSearchField" class="preset-search">Search preset mods<input id="presetSearch" type="search" placeholder="Name or mod ID" autocomplete="off"></label>
    </div>
    <p id="presetEmpty" role="status" class="dim" hidden></p>
@@ -1491,7 +1499,7 @@ function renderPreset(preset){
  document.getElementById('presetReadinessBar').hidden=!readiness.textContent;
  const play=presetEditor.querySelector('[data-action="preset-play"]');
  const save=presetEditor.querySelector('[data-action="preset-export"]');
- for(const [button,disabled] of [[play,!!(missing.length||preset.cycles||!preset.mods.length)],[save,!!(missing.length||preset.cycles)]]){
+ for(const [button,disabled] of [[play,!!(missing.length||preset.cycles||!preset.mods.length)],[save,!!preset.cycles]]){
   if(presetBusy)button.dataset.presetDisabled=String(disabled);
   else button.disabled=disabled;
  }
@@ -1628,7 +1636,7 @@ async function presetAction(action,mod){
    const plan=await sendPreset('remove-preview',{mod});
    const copy='These mods will be disabled in this preset:\n\n'+plan.affected.map(item=>item.name).join('\n')+
     (plan.complete?'':'\n\nSome dependency information is unavailable. Check the list again after those mods are installed.');
-   if(await confirmAction('Disable mods?',copy,'Disable mods')){
+   if(plan.affected.length===1||await confirmAction('Disable mods?',copy,'Disable mods')){
     applyPresetResult(await sendPreset('remove',{mod,key:plan.key}));
     return selectedPreset.mods.length?presetSearch:document.getElementById('presetEditorTitle');
    }
@@ -1778,6 +1786,7 @@ document.addEventListener('click',event=>{
    if(!result||result.error)say(result?.error||'Could not reach the downloader.',false);
    else tick(true);
   });
+  case 'check-app-update': return post('check-app-update');
   case 'apply-updates': return applyModUpdates(id);
   case 'update': return updateMods(scope,id||'',event);
   case 'cancel-updates': return cancelModUpdates(button);
@@ -1827,7 +1836,10 @@ document.addEventListener('toggle',event=>{
  if(details.matches('details[data-versions-id]')&&details.open)loadVersions(details);
 },true);
 document.addEventListener('error',event=>{if(event.target.matches?.('.cover img'))event.target.hidden=true;},true);
-if(desktopTransport)for(const button of document.querySelectorAll('.desktop-only'))button.hidden=false;
+if(desktopTransport){
+ document.getElementById('browserVersion').hidden=true;
+ for(const button of document.querySelectorAll('.desktop-only'))button.hidden=false;
+}
 showView();
 (async function loop(){
  const start=performance.now();

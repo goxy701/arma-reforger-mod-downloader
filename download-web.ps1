@@ -143,7 +143,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join'
+$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update'
 $script:modUpdateJob = $null
 
 function Start-DownloadHelpers {
@@ -213,7 +213,7 @@ function Invoke-DashboardRequest($ctx) {
     $ctx.Response.Headers.Add('X-Frame-Options', 'DENY')
     $ctx.Response.Headers.Add('X-Content-Type-Options', 'nosniff')
     $ctx.Response.Headers.Add('Content-Security-Policy',
-      "default-src 'self'; script-src $scriptPolicy; style-src 'self' 'unsafe-inline'; img-src https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'")
+      "default-src 'self'; script-src $scriptPolicy; style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'")
     if (!$Desktop -and !(Test-LocalDashboardRequest $ctx.Request)) {
       Write-DashboardError $ctx.Response 403 'This dashboard accepts local, same-origin requests only.'
       return
@@ -275,8 +275,9 @@ function Invoke-DashboardRequest($ctx) {
       }
       '/' {
         $html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
+        $logo = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'kofi.png')))
         $transport = if ($Desktop) { 'true' } else { 'false' }
-        $b = [Text.Encoding]::UTF8.GetBytes($html.Replace('__VERSION__', [Net.WebUtility]::HtmlEncode($UserAgent.Split('/')[-1])).Replace('__REPO__', $project.name).Replace('__T__', $token).Replace('__DESKTOP__', $transport).Replace('__NONCE__', $nonce))
+        $b = [Text.Encoding]::UTF8.GetBytes($html.Replace('__VERSION__', [Net.WebUtility]::HtmlEncode($UserAgent.Split('/')[-1])).Replace('__REPO__', $project.name).Replace('__T__', $token).Replace('__DESKTOP__', $transport).Replace('__NONCE__', $nonce).Replace('__KOFI_PNG__', $logo))
         $ctx.Response.ContentType = 'text/html; charset=utf-8'
         $ctx.Response.ContentLength64 = $b.Length
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
@@ -396,6 +397,10 @@ function Invoke-DashboardRequest($ctx) {
         } else { $msg = Invoke-MakePreset $id }
       }
       '/custom-presets' { Write-DirectoryJson $ctx.Response (Invoke-CustomPreset $ctx.Request.QueryString -Read) }
+      '/check-app-update' {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to check for app updates.'; return }
+        Write-DirectoryJson $ctx.Response @{ ok = $true }
+      }
       '/choose-preset-folder' {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to choose an addons folder.'; return }
         $presetId = $ctx.Request.QueryString['id']

@@ -15,6 +15,7 @@ internal sealed class DownloadWindow : Form
 {
     private static readonly Uri Dashboard = new Uri("https://reforger.local/");
     private const string ProjectPage = "https://github.com/" + AppUpdates.Repo;
+    private const string DonationPage = "https://ko-fi.com/goranbalsic";
     private readonly string runtime;
     private readonly string locationFile = Path.Combine(Program.LocalFolder, "download-location.txt");
     private readonly Label location = new Label { AutoSize = true, MaximumSize = new Size(720, 0) };
@@ -383,8 +384,8 @@ internal sealed class DownloadWindow : Form
             core.NewWindowRequested += (sender, args) =>
             {
                 args.Handled = true;
-                if (args.IsUserInitiated && args.Uri == ProjectPage)
-                    Process.Start(new ProcessStartInfo(ProjectPage) { UseShellExecute = true });
+                if (args.IsUserInitiated && (args.Uri == ProjectPage || args.Uri == DonationPage))
+                    Process.Start(new ProcessStartInfo(args.Uri) { UseShellExecute = true });
             };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += ServeDashboard;
@@ -444,6 +445,8 @@ internal sealed class DownloadWindow : Form
                     bool isStatus = args.Request.Method == "GET" && (uri.AbsolutePath == "/status" || uri.AbsolutePath == "/completed");
                     PowerShellHost host = isStatus && backendRead != null ? backendRead : backend;
                     reply = await host.SendAsync(uri.PathAndQuery, args.Request.Method);
+                    if (reply.status == 200 && args.Request.Method == "POST" && uri.AbsolutePath == "/check-app-update")
+                        CheckForAppUpdates(true);
                     if (reply.status == 200 && args.Request.Method == "POST" &&
                         (uri.AbsolutePath == "/choose-download-folder" || uri.AbsolutePath == "/choose-preset-folder"))
                     {
@@ -505,7 +508,7 @@ internal sealed class DownloadWindow : Form
             string headers = "Content-Type: " + reply.type + "; charset=utf-8\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
                 + "Content-Security-Policy: default-src 'self'; script-src " + scriptPolicy + "; "
-                + "style-src 'self' 'unsafe-inline'; img-src https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'\r\n";
+                + "style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'\r\n";
             var body = new MemoryStream(Encoding.UTF8.GetBytes(reply.body));
             args.Response = core.Environment.CreateWebResourceResponse(body, reply.status,
                 reply.status < 400 ? "OK" : "Request failed", headers);

@@ -97,11 +97,10 @@ if ($custom) {
   $oldLabel = if ($PreviousName) { ConvertTo-PresetText $PreviousName } else { '' }
   $mods = @($ModList)
   foreach ($mod in $mods) {
-    if (!(Test-ModId $mod.id) -or $installed.ContainsKey($mod.id) -or ![IO.Directory]::Exists($mod.directory)) {
-      throw 'The custom preset contains a duplicate or unavailable addon.'
+    if (!(Test-ModId $mod.id) -or $installed.ContainsKey($mod.id)) {
+      throw 'The custom preset contains a duplicate or invalid addon ID.'
     }
     $installed[$mod.id] = [string]$mod.name
-    $directories[$mod.id] = $mod.directory
   }
   $source = $PresetId
   $missingCount = 0

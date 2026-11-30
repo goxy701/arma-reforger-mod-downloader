@@ -31,13 +31,14 @@ SOURCE = SOURCE / "lib" if (SOURCE / "lib").is_dir() else SOURCE.parent
 PACKAGE_FILES = SOURCE / ".package-files"
 REPOSITORY, REPOSITORY_ID = (SOURCE / "repository.txt").read_text(encoding="utf-8").splitlines()
 PROJECT_PAGE = "https://github.com/" + REPOSITORY
+DONATION_PAGE = "https://ko-fi.com/goranbalsic"
 DEFAULT_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reforger-mod-downloader"
 HOME = Path(os.environ.get("RFMM_HOME", DEFAULT_HOME)).expanduser().resolve()
 DATA = Path(os.environ.get("RFMM_DATA", HOME / "data")).expanduser().resolve()
 ENGINE = HOME / "armar-server/ArmaReforgerServer"
 ORIGIN = "rfmm://app/"
 BRIDGE = r"""
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; img-src https://ar-gcp-cdn.bistudio.com/image/; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/; base-uri 'none'; form-action 'none'">
 <script nonce="__NONCE__">
 (() => {
   const waiting = new Map();
@@ -603,7 +604,7 @@ class Downloader(Gtk.Application):
             if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and uri.split("#", 1)[0] == ORIGIN:
                 return False
             decision.ignore()
-            if action.is_user_gesture() and uri == PROJECT_PAGE:
+            if action.is_user_gesture() and uri in (PROJECT_PAGE, DONATION_PAGE):
                 Gio.AppInfo.launch_default_for_uri(uri, None)
             return True
         return False
@@ -657,6 +658,8 @@ class Downloader(Gtk.Application):
             return False
         try:
             reply = future.result()
+            if reply["status"] == 200 and method == "POST" and route.path == "/check-app-update":
+                self.check_app_update(manual=True)
             if reply["status"] == 200 and method == "POST" and route.path in ("/choose-download-folder", "/choose-preset-folder"):
                 location = json.loads(reply["body"])
                 preset = route.path == "/choose-preset-folder"

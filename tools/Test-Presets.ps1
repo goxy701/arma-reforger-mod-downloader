@@ -55,7 +55,7 @@ function Edit-Preset([string]$Action, [string]$Extra = '', [switch]$ExpectError)
 $worker = $null
 try {
   foreach ($path in $addons,$extra,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
-  Write-Addon $addons 'Shared library' $shared @($base)
+  Write-Addon $addons 'Shared library' $shared @($base, '6566A2D70498DA6B')
   Write-Addon $addons 'Left patch' $left @($shared)
   Write-Addon $addons 'Right patch' $right @($shared)
   Write-Addon $extra 'Local pack' $root @($left,$right)
@@ -99,7 +99,7 @@ GameUserSettings {
   $preset = (Edit-Preset 'folder' ('&folder=' + [uri]::EscapeDataString($extra))).json.preset
   Assert ($root -in $preset.installed.id) 'Packed local mods without Workshop metadata appear in the editor'
   $preset = (Edit-Preset 'add' "&mod=$root").json.preset
-  Assert (($preset.mods.id -join ',') -ceq "$shared,$left,$right,$root") 'Dependencies load once and before their dependents'
+  Assert (($preset.mods.id -join ',') -ceq "$shared,$left,$right,$root") 'Downloadable dependencies load once and built-in Rally content is excluded'
   Assert (@($preset.mods | Where-Object explicit).Count -eq 1) 'Automatically loaded dependencies are distinguished from selected mods'
   $launchFixture = $preset.mods | ForEach-Object { [pscustomobject]@{ id = $_.id; installed = $true } }
   . (Join-Path $Source 'state.ps1')
@@ -142,7 +142,10 @@ GameUserSettings {
   $preset = (Edit-Preset 'folder' ('&folder=' + [uri]::EscapeDataString($extra))).json.preset
   $copiedMod = $preset.mods | Where-Object id -eq $root
   Assert ($copiedMod.installed -and $copiedMod.name -eq 'Local pack from server') 'An installed server mod keeps its server display name'
-  Assert ((Edit-Preset 'export' -ExpectError).json.error -match 'missing') 'Export refuses a preset with unavailable required mods'
+  $saved = Edit-Preset 'export'
+  $preset = $saved.json.preset
+  Assert ($saved.json.msg -match 'before playing' -and ([IO.File]::ReadAllText($conf)).Contains('m_sGuid "' + $missing + '"')) 'A missing Workshop mod does not prevent saving its ID to the game'
+  Assert ((Edit-Preset 'play' -ExpectError).json.error -match 'Install the missing') 'Playing still requires the actual mod files'
   $preset = (Edit-Preset 'create' '&name=Existing%20preset').json.preset
   Assert ((Edit-Preset 'export' -ExpectError).json.error -match 'already') 'Export protects an independently created game preset'
   $null = Edit-Preset 'delete'
