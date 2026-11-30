@@ -522,7 +522,9 @@ sys.exit(3)
                         document.querySelector('nav a[href="#library"]').click();
                         document.getElementById('checkModUpdates').click();
                         await waitFor('#availableUpdatesList li', 'Field Radio');
+                        await waitFor('#modUpdate', 'Checked 1 installed mod. Found 1 update.');
                         document.querySelector('nav a[href="#downloads"]').click();
+                        await waitFor('#cnt', '0 of 1 mod complete');
                         document.getElementById('downloadLocation').open=true;
                         await waitFor('#currentDownloadFolder','test-game');
                         document.querySelector('[data-action="change-download-location"]').click();

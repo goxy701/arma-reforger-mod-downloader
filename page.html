@@ -1244,7 +1244,7 @@ async function refreshStatus(){
   if(totalKnown||!hasQueue)bar.parentElement.setAttribute('aria-valuenow',progress);
   else bar.parentElement.removeAttribute('aria-valuenow');
   document.getElementById('spd').textContent=(!finishing&&speed>0)?(useMeasured?'~':'')+sz(speed)+'/s':'';
-  document.getElementById('cnt').textContent=hasQueue&&!s.inventoryPending?(s.doneCount+' of '+s.totalMods+' mods complete'):'';
+  document.getElementById('cnt').textContent=hasQueue&&!s.inventoryPending?(s.doneCount+' of '+resultCount(s.totalMods,'mod')+' complete'):'';
   const remaining=totalKnown&&hasQueue?Math.max(0,s.totalB-s.doneB):0;
   const eta=s.running&&speed>0?left(remaining/speed):'';
   document.getElementById('etabox').textContent=remaining>0?sz(remaining)+' left'+(eta?' · ~'+eta:''):'';

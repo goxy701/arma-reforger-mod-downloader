@@ -72,9 +72,18 @@ try {
     Write-UpdateProgress 'checking' 'Checking installed mod versions...'
     if ($checked -lt $installed.Count) { Start-Sleep -Milliseconds 1200 }
   }
-  $result = "Checked $($checked - $failed) of $($installed.Count) installed mods. $($updates.Count) newer versions."
+  $result = if (!$installed.Count) { 'No installed mods to check.' } else {
+    $checkedCount = $checked - $failed
+    $modLabel = if ($installed.Count -eq 1) { 'mod' } else { 'mods' }
+    $coverage = if ($checkedCount -eq $installed.Count) { "$checkedCount" } else { "$checkedCount of $($installed.Count)" }
+    $resultText = "Checked $coverage installed $modLabel."
+    if ($updates.Count -eq 1) { $resultText += ' Found 1 update.' }
+    elseif ($updates.Count) { $resultText += " Found $($updates.Count) updates." }
+    elseif ($checkedCount -eq $installed.Count) { $resultText += ' All up to date.' }
+    $resultText
+  }
   if ($checked -lt $installed.Count) { $result += ' Workshop rate limit reached. Try again later.' }
-  elseif ($failed) { $result += " Could not check $failed mods." }
+  elseif ($failed) { $result += ' Workshop could not verify every installed version.' }
   if ($CheckOnly) { Publish-AvailableUpdates }
   elseif ($updates.Count) { $result += " $(Add-ModUpdateBatch $updates -QueueRevision $QueueRevision)" }
 } catch {
