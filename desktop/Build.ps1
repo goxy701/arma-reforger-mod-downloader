@@ -26,7 +26,7 @@ $core = Join-Path $managed 'Microsoft.Web.WebView2.Core.dll'
 $forms = Join-Path $managed 'Microsoft.Web.WebView2.WinForms.dll'
 $loader = Join-Path $sdk 'runtimes\win-x64\native\WebView2Loader.dll'
 $files = @(
-  'dashboard-core.ps1', 'download-web.ps1', 'kofi.png', 'make-preset.ps1', 'page.html',
+  'dashboard-core.ps1', 'download-web.ps1', 'kofi-base64.txt', 'make-preset.ps1', 'page.html',
   'preset-manager.ps1', 'preset-scenarios.ps1', 'Setup.ps1', 'state.ps1', 'sync-addons.ps1',
   'trim-config.ps1', 'update-mods.ps1', 'version.txt', 'repository.txt', 'watchdog.ps1', 'workshop-api.ps1', 'LICENSE', 'NOTICE'
 )

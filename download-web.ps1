@@ -275,7 +275,10 @@ function Invoke-DashboardRequest($ctx) {
       }
       '/' {
         $html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
-        $logo = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'kofi.png')))
+        $logo = ''
+        try {
+          $logo = [Convert]::ToBase64String([Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'kofi-base64.txt'))))
+        } catch { Write-Host "Could not load the Ko-fi icon: $($_.Exception.Message)" }
         $transport = if ($Desktop) { 'true' } else { 'false' }
         $b = [Text.Encoding]::UTF8.GetBytes($html.Replace('__VERSION__', [Net.WebUtility]::HtmlEncode($UserAgent.Split('/')[-1])).Replace('__REPO__', $project.name).Replace('__T__', $token).Replace('__DESKTOP__', $transport).Replace('__NONCE__', $nonce).Replace('__KOFI_PNG__', $logo))
         $ctx.Response.ContentType = 'text/html; charset=utf-8'
