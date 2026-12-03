@@ -20,7 +20,7 @@ On either platform, select **Continue without engine** to browse servers and Wor
 
 ## Download a server's mod list
 
-Open **Servers** to search by name or scenario and filter by region, platform, and mod support. **Track & queue** adds a server to your Library and queues its missing mods. Select a server name to see its player history and reported mod versions.
+Open **Servers** to search by name or scenario and filter by region, platform, and mod support. Select a server name for its player history, mod list, and **Track & queue mod list** action. Use **Favorites** and **Recently joined** to revisit servers from the browser.
 
 Open **Presets** to build a mod list or copy one from a server. In **Add mods**, search by name, author, or Workshop ID. **Download & add** enables the mod in your preset and queues any missing Workshop dependencies. You can also choose a folder with packed local mods. Disabling a mod asks for confirmation when other mods would also be disabled. **Save to game** adds the preset to Reforger’s Workshop, even before downloads finish. **Play preset** launches through Steam once the mods are ready and Reforger is closed. Open **More** to review server changes.
 
@@ -28,13 +28,13 @@ If two servers ask for different versions of the same mod, use **Track & queue**
 
 Select one or more **Population** options to filter online servers. **None** means empty and **Full** means at capacity. **Low**, **Medium**, and **High** divide the space between into thirds.
 
-Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. **Measure regional ping** checks the directory's regional ping sites from your device.
+Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. The browser automatically measures latency to the directory's regional ping sites. The number beside a server is its regional measurement.
 
 Use the star in **Servers** to save a favorite. **Library** shows favorites and recent Steam joins started from the app.
 
 **Workshop** searches by name, author, tag, or mod ID. Open an item for screenshots, dependencies, version history, and release notes. You can copy mod-list JSON from Workshop and server details.
 
-The **Settings** menu holds app updates and both uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
+The small menu button in the dashboard opens **App settings** for updates, the download location, and uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
 In **Library**, select **Check for mod updates**, then update all or individual mods. Expand a saved server to see its current scenario, region, platforms, and player count. Open **Player history & live mods** for the full report.
 

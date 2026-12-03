@@ -217,6 +217,7 @@ sys.exit(3)
         screenshots_done = False
         update_requests = []
         manual_app_update_checks = 0
+        uninstall_prompts = []
         observed = "The WebView has not evaluated a document yet."
 
         def do_activate(self):
@@ -232,10 +233,20 @@ sys.exit(3)
             app.GLib.timeout_add(500, self.check_queue)
 
         def handle_request(self, manager, message):
-            path = urlsplit(json.loads(message.get_js_value().to_json(0))["path"])
+            request = json.loads(message.get_js_value().to_json(0))
+            path = urlsplit(request["path"])
+            if path.path == "/measure-ping":
+                future = app.concurrent.futures.Future()
+                future.set_result({"status": 200, "type": "application/json",
+                                   "body": json.dumps({"regions": {"london": 28}})})
+                self.deliver_reply(request["id"], path, request["method"], future)
+                return
             if path.path == "/update-mods":
                 self.update_requests.append(parse_qs(path.query))
             super().handle_request(manager, message)
+
+        def confirm_uninstall(self, remove_engine):
+            self.uninstall_prompts.append(remove_engine)
 
         def check_app_update(self, manual=False):
             if manual:
@@ -269,8 +280,12 @@ sys.exit(3)
                     self.observed += f"\nUnexpected mod update requests: {len(self.update_requests)}."
                     self.window.close()
                     return
+                if self.uninstall_prompts != [False, True]:
+                    self.observed += "\nApp settings did not route both uninstall confirmations."
+                    self.window.close()
+                    return
                 if self.manual_app_update_checks != 1:
-                    self.observed += "\nThe version button did not start a manual app update check."
+                    self.observed += "\nApp settings did not start a manual app update check."
                     self.window.close()
                     return
                 if self.screenshots_done:
@@ -382,12 +397,22 @@ sys.exit(3)
                         if (!notice.hidden) throw new Error('Dismiss did not hide the warning.');
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
-                        (await waitFor('[data-action="check-app-update"]:not([hidden])')).click();
+                        (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
+                        await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
+                        (await waitFor('#appSettings[open] [data-action="check-app-update"]')).click();
+                        for (const action of ['uninstall-app', 'uninstall-app-and-engine']) {
+                          document.querySelector('[data-action="app-settings"]').click();
+                          (await waitFor('#appSettings[open] [data-action="'+action+'"]')).click();
+                        }
                         document.querySelector('nav a[href="#servers"]').click();
                         const serverId = '11111111-1111-1111-1111-111111111111';
                         let server = await waitFor('#bs [data-id="' + serverId + '"]');
                         if (!server.textContent.includes('North Coast')) throw new Error('Server name changed.');
                         if (document.querySelector('#bstatus span').textContent !== '5 servers') throw new Error('Server count label is incorrect.');
+                        await waitFor('#bs [data-ping-region="london"]', '28 ms regional');
+                        await waitFor('#bs [data-ping-region="frankfurt"]', 'Latency unavailable');
+                        if (document.querySelector('#bs [data-action="add-server"]')) throw new Error('Track actions crowd the browser list.');
+                        document.getElementById('serverFilterOptions').open = true;
                         const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
                         if (!counts[0].includes('7 in queue') || !counts[1].includes('0 in queue') ||
                             !counts[2].includes('Queue not reported') || counts[3].includes('queue')) {
@@ -407,21 +432,24 @@ sys.exit(3)
                         await waitFor('#bstatus span', '4 servers');
                         document.getElementById('serverFilters').reset();
                         await waitFor('#bstatus span', '5 servers');
+                        document.getElementById('serverFilterOptions').open = false;
                         const trackId = '11111111-1111-1111-1111-000000000003';
-                        const track = await waitFor('#bs .server-actions [data-action="add-server"][data-id="' + trackId + '"]');
-                        if (track.getAttribute('aria-label') !== 'Track & queue mod list' ||
-                            !track.parentElement.querySelector('[data-action="join-server"]') ||
-                            !track.parentElement.querySelector('[data-action="favorite-server"]')) {
-                          throw new Error('The server row is missing a quick action.');
-                        }
+                        (await waitFor('#bs [data-action="server-details"][data-id="' + trackId + '"]')).click();
+                        const track = await waitFor('#inspection [data-action="add-server"][data-id="' + trackId + '"]', 'Track & queue mod list');
                         track.click();
-                        await waitFor('#bs .server-row:has([data-action="add-server"][data-id="' + trackId + '"])', 'Tracked');
+                        await waitFor('#inspection [data-action-result]', 'is in the list');
+                        document.getElementById('inspection').close();
+                        await waitFor('#bs [data-tracked-server="' + trackId + '"]:not([hidden])', 'Tracked');
                         await post('remove-server?id=' + trackId);
                         SRVAt=0;await loadSrv();refreshTrackedRows();
                         server = await waitFor('#bs [data-id="' + serverId + '"]');
                         const star=document.querySelector('#bs [data-action="favorite-server"][data-id="'+serverId+'"]');
                         star.click();
                         await waitFor('#bs [data-action="favorite-server"][data-id="'+serverId+'"][aria-pressed="true"]');
+                        document.querySelector('[data-action="server-scope"][data-scope="favorites"]').click();
+                        await waitFor('#serverSaved:not([hidden]) [data-action="server-details"][data-id="'+serverId+'"]');
+                        if (!document.getElementById('serverDirectory').hidden) throw new Error('Server scopes show overlapping lists.');
+                        document.querySelector('[data-action="server-scope"][data-scope="all"]').click();
                         server.click();
                         const chart = await waitFor('#historyPlot canvas');
                         if (!chart.getContext('2d').getImageData(0,0,chart.width,chart.height).data.some(
@@ -457,6 +485,11 @@ sys.exit(3)
                         document.getElementById('favoriteServers').open=true;
                         favorite.click();
                         await waitFor('#recentServerList [data-action="join-server"][data-id="'+serverId+'"]');
+                        document.querySelector('nav a[href="#servers"]').click();
+                        (await waitFor('#servers:not([hidden]) [data-action="server-scope"][data-scope="recent"]')).click();
+                        await waitFor('#serverSavedList [data-action="server-details"][data-id="'+serverId+'"]');
+                        document.querySelector('[data-action="server-scope"][data-scope="all"]').click();
+                        document.querySelector('nav a[href="#library"]').click();
                         const tracked = await waitFor('#srv [data-server="' + serverId + '"]');
                         tracked.open=true;
                         await waitFor('#srv .library-preview', '128 / 128 players');
@@ -538,9 +571,10 @@ sys.exit(3)
                         document.getElementById('checkModUpdates').click();
                         await waitFor('#availableUpdatesList li', 'Field Radio');
                         await waitFor('#modUpdate', 'Checked 1 installed mod. Found 1 update.');
-                        document.querySelector('nav a[href="#downloads"]').click();
+                        document.querySelector('[data-action="app-settings"]').click();
+                        (await waitFor('#appSettings[open] [data-action="settings-download-location"]')).click();
+                        await waitFor('#downloads:not([hidden]) #downloadLocation[open]');
                         await waitFor('#cnt', '0 of 1 mod complete');
-                        document.getElementById('downloadLocation').open=true;
                         await waitFor('#currentDownloadFolder','test-game');
                         document.querySelector('[data-action="change-download-location"]').click();
                         await waitFor('#nextDownloadFolder','Other drive');

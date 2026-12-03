@@ -319,19 +319,6 @@ class Downloader(Gtk.Application):
         self.window.set_default_size(1024, 740)
         self.window.connect("delete-event", self.close_window)
         header = Gtk.HeaderBar(title="Arma Reforger Mod Downloader", show_close_button=True)
-        menu = Gtk.Menu()
-        item = Gtk.MenuItem(label="Check for app updates")
-        item.connect("activate", lambda _item: self.check_app_update(manual=True))
-        menu.append(item)
-        if PACKAGE_FILES.is_file():
-            menu.append(Gtk.SeparatorMenuItem())
-            for label, engine in (("Uninstall downloader", False), ("Uninstall downloader and engine", True)):
-                item = Gtk.MenuItem(label=label)
-                item.connect("activate", self.confirm_uninstall, engine)
-                menu.append(item)
-        button = Gtk.MenuButton(label="Settings", popup=menu)
-        header.pack_end(button)
-        menu.show_all()
         header.show_all()
         self.window.set_titlebar(header)
         if not shutil.which("pwsh"):
@@ -381,7 +368,7 @@ class Downloader(Gtk.Application):
                 dialog.destroy()
         return False
 
-    def confirm_uninstall(self, _item, remove_engine):
+    def confirm_uninstall(self, remove_engine):
         if self.stopping_downloads or self.installing:
             return
         detail = (
@@ -665,8 +652,11 @@ class Downloader(Gtk.Application):
             return False
         try:
             reply = future.result()
-            if reply["status"] == 200 and method == "POST" and route.path == "/check-app-update":
-                self.check_app_update(manual=True)
+            if reply["status"] == 200 and method == "POST":
+                if route.path == "/check-app-update":
+                    self.check_app_update(manual=True)
+                if PACKAGE_FILES.is_file() and route.path in ("/uninstall-app", "/uninstall-app-and-engine"):
+                    GLib.idle_add(self.confirm_uninstall, route.path == "/uninstall-app-and-engine")
             if reply["status"] == 200 and method == "POST" and route.path in ("/choose-download-folder", "/choose-preset-folder"):
                 location = json.loads(reply["body"])
                 preset = route.path == "/choose-preset-folder"

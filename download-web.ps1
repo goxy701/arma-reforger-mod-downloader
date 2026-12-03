@@ -144,8 +144,10 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update'
+$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
 $script:modUpdateJob = $null
+$CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
+  (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
 
 function Start-DownloadHelpers {
   if ($Desktop) {
@@ -281,6 +283,8 @@ function Invoke-DashboardRequest($ctx) {
           $logo = [Convert]::ToBase64String([Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'kofi-base64.txt'))))
         } catch { Write-Host "Could not load the Ko-fi icon: $($_.Exception.Message)" }
         $transport = if ($Desktop) { 'true' } else { 'false' }
+        $canRemove = if ($CanUninstall) { 'true' } else { 'false' }
+        $html = $html.Replace('__CAN_UNINSTALL__', $canRemove)
         $b = [Text.Encoding]::UTF8.GetBytes($html.Replace('__VERSION__', [Net.WebUtility]::HtmlEncode($UserAgent.Split('/')[-1])).Replace('__REPO__', $project.name).Replace('__T__', $token).Replace('__DESKTOP__', $transport).Replace('__NONCE__', $nonce).Replace('__KOFI_PNG__', $logo))
         $ctx.Response.ContentType = 'text/html; charset=utf-8'
         $ctx.Response.ContentLength64 = $b.Length
@@ -403,6 +407,10 @@ function Invoke-DashboardRequest($ctx) {
       '/custom-presets' { Write-DirectoryJson $ctx.Response (Invoke-CustomPreset $ctx.Request.QueryString -Read) }
       '/check-app-update' {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to check for app updates.'; return }
+        Write-DirectoryJson $ctx.Response @{ ok = $true }
+      }
+      { $_ -in '/uninstall-app','/uninstall-app-and-engine' } {
+        if (!$CanUninstall) { Write-DashboardError $ctx.Response 403 'Uninstall is available in the packaged desktop app.'; return }
         Write-DirectoryJson $ctx.Response @{ ok = $true }
       }
       '/choose-preset-folder' {

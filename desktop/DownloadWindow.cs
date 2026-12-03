@@ -36,7 +36,7 @@ internal sealed class DownloadWindow : Form
     private bool stoppingDownloads;
     private bool downloadsStopped;
     private readonly Panel content = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-    private readonly ToolStripMenuItem checkUpdates = new ToolStripMenuItem("Check for app updates");
+    private bool checkingAppUpdate;
     private AppUpdates.Pending pendingAppUpdate;
     private bool restartForUpdate;
     private bool uninstallRequested;
@@ -54,22 +54,7 @@ internal sealed class DownloadWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(610, 460);
         ClientSize = new Size(1024, 740);
-        var menu = new MenuStrip { Dock = DockStyle.Fill, Margin = Padding.Empty };
-        var appMenu = new ToolStripMenuItem("&Settings");
-        appMenu.DropDownItems.Add(checkUpdates);
-        checkUpdates.Click += (sender, args) => CheckForAppUpdates(true);
-        appMenu.DropDownItems.Add(new ToolStripSeparator());
-        appMenu.DropDownItems.Add("Uninstall downloader", null, (sender, args) => ConfirmUninstall(false));
-        appMenu.DropDownItems.Add("Uninstall downloader and engine", null, (sender, args) => ConfirmUninstall(true));
-        menu.Items.Add(appMenu);
-        MainMenuStrip = menu;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.Controls.Add(menu, 0, 0);
-        layout.Controls.Add(content, 0, 1);
-        Controls.Add(layout);
+        Controls.Add(content);
         ShowSetup();
         if (engineInstalled) setup.Hide();
         Shown += async (sender, args) =>
@@ -82,7 +67,7 @@ internal sealed class DownloadWindow : Form
 
     private async void CheckForAppUpdates(bool manual)
     {
-        if (!checkUpdates.Enabled || uninstallRequested) return;
+        if (checkingAppUpdate || uninstallRequested) return;
         if (pendingAppUpdate != null)
         {
             if (manual)
@@ -92,7 +77,7 @@ internal sealed class DownloadWindow : Form
             }
             return;
         }
-        checkUpdates.Enabled = false;
+        checkingAppUpdate = true;
         try
         {
             var update = await AppUpdates.CheckAsync();
@@ -124,7 +109,7 @@ internal sealed class DownloadWindow : Form
         }
         finally
         {
-            if (!IsDisposed) checkUpdates.Enabled = true;
+            checkingAppUpdate = false;
         }
     }
 
@@ -451,8 +436,12 @@ internal sealed class DownloadWindow : Form
                     bool isStatus = args.Request.Method == "GET" && (uri.AbsolutePath == "/status" || uri.AbsolutePath == "/completed");
                     PowerShellHost host = isStatus && backendRead != null ? backendRead : backend;
                     reply = await host.SendAsync(uri.PathAndQuery, args.Request.Method);
-                    if (reply.status == 200 && args.Request.Method == "POST" && uri.AbsolutePath == "/check-app-update")
-                        CheckForAppUpdates(true);
+                    if (reply.status == 200 && args.Request.Method == "POST")
+                    {
+                        if (uri.AbsolutePath == "/check-app-update") CheckForAppUpdates(true);
+                        if (uri.AbsolutePath == "/uninstall-app" || uri.AbsolutePath == "/uninstall-app-and-engine")
+                            BeginInvoke((Action)(() => ConfirmUninstall(uri.AbsolutePath == "/uninstall-app-and-engine")));
+                    }
                     if (reply.status == 200 && args.Request.Method == "POST" &&
                         (uri.AbsolutePath == "/choose-download-folder" || uri.AbsolutePath == "/choose-preset-folder"))
                     {
