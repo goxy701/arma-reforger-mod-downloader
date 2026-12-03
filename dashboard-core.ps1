@@ -170,9 +170,9 @@ function Get-ClientIds {
   if (((Get-Date) - $script:clCacheAt).TotalSeconds -lt 10) { return $script:clCache }
   $ids = [Collections.Generic.List[string]]::new()
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    $m = [regex]::Match($d.Name, '_([0-9A-F]{16})$')
+    $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
     if (-not $m.Success) { continue }
-    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $ids.Add($m.Groups[1].Value) }
+    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $ids.Add($m.Groups[1].Value.ToUpperInvariant()) }
   }
   $script:clCache = $ids.ToArray(); $script:clCacheAt = Get-Date
   $script:clCache
@@ -189,9 +189,9 @@ function Get-DirMap {
     $seen = @{}
     try {
       foreach ($d in $root.EnumerateDirectories()) {
-        $m = [regex]::Match($d.Name, '_([0-9A-F]{16})$')
+        $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
         if (-not $m.Success) { continue }
-        $g = $m.Groups[1].Value
+        $g = $m.Groups[1].Value.ToUpperInvariant()
         $seen[$d.Name] = $true
         $dirTime = $d.LastWriteTimeUtc.Ticks
         $cached = $script:dirFolderCache[$d.Name]
@@ -844,6 +844,7 @@ function Get-Status {
      doneCount = $doneCount; totalMods = $queued.Count
      addonsB = $inventory.bytes; inventoryPending = [bool]$inventory.pending
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
+     installedVersions = $inventory.versions
      engineInstalled = [IO.File]::Exists($Exe)
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }
@@ -940,9 +941,9 @@ function Get-HaveIds {
   }
   # client copies: same exact check (the launcher reads that folder)
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    $m = [regex]::Match($d.Name, '_([0-9A-F]{16})$')
+    $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
     if (-not $m.Success) { continue }
-    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $have[$m.Groups[1].Value] = $d.FullName }
+    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $have[$m.Groups[1].Value.ToUpperInvariant()] = $d.FullName }
   }
   $script:haveCache = $have; $script:haveAt = Get-Date
   $have

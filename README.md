@@ -20,7 +20,7 @@ On either platform, select **Continue without engine** to browse servers and Wor
 
 ## Download a server's mod list
 
-Open **Servers** to search by name or scenario and filter by region, platform, and mod support. Select a server name for its player history, mod list, and **Track & queue mod list** action. Use **Favorites** and **Recently joined** to revisit servers from the browser.
+Open **Servers** to search by name or scenario and filter by region, platform, and mod support. Select **Track & queue mod list** beside a server to save it and queue its missing mods. Select the server name for its player history and mod details. Use **Favorites** and **Recently joined** to revisit servers from the browser.
 
 Open **Presets** to build a mod list or copy one from a server. In **Add mods**, search by name, author, or Workshop ID. **Download & add** enables the mod in your preset and queues any missing Workshop dependencies. You can also choose a folder with packed local mods. Disabling a mod asks for confirmation when other mods would also be disabled. **Save to game** adds the preset to Reforger’s Workshop, even before downloads finish. **Play preset** launches through Steam once the mods are ready and Reforger is closed. Open **More** to review server changes.
 
@@ -36,7 +36,7 @@ Use the star in **Servers** to save a favorite. **Library** shows favorites and 
 
 The small menu button in the dashboard opens **App settings** for updates, the download location, and uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
-In **Library**, select **Check for mod updates**, then update all or individual mods. Expand a saved server to see its current scenario, region, platforms, and player count. Open **Player history & live mods** for the full report.
+In **Library**, select **Check for mod updates**, then update all or individual mods. Expand a saved server to see its current scenario, region, platforms, and player count. The on-disk count includes complete local mods, with version differences called out separately. Open **Player history & live mods** for the full report.
 
 On Linux, the desktop app finds the game's Steam Proton profile. Its default is `steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger` inside the Steam library. Set `RFMM_GAME_PROFILE` for a custom profile, `RFMM_HOME` for the engine folder, or `RFMM_DATA` for the queue and log folder.
 

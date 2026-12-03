@@ -1071,7 +1071,7 @@ Check 'a rewritten meta invalidates the version cache' ($iver2 -eq '1.0.1')
 Write-Host 'library scan reuses unchanged folders'
 . (Join-Path $PSScriptRoot 'dashboard-core.ps1')   # a fixture above stubbed Get-DirMap
 $lb = Join-Path $tmp 'library'
-$modA = Join-Path $lb 'ModA_AAAABBBBCCCCDDDD'
+$modA = Join-Path $lb 'ModA_aaaabbbbccccdddd'
 $modB = Join-Path $lb 'ModB_EEEEFFFF00001111'
 New-Item -ItemType Directory -Force $modA, $modB | Out-Null
 [IO.File]::WriteAllText((Join-Path $modA 'data.pak'), ('x' * 10))
@@ -1082,7 +1082,7 @@ $Addons = $lb
 $script:dirCacheAt = [datetime]::MinValue
 $script:dirFolderCache = @{}
 $first = Get-DirMap
-Check 'the first scan totals each mod folder' ($first['AAAABBBBCCCCDDDD'].bytes -eq 11 -and $first['EEEEFFFF00001111'].bytes -eq 20)
+Check 'the first scan totals each mod folder regardless of ID casing' ($first['AAAABBBBCCCCDDDD'].bytes -eq 11 -and $first['EEEEFFFF00001111'].bytes -eq 20)
 # a folder being written stays recent, so it is always re-read
 $script:dirCacheAt = [datetime]::MinValue
 $null = Get-DirMap

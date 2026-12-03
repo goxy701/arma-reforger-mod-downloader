@@ -343,7 +343,10 @@ sys.exit(3)
                       renderBrowse();
                       SRV = {servers:[{id, name, haveCount:0, mods:[{id, name}]}]};
                       renderSrv({[id]:1}, {}, {});
-                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('1 / 1 downloaded');
+                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('1 / 1 on disk');
+                      SRV.servers[0].mods[0].version = '99.0.0';
+                      renderSrv({[id]:1}, {}, {});
+                      probe.liveServerCount &&= document.querySelector('#srv summary').textContent.includes('1 / 1 on disk · 1 need the server version');
                       renderSrv({}, {}, {});
                       MRES = {mods:[{id, name, author:name, size:1}], page:1, pages:1, total:1};
                       renderMods();
@@ -360,11 +363,9 @@ sys.exit(3)
                       probe.noInlineHandlers = ![...document.querySelectorAll('*')].some(element =>
                         [...element.attributes].some(attr => /^on[a-z]+$/i.test(attr.name)));
                       const dialog = document.getElementById('confirmAction');
-                      document.querySelector('.download-tools details').open = true;
                       document.getElementById('bclear').click();
                       probe.confirmed = dialog.open;
                       dialog.querySelector('[value="cancel"]').click();
-                      document.querySelector('.download-tools details').open = false;
                       renderAll();
                       fetch('/search-mods?q=latency-test').then(() => { probe.actionDone = true; });
                       setTimeout(async () => {
@@ -436,7 +437,7 @@ sys.exit(3)
                         }
                         serverFilters.reset();
                         await waitFor('#bstatus span','5 servers');
-                        if (document.querySelector('#bs [data-action="add-server"]')) throw new Error('Track actions crowd the browser list.');
+                        await waitFor('#bs .server-actions [data-action="add-server"]', 'Track & queue mod list');
                         document.getElementById('serverFilterOptions').open = true;
                         const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
                         if (!counts[0].includes('7 in queue') || !counts[1].includes('0 in queue') ||
@@ -610,7 +611,7 @@ sys.exit(3)
                         await waitFor('#modUpdate', 'Checked 1 installed mod. Found 1 update.');
                         document.querySelector('[data-action="app-settings"]').click();
                         (await waitFor('#appSettings[open] [data-action="settings-download-location"]')).click();
-                        await waitFor('#downloads:not([hidden]) #downloadLocation[open]');
+                        await waitFor('#downloads:not([hidden]) .transfer #downloadLocation:not([hidden])');
                         await waitFor('#cnt', '0 of 1 mod complete');
                         await waitFor('#currentDownloadFolder','test-game');
                         document.querySelector('[data-action="change-download-location"]').click();

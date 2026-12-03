@@ -108,8 +108,8 @@ li:last-child{border-bottom:0}
 .transfer .notice{margin-top:12px;margin-bottom:0}
 #boot,#downloadRefreshError{margin-block:10px}
 .download-tools{display:flex;align-items:start;flex-wrap:wrap;gap:4px 16px;padding:8px 14px}
-.download-tools summary{padding:5px 2px;color:var(--accent);font-weight:650}
-.download-tools details[open]{flex-basis:100%}
+.download-tools{margin-top:16px;padding:12px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+.download-tools>section{flex-basis:100%}
 .download-tools .controls{margin-top:8px}
 .location-settings{min-width:0}
 .location-settings output{display:block;overflow-wrap:anywhere}
@@ -197,6 +197,8 @@ details.card:not([open]){padding-bottom:0}
 .population::-webkit-progress-value{background:var(--accent);border-radius:4px}
 .population::-moz-progress-bar{background:var(--accent);border-radius:4px}
 .server-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.server-track{max-width:100%;white-space:normal}
+@media(min-width:900px){.server-actions{min-width:218px}}
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--wash);color:var(--accent);font-weight:700;font-size:16px}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px}
@@ -291,7 +293,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .server-row{grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px}
  .server-labels{display:none}
  .server-name{grid-column:1/-1}
- .server-actions{align-self:end}
+ .server-actions{grid-column:1/-1;justify-content:flex-start}
  .server-pop,.server-region{overflow-wrap:anywhere}
  .mobile-player-label{display:inline}
  .server-actions:empty{display:none}
@@ -347,20 +349,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   </div>
   <p id="engineHelp" class="warn engine-help" hidden></p>
   <div id="failedNotice" class="notice" hidden><span id="failed" class="bad" role="status"></span><button class="mini" type="button" data-action="dismiss" data-notice="failed">Dismiss</button></div>
- </section>
- <div class="download-lists">
-  <details class="card" open><summary><h2>Downloading now <span id="actcount" class="dim"></span></h2></summary>
-   <input class="f" id="fa" type="search" aria-label="Filter downloads" placeholder="Filter active downloads" data-filter="act">
-   <div id="act"></div>
-  </details>
-  <details class="card" open><summary><h2>Queue <span id="qcount" class="dim"></span></h2></summary>
-   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter by name or mod ID" data-filter="queue">
-   <div id="queue"></div>
-  </details>
- </div>
  <div class="download-tools">
-  <details>
-   <summary>Queue tools</summary>
+  <section aria-labelledby="queueToolsTitle">
+   <h3 id="queueToolsTitle">Queue tools</h3>
    <div class="controls">
     <button id="bresumeall" data-action="queue-control" data-command="resume-all">Queue missing server mods</button>
     <button id="bverify" data-action="queue-control" data-command="verify">Verify mods</button>
@@ -368,9 +359,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <button id="bclear" data-action="queue-control" data-command="clear-queue">Clear queue</button>
     <button id="bcancel" data-action="queue-control" data-command="cancel-downloads">Cancel downloads</button>
    </div>
-  </details>
-  <details class="desktop-only location-settings" id="downloadLocation" hidden>
-   <summary>Download location</summary>
+  </section>
+  <section class="desktop-only location-settings" id="downloadLocation" aria-labelledby="downloadLocationTitle" hidden>
+   <h3 id="downloadLocationTitle" tabindex="-1">Download location</h3>
    <output id="currentDownloadFolder" class="dim">Loading download location…</output>
    <div id="nextDownloadFolder" role="status" hidden></div>
    <div class="controls">
@@ -382,8 +373,19 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <input id="steamDownloadArgument" aria-label="Steam launch option" readonly>
     <button class="mini" data-action="copy-download-option">Copy</button>
    </div>
-  </details>
+  </section>
   <div class="dim" id="addonsline"></div>
+ </div>
+ </section>
+ <div class="download-lists">
+  <details class="card" open><summary><h2>Downloading now <span id="actcount" class="dim"></span></h2></summary>
+   <input class="f" id="fa" type="search" aria-label="Filter downloads" placeholder="Filter active downloads" data-filter="act">
+   <div id="act"></div>
+  </details>
+  <details class="card" open><summary><h2>Queue <span id="qcount" class="dim"></span></h2></summary>
+   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter by name or mod ID" data-filter="queue">
+   <div id="queue"></div>
+  </details>
  </div>
  <div id="vresNotice" class="notice" hidden><div id="vres" role="status"></div><button class="mini" type="button" data-action="dismiss" data-notice="vres">Dismiss</button></div>
 </section>
@@ -561,7 +563,7 @@ function showView(){
 addEventListener('hashchange',showView);
 function revealInView(hash,element,focus,prepare){
  const reveal=()=>{
-  element.open=true;
+  if(element.matches('details'))element.open=true;
   if(prepare)prepare();
   element.scrollIntoView({block:'nearest'});
   focus.focus({preventScroll:true});
@@ -752,17 +754,19 @@ function renderSrv(D,A,B){
  const expanded=new Set(Array.from(document.querySelectorAll('#srv details[open]'),d=>d.dataset.server));
  const visible=SRV.servers.filter(server=>match(server.name,FILTER.srv));
  if(!visible.length){document.getElementById('srv').textContent='No tracked servers match this filter.';return;}
- const versions=new Map(RECENT.map(mod=>[mod.id,mod.version]));
- const installed=mod=>{
-  if(!mod.version)return D[mod.id];
-  if(versions.has(mod.id))return D[mod.id]&&versions.get(mod.id)===mod.version;
-  return mod.have&&(D[mod.id]||LAST?.inventoryPending);
+ const versions=LAST?.installedVersions||{};
+ const onDisk=mod=>LAST?.inventoryPending?mod.onDisk||mod.have:!!D[mod.id]||Object.hasOwn(versions,mod.id);
+ const ready=mod=>{
+  if(!onDisk(mod))return false;
+  if(!mod.version)return true;
+  return Object.hasOwn(versions,mod.id)?versions[mod.id]===mod.version:!!mod.have;
  };
  document.getElementById('srv').innerHTML=visible.map(v=>{
-  const done=LAST?.inventoryPending&&v.haveCount!=null?v.haveCount:v.mods.filter(installed).length;
+  const done=v.mods.filter(onDisk).length;
+  const wrongVersion=done-v.mods.filter(ready).length;
   const scenario=libraryPreviews.get(v.id)?.details?.scenarioName;
   return '<details class="library-row" data-server="'+escAttr(v.id)+'"'+(expanded.has(String(v.id))?' open':'')+'><summary><b>'+esc(v.name)+'</b> <span class="dim">'+
-   (v.mods.length?done+' / '+v.mods.length+' downloaded':'Vanilla')+'</span>'+
+   (v.mods.length?done+' / '+v.mods.length+' on disk'+(wrongVersion?' · '+wrongVersion+' need the server version':''):'Vanilla')+'</span>'+
    '<span class="subline" data-library-scenario>'+esc(scenario||'')+'</span>'+
    (v.changed?'<span class="warn subline">Mod list changed +' +Number(v.changed.added)+' −'+Number(v.changed.removed)+'</span>':'')+
    '</summary><div class="library-preview" role="status"></div><div class="library-actions">'+
@@ -772,9 +776,9 @@ function renderSrv(D,A,B){
    actionButton('Copy to custom preset','preset-from-server',v.id)+
    actionButton('Refresh','refresh-one',v.id)+actionButton('Remove','remove-server',v.id)+'</div><ul>'+
    v.mods.map(m=>{
-    const t=installed(m)?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
+    const t=ready(m)?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
     const s2=B[m.id]!=null?sz(B[m.id]):(m.e>0?sz(m.e):'');
-    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+[m.version?'v'+esc(m.version):'',s2].filter(Boolean).join(' · ')+'</span></li>';
+    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+[m.version?'v'+esc(m.version):'',onDisk(m)&&!ready(m)?'Different version on disk':'',s2].filter(Boolean).join(' · ')+'</span></li>';
    }).join('')+'</ul></details>';
  }).join('');
 }
@@ -1067,7 +1071,9 @@ function renderBrowse(){
    (queue?'<span class="subline">'+esc(queue)+'</span>':'')+'</div>'+
    '<div class="server-region">'+esc(regionLabel(v.region))+
    regionLatencyLabel(v.region)+'</div>'+
-   '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+'</div></article>';
+   '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+
+   (!v.locked&&(v.modCount>0||v.online&&v.modCount===0)
+    ?actionButton(v.modCount?'Track & queue mod list':'Track server','add-server',v.id,'mini server-track'):'')+'</div></article>';
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
 }
@@ -1176,8 +1182,9 @@ function renderServerDetails(server){
  const tracked=server.tracked?'<a href="#library">In Library</a>':'';
  const canQueue=server.hasModList&&!server.locked;
  const queue=canQueue?actionButton(mods.length?'Track & queue mod list':'Track server','add-server',server.id,'mini primary'):'';
+ const mismatch=(server.onDiskCount??server.haveCount)-server.haveCount;
  const summary=server.hasModList
-  ? (mods.length?server.haveCount+' of '+mods.length+' on disk · '+missing:'This server runs without Workshop mods.')
+  ? (mods.length?(server.onDiskCount??server.haveCount)+' of '+mods.length+' on disk'+(mismatch?' · '+mismatch+' need the server version':'')+' · '+missing:'This server runs without Workshop mods.')
   : 'This server has no public mod list in the current snapshot.';
  const preset=canQueue?actionButton('Copy to preset','preset-from-server',server.id,'mini','data-source="browser"') : '';
  return serverOverview(server,favoriteButton(server.id)+joinButton(server)+queue+preset+tracked)+
@@ -1186,7 +1193,7 @@ function renderServerDetails(server){
   '<section><div class="detail-tools"><h3>Server mods</h3>'+(mods.length?'<button class="mini" data-action="export-config">Copy config JSON</button>':'')+'</div><p class="dim">'+esc(summary)+'</p>'+
   (mods.length?'<input type="search" class="f" id="serverModFilter" aria-label="Filter server mods" placeholder="Filter by mod name or ID"><ul class="mod-list">'+mods.map(mod=>
    '<li data-mod-row><div>'+actionButton(mod.name||mod.id,'mod-details',mod.id,'text-button')+
-   '<span class="subline"> · '+esc(mod.id)+(mod.version?' · v'+esc(mod.version):'')+'</span></div><span class="'+(mod.have?'ok':'dim')+'">'+(mod.have?'On disk · ':'')+workshopSize(mod.expB)+'</span></li>').join('')+'</ul>':'')+'</section>';
+   '<span class="subline"> · '+esc(mod.id)+(mod.version?' · v'+esc(mod.version):'')+'</span></div><span class="'+(mod.have?'ok':'dim')+'">'+(mod.have?'Ready · ':mod.onDisk?'Different version on disk · ':'')+workshopSize(mod.expB)+'</span></li>').join('')+'</ul>':'')+'</section>';
 }
 async function loadHistory(section){
  const target=section.querySelector('#historyPlot'),range=section.querySelector('select').value;
@@ -1398,11 +1405,11 @@ async function refreshStatus(){
   (s.installedIds||[]).forEach(id=>{D[id]=1;});
   s.active.forEach(a=>{A[a.id]=1});
   (s.cl||[]).forEach(id=>{D[id]=1});   // installed client-side before the batch counts as on disk
-  LAST={recent:RECENT,active:s.active||[],queue:s.queue||[],D:D,A:A,B:B,running:!!s.running,queueRevision:s.queueRevision,inventoryPending:s.inventoryPending};
+  LAST={recent:RECENT,active:s.active||[],queue:s.queue||[],D:D,A:A,B:B,running:!!s.running,queueRevision:s.queueRevision,inventoryPending:s.inventoryPending,installedVersions:s.installedVersions};
   refreshPresetAfterDownload(s,D);
   renderAvailableUpdates();
   renderActive(s.active||[]);
-  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),JSON.stringify(LAST.queue),s.active.map(a=>a.id).join(',')].join('|');
+  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),JSON.stringify(s.installedVersions),JSON.stringify(LAST.queue),s.active.map(a=>a.id).join(',')].join('|');
   if(key!==lastKey){          // lists only re-render when something actually finished/started
    lastKey=key;
    renderQueue(LAST.queue,A);
@@ -2024,7 +2031,7 @@ document.addEventListener('click',event=>{
   case 'settings-download-location': {
    document.getElementById('appSettings').close();
    const locationSettings=document.getElementById('downloadLocation');
-   return revealInView('#downloads',locationSettings,locationSettings.querySelector('summary'));
+   return revealInView('#downloads',locationSettings,document.getElementById('downloadLocationTitle'));
   }
   case 'check-app-update':
   case 'uninstall-app':
@@ -2086,14 +2093,15 @@ inspection.addEventListener('change',event=>{
 inspection.addEventListener('click',event=>{if(event.target.closest('a[href="#library"]'))inspection.close();});
 document.addEventListener('toggle',event=>{
  const details=event.target;
- if(details.id==='downloadLocation'&&details.open)directoryGet('/download-location').then(showDownloadLocation)
-  .catch(()=>{document.getElementById('currentDownloadFolder').textContent='Could not load the download location.';});
  if(details.matches('details[data-server]')&&details.open&&details.isConnected)loadLibraryPreview(details);
  if(details.matches('details[data-versions-id]')&&details.open)loadVersions(details);
 },true);
 document.addEventListener('error',event=>{if(event.target.matches?.('.cover img'))event.target.hidden=true;},true);
 if(desktopTransport){
  document.getElementById('browserVersion').hidden=true;
+ directoryGet('/download-location').then(showDownloadLocation).catch(()=>{
+  document.getElementById('currentDownloadFolder').textContent='Could not load the download location.';
+ });
  for(const button of document.querySelectorAll('.desktop-only'))button.hidden=false;
  if(__CAN_UNINSTALL__)for(const row of document.querySelectorAll('.packaged-only'))row.hidden=false;
 }

@@ -352,7 +352,7 @@ function Invoke-DashboardRequest($ctx) {
         $rows = @($serverList | ForEach-Object {
           $s = $_
           $mods = @(foreach ($mod in $s.mods) {
-            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; have = (Test-InstalledServerMod $mod $have) }
+            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = [bool]($mod.id -and $have.ContainsKey($mod.id)); have = (Test-InstalledServerMod $mod $have) }
           })
           [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
                              changed = $s.changed; haveCount = @($mods | Where-Object { $_.have }).Count } })
@@ -375,7 +375,7 @@ function Invoke-DashboardRequest($ctx) {
           if (!$id) { continue }
           $exp = if ($mod.size -gt 0) { [double]$mod.size }
                  elseif ($sizeMap.ContainsKey($id)) { [double]$sizeMap[$id].bytes } else { 0 }
-          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; have = (Test-InstalledServerMod $mod $have) }
+          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; onDisk = $have.ContainsKey($id); have = (Test-InstalledServerMod $mod $have) }
         })
         $missing = @($rows | Where-Object { -not $_.have })
         $out = Get-ServerPreview $s
@@ -383,6 +383,7 @@ function Invoke-DashboardRequest($ctx) {
         $out.hasModList = [bool]($rows.Count -or ($s.online -and !$s.passwordProtected -and $null -ne $s.modCount -and $s.modCount -eq 0))
         $out.tracked = $s.id -in $serverList.id
         $out.haveCount = $rows.Count - $missing.Count
+        $out.onDiskCount = @($rows | Where-Object { $_.onDisk }).Count
         $out.unknownSizes = @($missing | Where-Object { $_.expB -le 0 }).Count
         $out.missingBytes = [double]($missing | ForEach-Object { $_.expB } | Measure-Object -Sum).Sum
         Write-DirectoryJson $ctx.Response $out
