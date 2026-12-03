@@ -46,9 +46,9 @@ On Linux, the desktop app finds the game's Steam Proton profile. Its default is 
 
 The dashboard with sample data.
 
-![Active download progress, transfer speed, and queue](docs/screenshots/downloads.png)
+![Downloads dashboard showing batch progress and the mod queue](docs/screenshots/downloads.png)
 
-![Live server browser with population, region, platform, and mod filters](docs/screenshots/servers.png)
+![Server browser with regional latency, player counts, and favorites](docs/screenshots/servers.png)
 
 ![Workshop search with category and tag filters](docs/screenshots/discover.png)
 
