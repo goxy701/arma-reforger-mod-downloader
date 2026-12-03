@@ -376,7 +376,7 @@ internal sealed class DownloadWindow : Form
             core.NewWindowRequested += (sender, args) =>
             {
                 args.Handled = true;
-                if (args.IsUserInitiated && (args.Uri == ProjectPage || args.Uri == ProjectPage + "/issues" || args.Uri == DonationPage))
+                if (args.IsUserInitiated && (args.Uri == ProjectPage || args.Uri == ProjectPage + "/issues/new" || args.Uri == DonationPage))
                     Process.Start(new ProcessStartInfo(args.Uri) { UseShellExecute = true });
             };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
@@ -442,18 +442,32 @@ internal sealed class DownloadWindow : Form
                         if (uri.AbsolutePath == "/check-app-update") CheckForAppUpdates(true);
                         if (uri.AbsolutePath == "/report-issue")
                         {
-                            var payload = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(reply.body);
-                            Clipboard.SetText(payload["report"]);
-                            reply.body = "{\"ok\":true,\"msg\":\"Diagnostics copied. Paste them into your GitHub issue.\"}";
+                            var json = new JavaScriptSerializer();
+                            var payload = json.Deserialize<Dictionary<string, string>>(reply.body);
+                            string issue = ProjectPage + "/issues/new";
+                            string draft = payload["draftUrl"];
+                            bool prefilled = draft.StartsWith(issue + "?", StringComparison.Ordinal);
+                            bool copied = false;
+                            bool opened = false;
                             try
                             {
-                                Process.Start(new ProcessStartInfo(ProjectPage + "/issues/new") { UseShellExecute = true });
+                                Clipboard.SetDataObject(payload["report"], true, 4, 75);
+                                copied = true;
                             }
-                            catch (Exception error)
+                            catch (System.Runtime.InteropServices.ExternalException)
                             {
-                                PowerShellHost.Log("Could not open GitHub Issues: " + error.Message);
-                                reply.body = "{\"ok\":true,\"msg\":\"Diagnostics copied. Open GitHub Issues using the link below.\"}";
+                                PowerShellHost.Log("Could not copy issue diagnostics.");
                             }
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo(prefilled ? draft : issue) { UseShellExecute = true });
+                                opened = true;
+                            }
+                            catch (Exception)
+                            {
+                                PowerShellHost.Log("Could not open GitHub Issues.");
+                            }
+                            reply.body = json.Serialize(new { ok = true, opened, prefilled, copied });
                         }
                         if (uri.AbsolutePath == "/uninstall-app" || uri.AbsolutePath == "/uninstall-app-and-engine")
                             BeginInvoke((Action)(() => ConfirmUninstall(uri.AbsolutePath == "/uninstall-app-and-engine")));

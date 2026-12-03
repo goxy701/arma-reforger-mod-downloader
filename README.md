@@ -36,7 +36,7 @@ Use the star in **Servers** to save a favorite. **Library** shows favorites and 
 
 The small menu button in the dashboard opens **App settings** for updates, the download location, and uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
-In **App settings**, select **Report an issue** to copy diagnostic counts and open a new GitHub issue. Paste the report, review it, and add what you expected and how to reproduce the problem. The report uses app and platform versions, aggregate queue and inventory state, and counts of known errors.
+In **App settings**, select **Report an issue** to open GitHub's new issue form with the diagnostics filled in. Review the draft, describe what happened, and add steps to reproduce it before submitting. The app also copies a backup to the clipboard. The report uses app and platform versions, aggregate queue and inventory state, and counts of known errors.
 
 If a download gets stuck, pause it and run **Verify**. For a confirmed truncated package, **Back up & requeue** moves the incomplete files into `incomplete-addons` beside the active `addons` folder. Select **Start** to try a fresh download. Close the game before repairing a package.
 

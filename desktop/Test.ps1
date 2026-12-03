@@ -81,12 +81,20 @@ try {
       (Send-Request '/check-app-update' 'POST').status -ne 403 -or
       (Send-Request "/check-app-update?t=$($before.tok)" 'POST').status -ne 200) { throw 'The version button or support link was not available through the desktop transport.' }
   $reportResponse = Send-Request "/report-issue?t=$($before.tok)" 'POST'
-  $report = ($reportResponse.body | ConvertFrom-Json).report
+  $issue = $reportResponse.body | ConvertFrom-Json
+  $report = $issue.report
   if (!$page.body.Contains('data-action="report-issue"') -or
       (Send-Request '/report-issue').status -ne 405 -or (Send-Request '/report-issue' 'POST').status -ne 403 -or
       $reportResponse.status -ne 200 -or $report -notmatch 'Queue: paused; entries: 1' -or
       $report.Contains($before.tok) -or $report.Contains($serverId) -or $report.Contains($serverName) -or $report.Contains($fixture)) {
     throw 'Issue reporting must require the session token and return only shareable diagnostics.'
+  }
+  $draft = [uri]$issue.draftUrl
+  $query = $draft.Query -split '&',2
+  if ($draft.GetLeftPart([UriPartial]::Path) -cne 'https://github.com/goxy701/arma-reforger-mod-downloader/issues/new' -or
+      $query[0] -cne '?title=Downloader%20bug%20report' -or !$query[1].StartsWith('body=') -or
+      [uri]::UnescapeDataString($query[1].Substring(5)) -cne $report -or $issue.draftUrl.Length -gt 6000) {
+    throw 'The new GitHub issue URL must prefill the title and the same safe report copied to the clipboard.'
   }
   $preset = Send-Request "/make-preset?id=$serverId&background=1&t=$($before.tok)" 'POST'
   $presetReply = $preset.body | ConvertFrom-Json
