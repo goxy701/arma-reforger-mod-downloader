@@ -649,12 +649,10 @@ function Get-Status {
   }
   # Keep batch progress steady when the engine removes temporary files during assembly.
   $qrev = [string](Get-QueueRevision)
-  if ($null -eq $script:modHigh -or $script:batchRev -ne $qrev) {
+  if ($null -eq $script:modHigh -or $null -eq $script:modSizes -or $script:batchRev -ne $qrev) {
     $script:batchRev = $qrev
-    $script:batchHighB = [double]0
-    $script:batchHighPct = [double]0
-    $script:batchTotalHighB = [double]0
     $script:modHigh = @{}
+    $script:modSizes = @{}
   }
   $batchBytes = [double]0
   $doneBytes = [double]0
@@ -663,6 +661,7 @@ function Get-Status {
   $estimatedSizes = 0
   $active = @{}
   $credited = @{}
+  $queueRows = @{}
   $currentExpected = [double]0
   $currentComplete = $currentQueued = $false
   $queueList = @(foreach ($mod in $queued) {
@@ -675,7 +674,12 @@ function Get-Status {
       $report = $transfer.mods[$transfer.current.name]
       if ($report -and $report.at -lt $transfer.current.at) { $report = $null }
     }
-    $expected = if ($report -and $report.expB -gt 0) { $report.expB } elseif ($mod.size) { [double]$mod.size } else { [double]$sizeMap[$id].bytes }
+    $knownSize = [double]$script:modSizes[$id]
+    if ($report -and $report.expB -gt 0) {
+      if ($knownSize -gt 0 -and $knownSize -ne $report.expB) { $script:modHigh.Remove($id) }
+      $knownSize = $script:modSizes[$id] = $report.expB
+    }
+    $expected = if ($knownSize -gt 0) { $knownSize } elseif ($mod.size) { [double]$mod.size } else { [double]$sizeMap[$id].bytes }
     $finished = if ($script:fastCompleted) { $script:fastCompleted[$id] }
     $complete = if ($pending -and $pending.ContainsKey($id)) {
       $false
@@ -693,22 +697,23 @@ function Get-Status {
     }
     if ($complete) {
       $doneCount++
-      if ($finished -and !$report) { $expected = [double]$finished.b }
-      elseif ($dir -and !$report) { $expected = [double]$dir.bytes }
+      if ($finished -and !$knownSize) { $expected = [double]$finished.b }
+      elseif ($dir -and !$knownSize) { $expected = [double]$dir.bytes }
       $doneBytes += $expected
     } else {
       $credited[$id] = [double]0
       if ($expected -le 0) { $unknownSizes++ }
-      elseif (!$report) { $estimatedSizes++ }
+      elseif (!$knownSize) { $estimatedSizes++ }
       if ($report) {
-        $doneBytes += $report.b
         $credited[$id] = [double]$report.b
         if (!$transfer.current -and ($now - $report.at).TotalSeconds -le 35) {
-          $active[$report.name] = @{ id = $id; name = $report.name; b = $report.b; expB = $report.expB
+          $active[$report.name] = @{ id = $id; name = $report.name; b = $report.b; reportedB = $report.b; expB = $report.expB
             pct = if ($report.expB) { [Math]::Round(100 * $report.b / $report.expB, 1) } else { 0 } }
         }
       }
-      @{ id = $id; name = $mod.name; version = $mod.version }
+      $row = @{ id = $id; name = $mod.name; version = $mod.version; expB = $expected; estimated = !$knownSize }
+      $queueRows[$id] = $row
+      $row
     }
     $batchBytes += $expected
   })
@@ -718,7 +723,7 @@ function Get-Status {
       $report = $transfer.mods[[string]$entry.Value.name]
       if ($report -and !$active.ContainsKey($report.name) -and
           ($now - $report.at).TotalSeconds -le 35 -and !$inventory.installed.ContainsKey($entry.Key)) {
-        $active[$report.name] = @{ id = $entry.Key; name = $report.name; b = $report.b; expB = $report.expB
+        $active[$report.name] = @{ id = $entry.Key; name = $report.name; b = $report.b; reportedB = $report.b; expB = $report.expB
           pct = if ($report.expB) { [Math]::Round(100 * $report.b / $report.expB, 1) } else { 0 } }
       }
     }
@@ -733,7 +738,7 @@ function Get-Status {
         elseif ($currentExpected -gt 0) { $currentExpected } else { [double]$sizeMap[$id].bytes }
       $row = @{ id = $id; name = $name; expB = $expected }
       if ($latest) {
-        $row.b = $latest.b
+        $row.b = $row.reportedB = $latest.b
         if ($expected -gt 0) { $row.pct = [Math]::Round(100 * $latest.b / $expected, 1) }
       }
       $path = $dir.path
@@ -762,6 +767,7 @@ function Get-Status {
           $row.expB = $expected
           if ($currentQueued) {
             $batchBytes += $expected
+            $queueRows[$id].expB = $expected
             $unknownSizes--
             $estimatedSizes++
           }
@@ -788,7 +794,7 @@ function Get-Status {
       $cached = Get-TransferCacheBytes $dir.path
       $bytes = Resolve-TransferBytes $null $cached $expected
       $row = @{ id = $id; name = $mod.name; expB = $expected
-                age = [Math]::Max(0.0, [Math]::Floor(($now - $dir.mtime).TotalSeconds)) }
+                age = [Math]::Max(0.0, [Math]::Floor(($now - $dir.mtime).TotalSeconds)); cachedB = $cached }
       if ($bytes) { $row.b = $bytes.b; $row.pct = $bytes.pct; $row.fromCache = $bytes.fromCache }
       $active[$mod.name] = $row
     }
@@ -796,37 +802,29 @@ function Get-Status {
   if (!$active.Count) { $transfer.speedB = 0 }
   foreach ($row in $active.Values) {
     $id = [string]$row.id
-    if ($credited.ContainsKey($id) -and $null -ne $row.b -and $row.b -gt $credited[$id]) {
-      $doneBytes += $row.b - $credited[$id]
-      $credited[$id] = $row.b
+    if (!$id) { continue }
+    if ($row.b -gt $script:modHigh[$id]) { $script:modHigh[$id] = [double]$row.b }
+    if ($script:modHigh[$id] -gt 0) {
+      $row.b = if ($row.expB -gt 0) { [Math]::Min([double]$row.expB, $script:modHigh[$id]) }
+        else { $script:modHigh[$id] }
+      if ($row.expB -gt 0) { $row.pct = [Math]::Round(100.0 * $row.b / $row.expB, 1) }
     }
+    if ($credited.ContainsKey($id) -and $row.b -gt $credited[$id]) { $credited[$id] = [double]$row.b }
+  }
+  foreach ($row in $queueList) {
+    $id = $row.id
+    $progress = [Math]::Max([double]$credited[$id], [double]$script:modHigh[$id])
+    if ($row.expB -gt 0) { $progress = [Math]::Min($progress, [double]$row.expB) }
+    if ($progress -gt 0) { $script:modHigh[$id] = $progress }
+    $doneBytes += $progress
   }
   if (!$queueList.Count) {
     $batchBytes = $doneBytes = $doneCount = $unknownSizes = $estimatedSizes = 0
     $queued = @()
+    $script:modHigh.Clear()
+    $script:modSizes.Clear()
   }
-  if ($batchBytes -gt 0) {
-    if ($doneBytes -gt $script:batchHighB) { $script:batchHighB = $doneBytes }
-    # Keep the batch byte count monotonic if an expected size shrinks. Cap the percentage at 100.
-    $doneBytes = [Math]::Max($doneBytes, $script:batchHighB)
-    if ($batchBytes -gt $script:batchTotalHighB) { $script:batchTotalHighB = $batchBytes }
-    $batchBytes = $script:batchTotalHighB   # a known size must not shrink either
-    foreach ($row in @($active.Values)) {
-      $id = [string]$row.id
-      if (-not $id) { continue }
-      $high = if ($script:modHigh.ContainsKey($id)) { [double]$script:modHigh[$id] } else { [double]0 }
-      if ($null -ne $row.b) {
-        if ([double]$row.b -ge $high) { $script:modHigh[$id] = [double]$row.b } else { $row.b = $high }
-      } elseif ($high -gt 0) { $row.b = $high }
-      if ($row.expB -gt 0 -and $null -ne $row.b) { $row.pct = [Math]::Round([Math]::Min(100.0, 100.0 * [double]$row.b / [double]$row.expB), 1) }
-    }
-  } else { $script:batchHighB = [double]0; $script:batchHighPct = [double]0; $script:batchTotalHighB = [double]0 }
-  # Keep the last known percentage while a queued mod has an unknown size.
-  $pctRaw = if ($batchBytes -gt 0) {
-    if ($unknownSizes) { $script:batchHighPct } else { [Math]::Min(100.0, 100 * $doneBytes / $batchBytes) }
-  } else { 0 }
-  if ($batchBytes -gt 0 -and $pctRaw -lt $script:batchHighPct) { $pctRaw = $script:batchHighPct }
-  elseif ($batchBytes -gt 0) { $script:batchHighPct = $pctRaw }
+  $pctRaw = if ($batchBytes -gt 0 -and !$unknownSizes) { [Math]::Min(100.0, 100 * $doneBytes / $batchBytes) } else { 0 }
   $verify = $null
   $vf = [IO.FileInfo]::new((Join-Path $Data 'verify.json'))
   if ($vf.Exists) {
@@ -846,6 +844,7 @@ function Get-Status {
      doneCount = $doneCount; totalMods = $queued.Count
      addonsB = $inventory.bytes; inventoryPending = [bool]$inventory.pending
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
+     engineInstalled = [IO.File]::Exists($Exe)
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }
 function Start-DS {
@@ -870,8 +869,8 @@ function Start-DS {
     # Start the engine only when mods remain after trimming.
     $left = @((Get-Cfg).game.mods).Count
     if ($left -eq 0) { return 'nothing to download - the queue is empty' }
-    Remove-Item (Join-Path $Data 'paused.flag') -Force -ErrorAction SilentlyContinue
     Start-DownloadEngine
+    Remove-Item (Join-Path $Data 'paused.flag') -Force -ErrorAction SilentlyContinue
     # Return without waiting for startup. The watchdog handles early exits.
     'Downloads started.'
   } finally { $ctl.ReleaseMutex() }
@@ -1746,6 +1745,7 @@ function Invoke-CancelDownloads {
 
     Update-Cfg { param($cfg) $cfg.game.mods = @() } $Cfg | Out-Null
     Reset-QueueRevision
+    Remove-Item -LiteralPath (Join-Path $Data 'verify.json') -Force -ErrorAction SilentlyContinue
     $root = Get-Item -LiteralPath $Addons -Force -ErrorAction SilentlyContinue
     if (!$root) { return 'Downloads cancelled.' }
     if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -1792,7 +1792,6 @@ function Invoke-CancelDownloads {
     $script:haveAt = (Get-Date).AddMinutes(-10)
     $script:clCacheAt = (Get-Date).AddMinutes(-10)
     $script:clBytesAt = (Get-Date).AddMinutes(-10)
-    $script:verify = $null
     $message = if ($removed) { "Downloads cancelled. Removed $removed partial downloads." } else { 'Downloads cancelled.' }
     if ($failed) { $message += " Couldn't remove $failed partial downloads." }
     $message

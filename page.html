@@ -2,11 +2,12 @@
 <style>
 /* Workspace */
 :root{
-  --paper:#eef2f7;--surface:#fff;--ink:#182440;--muted:#4c5a72;--line:#d8e0eb;
-  --wash:#e8eef7;--hover:#f2f6fc;--accent:#2551cf;--accent-hover:#193ca8;
-  --selected:#e7eeff;--focus:#2551cf;--control:#8291aa;--track:#dce5f2;
-  --radius:10px;--green:#176347;--warning:#855000;--danger:#a52238;
-  font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--paper);color-scheme:light;
+  --paper:#22251d;--surface:#2c3025;--ink:#f2efe4;--muted:#bcbcac;--line:#484e3e;
+  --wash:#353a2d;--hover:#383e30;--accent:#dfbc80;--accent-hover:#efd09a;
+  --selected:#414432;--focus:#f3ce8b;--control:#80856d;--track:#4c5241;
+  --accent-ink:#241d11;--radius:5px;--green:#b5d18e;--warning:#f1cc86;--danger:#ffac97;
+  --heading:"Bahnschrift","DejaVu Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--paper);color-scheme:dark;
 }
 *{box-sizing:border-box}
 body{margin:0;min-width:280px}
@@ -14,28 +15,30 @@ body{margin:0;min-width:280px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 a{color:var(--accent);text-underline-offset:3px}
 h1,h2,h3,p{margin:0}
+h1,h2{font-family:var(--heading)}
 h2{font-size:21px;font-weight:700;line-height:1.25}
 h3{font-size:15px;font-weight:650}
 .dim{color:var(--muted)}.ok{color:var(--green)}.warn{color:var(--warning)}.bad{color:var(--danger)}
-.shell{background:var(--surface);border-bottom:1px solid var(--line)}
+.shell{position:sticky;top:0;z-index:3;background:#191c16;border-bottom:1px solid var(--line)}
+html{scroll-padding-top:100px}
 .shell-inner{max-width:1480px;margin-inline:auto;display:flex;align-items:center;gap:clamp(16px,3vw,40px);padding-inline:clamp(16px,3vw,40px)}
 .wordmark{display:flex;align-items:center;gap:10px}
 .wordmark h1{font-size:15px;line-height:1.17;font-weight:750;white-space:nowrap}
 .wordmark h1 small{display:block;color:var(--muted);font-size:12px;font-weight:550;margin-top:2px}
-.wordmark-mark{position:relative;flex:none;width:32px;height:32px;background:var(--accent);border-radius:7px}
+.wordmark-mark{position:relative;flex:none;width:32px;height:32px;background:var(--accent);color:var(--accent-ink);border-radius:3px}
 .wordmark-mark::before,.wordmark-mark::after{content:"";position:absolute}
-.wordmark-mark::before{inset:8px 11px auto;height:10px;background:white;clip-path:polygon(40% 0,60% 0,60% 48%,100% 48%,50% 100%,0 48%,40% 48%)}
-.wordmark-mark::after{inset:auto 8px 7px;height:5px;border:solid white;border-width:0 1.5px 1.5px;border-radius:0 0 2px 2px}
+.wordmark-mark::before{inset:8px 11px auto;height:10px;background:currentColor;clip-path:polygon(40% 0,60% 0,60% 48%,100% 48%,50% 100%,0 48%,40% 48%)}
+.wordmark-mark::after{inset:auto 8px 7px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px;border-radius:0 0 2px 2px}
 .shell nav{display:flex;align-items:stretch;gap:clamp(0px,1vw,12px)}
 .shell nav a{display:flex;align-items:center;min-height:62px;padding:0 11px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}
 .shell nav a:hover{background:var(--hover);color:var(--ink)}
-.shell nav a[aria-current="page"]{border-color:var(--accent);color:var(--accent)}
+.shell nav a[aria-current="page"]{border-color:var(--accent);color:var(--accent);background:var(--surface)}
 .shell nav a:focus-visible{outline-offset:-4px}
 .shell-footer{display:flex;align-items:center;gap:10px;margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 .shell-footer a,.shell-footer .version-link{color:var(--accent)}
 .shell-footer .version-link{padding:2px 0;min-height:24px;border:0;background:none;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 .shell-footer .header-icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px}
-.shell-footer .github-link{color:#202020}
+.shell-footer .github-link{color:var(--ink)}
 .shell-footer .header-icon:hover,.shell-footer .version-link:hover{background:var(--hover)}
 main{min-width:0;width:100%;max-width:1480px;margin-inline:auto;padding:26px clamp(16px,3vw,40px) 44px}
 .view{display:grid;gap:16px;min-width:0}
@@ -49,9 +52,9 @@ button,input,select,textarea{font:inherit;color:var(--ink);background:var(--surf
 button{font-weight:650;cursor:pointer}
 button:hover:enabled{background:var(--wash)}
 button:disabled{opacity:.52;cursor:default}
-.primary,.search button{color:#fff;background:var(--accent);border-color:var(--accent)}
-.primary:hover:enabled,.search button:hover:enabled{color:#fff;background:var(--accent-hover)}
-.mini{font-size:13px;padding:4px 8px;min-height:32px;white-space:nowrap;flex:none}
+.primary,.search button{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.primary:hover:enabled,.search button:hover:enabled{color:var(--accent-ink);background:var(--accent-hover);border-color:var(--accent-hover)}
+.mini{font-size:13px;padding:4px 8px;min-height:32px;flex:none}
 input,select{min-width:0;max-width:100%}
 input::placeholder{color:var(--muted);opacity:1}
 .controls,.search,.library-controls,.detail-tools,.latency{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -63,7 +66,11 @@ input::placeholder{color:var(--muted);opacity:1}
 .notice button{margin:0}
 .notice.fading{opacity:0;transition:opacity .2s ease}
 @media(prefers-reduced-motion:reduce){.notice.fading{transition:none}}
-summary{cursor:pointer}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 8px 2px 2px;
+ border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+details[open]>summary::before{transform:rotate(45deg)}
 summary h2{display:inline;margin-inline-start:4px}
 ul{list-style:none;padding:0;margin:8px 0 0}
 li{padding:7px 0;border-bottom:1px solid var(--line)}
@@ -72,21 +79,26 @@ li:last-child{border-bottom:0}
 .panel,.card,.transfer,.download-tools,.server-list,.mod-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 
 /* Downloads */
-.transfer{padding:clamp(14px,2vw,22px);min-width:0}
+.transfer{position:relative;isolation:isolate;padding:clamp(16px,3vw,28px);min-width:0;border-top:2px solid var(--accent)}
+.transfer::before{content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;
+ background:linear-gradient(#b5bd9c18 1px,transparent 1px),linear-gradient(90deg,#b5bd9c18 1px,transparent 1px);
+ background-size:24px 24px;mask-image:linear-gradient(90deg,transparent 30%,#000)}
+.transfer .view-links{margin-inline-start:auto}
+.transfer .engine-help{margin-top:12px;max-width:54ch}
 .transfer-head,.transfer-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
 .transfer-head h3{font-size:16px;font-weight:700}
 #st{font-size:13px;font-weight:650}
 #st:not(:empty){padding:3px 8px;border-radius:4px;background:var(--wash)}
-.transfer[data-running="true"] #st{background:#e4f4ec;color:var(--green)}
+.transfer[data-running="true"] #st{background:var(--selected);color:var(--green)}
 .transfer-total{margin:7px 0 9px}
-.big{font:650 clamp(21px,3.8vw,38px)/1.16 "Cascadia Mono","SFMono-Regular",Consolas,monospace;letter-spacing:-.055em;overflow-wrap:anywhere}
+.big{font:650 clamp(24px,4vw,42px)/1.16 var(--heading);font-variant-numeric:tabular-nums;letter-spacing:-.035em;overflow-wrap:anywhere}
 .bar{height:5px;overflow:hidden;border-radius:4px;background:var(--track)}
 .transfer .bar{height:9px}
 .bar>div{height:100%;width:100%;background:var(--accent);transform-origin:left;transform:scaleX(var(--progress,0));transition:transform .22s ease-out}
 .transfer-meta{margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
 .transfer-controls{margin-top:16px}
-.transfer #bstart:enabled,.transfer[data-running="true"] #bpause:enabled{color:white;background:var(--accent);border-color:var(--accent)}
-.transfer #bstart:hover:enabled,.transfer[data-running="true"] #bpause:hover:enabled{background:var(--accent-hover)}
+.transfer #bstart:enabled,.transfer[data-running="true"] #bpause:enabled{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.transfer #bstart:hover:enabled,.transfer[data-running="true"] #bpause:hover:enabled{background:var(--accent-hover);border-color:var(--accent-hover)}
 .transfer .notice{margin-top:12px;margin-bottom:0}
 #boot,#downloadRefreshError{margin-block:10px}
 .download-tools{display:flex;align-items:start;flex-wrap:wrap;gap:4px 16px;padding:8px 14px}
@@ -117,9 +129,11 @@ details.card:not([open]){padding-bottom:0}
 #queue ol{margin:4px 0;padding-inline-start:24px}
 #queue li{padding-inline-start:4px}
 .queue-item,.installed-item{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.queue-item>span,.installed-item>div{min-width:0}
+#act:has(.bar),#queue:has(ol){padding-bottom:6px}
 .installed-item strong{font-weight:650;color:var(--ink)}
 @media(min-width:752px){
- .download-lists{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .download-lists{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
  .library-folders{grid-template-columns:repeat(2,minmax(0,1fr))}
  .library-folders .wide{grid-column:1/-1}
 }
@@ -136,7 +150,9 @@ details.card:not([open]){padding-bottom:0}
 .search-label{margin-block:8px 4px}
 .filter-grid select,.mod-filters input,.mod-filters select{width:100%;font-size:14px;font-weight:400}
 .filters,.latency{margin-top:12px;font-size:13px}
-.filters summary{width:fit-content;color:var(--accent);font-weight:650;min-height:32px;padding:5px 2px}
+.filters summary,.server-filter-options>summary{width:fit-content;color:var(--accent);font-weight:650;min-height:32px;padding:5px 2px}
+.server-filter-options{margin-top:8px}
+.server-filter-options .filter-grid{margin-top:4px}
 .population-filters{margin:13px 0 0;padding:0;border:0;min-inline-size:0}
 .population-filters legend{font-size:12px;font-weight:700;margin-bottom:4px}
 .population-options{display:flex;flex-wrap:wrap;gap:6px}
@@ -166,11 +182,11 @@ details.card:not([open]){padding-bottom:0}
 .population::-moz-progress-bar{background:var(--accent);border-radius:4px}
 .server-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
 @media(min-width:661px){.server-actions .server-track{flex-basis:100%}}
-.cover{position:relative;overflow:hidden;display:grid;place-items:center;background:#253758;color:#e3edff;font-weight:700;font-size:16px}
+.cover{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--wash);color:var(--accent);font-weight:700;font-size:16px}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px}
 .mod-card{min-width:0;display:flex;flex-direction:column}
-.mod-card .cover{aspect-ratio:16/8.5;border-radius:9px 9px 0 0}
+.mod-card .cover{aspect-ratio:16/8.5;border-radius:var(--radius) var(--radius) 0 0}
 .mod-body{padding:11px;display:flex;flex:1;flex-direction:column;gap:5px}
 .mod-body h3{font-size:16px;line-height:1.25}
 .mod-body p{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -198,7 +214,7 @@ button.tag:hover:enabled{text-decoration:underline}
 .library-preview h3{margin-bottom:4px}
 .library-row[open] [data-library-scenario],[data-library-scenario]:empty{display:none}
 dialog{width:min(500px,calc(100% - 24px));border:1px solid var(--line);border-radius:var(--radius);padding:20px;background:var(--surface);color:var(--ink)}
-dialog::backdrop{background:#111d39a6}
+dialog::backdrop{background:#11150dc4}
 dialog p{margin:8px 0 16px}
 dialog form{display:flex;justify-content:flex-end;gap:8px}
 .inspection{width:min(880px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;overflow:auto;scroll-padding-top:64px}
@@ -233,12 +249,13 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 .preset-controls{position:relative}
 .preset-menu summary{background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:7px 10px;font-weight:650}
 .preset-menu summary:hover{background:var(--wash)}
-.preset-menu-items{position:absolute;z-index:2;inset-inline-end:0;inset-block-start:calc(100% + 4px);display:grid;gap:2px;width:205px;max-width:calc(100vw - 44px);padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px #18244026}
+.preset-menu-items{position:absolute;z-index:2;inset-inline-end:0;inset-block-start:calc(100% + 4px);display:grid;gap:2px;width:205px;max-width:calc(100vw - 44px);padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 5px 18px #10120dcc}
 .preset-menu-items button{text-align:start;border-color:transparent}
 .preset-search{display:grid;gap:4px;max-width:420px}
 .preset-search input{width:100%}
 .preset-editor [data-action="preset-add"],.preset-editor [data-action="preset-play"],.preset-toolbar button,.preset-toolbar select,.preset-menu summary,.preset-search input{min-height:44px}
-.preset-menu summary{display:list-item;padding-block:10px}
+.preset-menu summary{padding-block:10px}
+.preset-list-head .row{gap:10px}
 .preset-list-head{display:grid;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
 .preset-mods{list-style:none;margin:0;padding:0}
 .preset-mods li{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;overflow-wrap:anywhere}
@@ -272,6 +289,8 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .shell-inner,main{padding-inline:12px}
  .shell-footer{gap:6px}
  .view{gap:12px}
+ .transfer .view-links{margin-inline-start:0}
+ .library-update-tools .library-controls{width:100%}
  .inspection-summary{grid-template-columns:1fr}.inspection-summary .cover{max-width:224px}
 }
 @media(max-width:340px){.shell nav a{font-size:11px;padding-inline:0}}
@@ -300,10 +319,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 </div></header><main><div class="notice" id="sayNotice" hidden><span role="status" id="say" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="say">Dismiss</button></div><div class="notice" id="finishedNotice" hidden><span role="status" id="finished" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="finished">Dismiss</button></div><section class="view" id="downloads" aria-labelledby="downloadsTitle">
  <div class="view-head">
   <h2 id="downloadsTitle">Downloads</h2>
-  <div class="view-links"><a href="#servers">Browse servers</a><a href="#discover">Find mods</a></div>
  </div>
  <section class="transfer" aria-labelledby="transferTitle">
-  <div class="transfer-head"><h3 id="transferTitle">Transfer</h3><span id="st" role="status"></span></div>
+  <div class="transfer-head"><h3 id="transferTitle" title="Progress for this batch, including mods that have already finished">Batch progress</h3><span id="st" role="status"></span></div>
   <div class="dim" id="boot">Connecting to the downloader…</div>
   <p class="bad" id="downloadRefreshError" role="status" hidden>Could not refresh downloads. Retrying… If it keeps failing, check desktop.log.</p>
   <div class="transfer-total"><span id="gbtxt" class="big"></span></div>
@@ -312,14 +330,26 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <div class="controls transfer-controls">
    <button id="bstart" data-action="queue-control" data-command="start">Start / Resume</button>
    <button id="bpause" data-action="queue-control" data-command="pause">Pause</button>
-   <button id="bresumeall" data-action="queue-control" data-command="resume-all">Queue missing server mods</button>
+   <div class="view-links"><a href="#servers">Browse servers</a><a href="#discover">Browse Workshop</a></div>
   </div>
+  <p id="engineHelp" class="warn engine-help" hidden></p>
   <div id="failedNotice" class="notice" hidden><span id="failed" class="bad" role="status"></span><button class="mini" type="button" data-action="dismiss" data-notice="failed">Dismiss</button></div>
  </section>
+ <div class="download-lists">
+  <details class="card" open><summary><h2>Downloading now <span id="actcount" class="dim"></span></h2></summary>
+   <input class="f" id="fa" type="search" aria-label="Filter downloads" placeholder="Filter active downloads" data-filter="act">
+   <div id="act"></div>
+  </details>
+  <details class="card" open><summary><h2>Queue <span id="qcount" class="dim"></span></h2></summary>
+   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter queue" data-filter="queue">
+   <div id="queue"></div>
+  </details>
+ </div>
  <div class="download-tools">
   <details>
    <summary>Queue tools</summary>
    <div class="controls">
+    <button id="bresumeall" data-action="queue-control" data-command="resume-all">Queue missing server mods</button>
     <button id="bverify" data-action="queue-control" data-command="verify">Verify mods</button>
     <button id="openAddons" data-action="open-addons" hidden>Open addons folder</button>
     <button id="bclear" data-action="queue-control" data-command="clear-queue">Clear queue</button>
@@ -343,25 +373,17 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <div class="dim" id="addonsline"></div>
  </div>
  <div id="vresNotice" class="notice" hidden><div id="vres" role="status"></div><button class="mini" type="button" data-action="dismiss" data-notice="vres">Dismiss</button></div>
- <div class="download-lists">
-  <details class="card" open><summary><h2>Downloading now <span id="actcount" class="dim"></span></h2></summary>
-   <input class="f" id="fa" type="search" aria-label="Filter downloads" placeholder="Filter active downloads" data-filter="act">
-   <div id="act"></div>
-  </details>
-  <details class="card" open><summary><h2>Queue <span id="qcount" class="dim"></span></h2></summary>
-   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter queue" data-filter="queue">
-   <div id="queue"></div>
-  </details>
- </div>
 </section>
-<section class="view" id="servers">
+<section class="view" id="servers" hidden>
  <div class="view-head"><h2>Servers</h2><button data-action="refresh-browser">Refresh</button></div>
  <div class="directory-layout">
  <form id="serverFilters" class="panel">
   <div class="filter-heading"><h3>Filters</h3><button type="reset" class="mini">Reset filters</button></div>
   <label class="search-label" for="bq">Server or scenario</label>
   <div class="search"><input id="bq" name="q" type="search" maxlength="120" placeholder="Name"><button type="submit">Search</button></div>
-  <div class="filter-grid">
+  <details class="server-filter-options" id="serverFilterOptions" open>
+   <summary>Server filters</summary>
+   <div class="filter-grid">
     <label>Region<select name="region" id="serverRegion"><option value="">Any</option></select></label>
     <label>Platform<select name="platform"><option value="">Any</option><option value="pc">PC</option><option value="xbox">Xbox</option><option value="psn">PlayStation</option></select></label>
     <label>Mods<select name="hasMods"><option value="">Any</option><option value="true">Modded</option><option value="false">Vanilla</option></select></label>
@@ -388,12 +410,13 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <label>Max regional ping <select id="maxRegionPing" disabled><option value="">Any</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="150">150 ms</option><option value="200">200 ms</option></select></label>
     <span id="latencyStatus" class="dim" role="status"></span>
    </div>
+   </details>
   </details>
  </form>
  <div class="directory-results"><div id="bstatus" class="result-head" role="status" tabindex="-1"></div><div id="bs" class="server-list"></div>
  <div id="bpager" class="pager" aria-label="Server pages"></div></div>
  </div>
-</section><section class="view" id="discover">
+</section><section class="view" id="discover" hidden>
  <div class="view-head"><h2>Workshop</h2></div>
  <form id="workshopFilters" class="panel">
   <label class="search-label" for="mq">Find mods</label>
@@ -407,7 +430,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  </form>
  <div><div id="mstatus" class="result-head" role="status" tabindex="-1"></div><div id="mres"></div></div>
  <div id="mpager" class="pager" aria-label="Workshop pages"></div>
-</section><section class="view" id="library"><div class="view-head"><h2>Library</h2><button data-action="open-addons" class="desktop-only" hidden>Open addons folder</button></div>
+</section><section class="view" id="library" hidden><div class="view-head"><h2>Library</h2><button data-action="open-addons" class="desktop-only" hidden>Open addons folder</button></div>
 <section class="panel library-update-tools" aria-labelledby="libraryUpdatesTitle"><h3 id="libraryUpdatesTitle">Mod updates</h3><div class="library-controls"><button id="checkModUpdates" class="primary" data-action="check-updates">Check for mod updates</button> <button data-action="update" data-scope="tracked">Update tracked servers&rsquo; mods</button> <button id="cancelModUpdates" data-action="cancel-updates" hidden>Cancel updates</button></div></section>
 <div class="notice" id="modUpdateNotice" hidden><span role="status" id="modUpdate" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="modUpdate">Dismiss</button></div>
 <section class="card panel" id="availableUpdates" aria-labelledby="availableUpdatesTitle" hidden>
@@ -428,7 +451,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 <section class="view" id="presets" aria-labelledby="presetsTitle" hidden>
  <div class="view-head"><h2 id="presetsTitle">Presets</h2><div class="preset-toolbar">
   <select id="presetSelect" aria-label="Saved presets" hidden></select>
-  <button id="presetNew" data-action="preset-new">New preset</button>
+  <button id="presetNew" class="primary" data-action="preset-new">New preset</button>
  </div></div>
  <p id="presetStatus" role="status" class="dim preset-feedback"></p>
  <p class="panel dim" id="presetsEmpty" hidden>Create a preset for your mods or start with a saved server&rsquo;s mod list.</p>
@@ -448,7 +471,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    </div>
    <div class="controls" id="presetReadinessBar" hidden><p id="presetReadiness" class="dim"></p><button data-action="preset-queue" hidden>Queue missing mods</button></div>
    <div class="preset-list-head">
-    <div class="row"><h3 id="presetEnabledTitle">Mods</h3><button data-action="preset-add">Add mods</button></div>
+    <div class="row"><h3 id="presetEnabledTitle">Mods</h3><button data-action="preset-add" class="primary">Add mods</button></div>
     <label id="presetSearchField" class="preset-search">Search preset mods<input id="presetSearch" type="search" placeholder="Name or mod ID" autocomplete="off"></label>
    </div>
    <p id="presetEmpty" role="status" class="dim" hidden></p>
@@ -501,12 +524,20 @@ function showView(){
  if(active.hash==='#library'||active.hash==='#servers')loadServerCollection();
 }
 addEventListener('hashchange',showView);
+const narrowServerView=matchMedia('(max-width:660px)');
+const serverFilterOptions=document.getElementById('serverFilterOptions');
+function syncServerFilters(){serverFilterOptions.open=!narrowServerView.matches;}
+narrowServerView.addEventListener('change',syncServerFilters);
+syncServerFilters();
 let T='__T__';   // refreshed from /status so an open page survives dashboard restarts
 const desktopTransport = __DESKTOP__;
 document.getElementById('openAddons').hidden=!desktopTransport;
+document.getElementById('engineHelp').textContent=desktopTransport
+ ? 'Reopen the downloader and choose Install engine to download your queued mods.'
+ : 'Run setup to install the engine before starting downloads.';
 function esc(x){return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function escAttr(x){return esc(x).replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
-function sz(b){return b>=1073741824?(b/1073741824).toFixed(b>=107374182400?2:3)+' GB':b>=1048576?(b/1048576).toFixed(1)+' MB':b>=1024?(b/1024).toFixed(1)+' KB':Math.round(b)+' B'}
+function sz(b){return b>=1073741824?(b/1073741824).toFixed(b>=107374182400?2:3)+' GiB':b>=1048576?(b/1048576).toFixed(1)+' MiB':b>=1024?(b/1024).toFixed(1)+' KiB':Math.round(b)+' B'}
 function left(sec){ if(!Number.isFinite(sec)||sec<=0)return ''; if(sec<60)return Math.ceil(sec)+' sec'; const minutes=Math.ceil(sec/60); return minutes>=60?Math.floor(minutes/60)+'h '+minutes%60+'m':minutes+' min'; }
 let SRV=null,BR=null,lastKey='';
 let RECENT=[],RCREV='',loadingCompleted=false;
@@ -515,14 +546,20 @@ let transferSample=null;
 let FILTER={queue:'',act:'',rec:'',srv:''},LAST=null;
 function match(name,q){ return !q || String(name).toLowerCase().indexOf(q.toLowerCase())>=0; }
 function sampleTransferRate(previous,status,now){
- const current=new Map(status.running?(status.active||[]).filter(row=>Number.isFinite(row.b)).map(row=>[row.id,row.b]):[]);
+ const current=new Map();
+ if(status.running)for(const row of status.active||[]){
+  const cached=Number.isFinite(row.cachedB);
+  const bytes=cached?row.cachedB:row.reportedB;
+  if(Number.isFinite(bytes))current.set(row.id,{bytes,cached});
+ }
  const next={revision:status.queueRevision,current,at:now,speed:0,observedAt:now};
  if(!previous||previous.revision!==next.revision||!current.size)return next;
  let bytes=0,shared=0;
- for(const [id,amount] of current){
-  if(previous.current.has(id)){
+ for(const [id,sample] of current){
+  const last=previous.current.get(id);
+  if(last&&last.cached===sample.cached){
    shared++;
-   bytes+=Math.max(0,amount-previous.current.get(id));
+   bytes+=Math.max(0,sample.bytes-last.bytes);
   }
  }
  if(!shared)return next;
@@ -537,8 +574,9 @@ function sampleTransferRate(previous,status,now){
   next.observedAt=previous.observedAt;
   return next;
  }
- for(const [id,amount] of current){
-  if(previous.current.has(id))next.current.set(id,Math.min(amount,previous.current.get(id)));
+ for(const [id,sample] of current){
+  const last=previous.current.get(id);
+  if(last&&last.cached===sample.cached)sample.bytes=Math.min(sample.bytes,last.bytes);
  }
  next.at=previous.at;
  next.observedAt=previous.observedAt;
@@ -594,8 +632,8 @@ function renderActive(list){
   const shown=list.filter(a=>match(a.name,FILTER.act));
   document.getElementById('actcount').textContent=list.length?'('+list.length+')':'';
   // The rows are reused while the same mods are shown, so the bars can animate
-  // between polls instead of being rebuilt four times a second.
-  const key=shown.map(a=>a.name).join('\n');
+  // between polls instead of being rebuilt every time.
+  const key=JSON.stringify(shown.map(a=>[a.id,a.name]));
   if(el.dataset.key!==key){
     el.dataset.key=key;
     if(!shown.length){el.innerHTML='<span class="dim">'+(list.length?'No downloads match the filter':'No active downloads')+'</span>';return;}
@@ -625,8 +663,9 @@ function renderQueue(queue,A){
   const focus=el.contains(document.activeElement)?document.activeElement.dataset.id:null;
   el.innerHTML=shown.length
    ?'<ol>'+shown.map(q=>'<li><div class="queue-item"><span>'+esc(q.name)+(A[q.id]?'<span class="warn subline">Downloading</span>':'')+
+     '<span class="subline">'+(q.expB>0?(q.estimated?'~':'')+sz(q.expB):'Size unknown')+'</span>'+
      '</span><button type="button" class="mini" aria-label="Remove '+escAttr(q.name)+' from queue" data-id="'+escAttr(q.id)+'" data-action="remove-queued">Remove</button></div></li>').join('')+'</ol>'
-   :'<span class="dim">'+(queue.length?'No mods match the filter':'No mods queued')+'</span>';
+   :'<p class="browser-empty">'+(queue.length?'No mods match the filter.':'No mods queued. Add a mod from the <a href="#discover">Workshop</a>.')+'</p>';
   if(focus){
    const button=Array.from(el.querySelectorAll('button')).find(item=>item.dataset.id===focus);
    (button||document.getElementById('fq')).focus({preventScroll:true});
@@ -797,6 +836,7 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
   if(revision!==list.revision)return;
   if(kind==='servers')BR=null;else MRES=null;
   status.textContent='Could not load '+kind+'.';
+  document.getElementById(list.pager).replaceChildren();
   content.classList.remove('workshop-grid');
   content.innerHTML='<p class="browser-empty"><span class="bad">'+esc(error.message)+'</span> <button class="mini" data-action="retry-list" data-kind="'+kind+'" data-result-page="'+(page||1)+'">Try again</button></p>';
  }finally{if(revision===list.revision)content.removeAttribute('aria-busy');}
@@ -992,7 +1032,7 @@ function renderMods(){
  if(!MRES.mods.length){el.innerHTML='<p class="browser-empty">No mods match. Try another search or remove a filter.</p>';return;}
  el.innerHTML=MRES.mods.map((m,index)=>'<article class="mod-card">'+cover(m.image,m.name,'',index<4)+'<div class="mod-body"><h3>'+
   actionButton(m.name||'Unnamed mod','mod-details',m.id,'text-button')+'</h3><span class="subline">'+esc(m.author||'Unknown author')+'</span>'+
-  '<span class="subline">'+esc([m.id,m.version?'v'+m.version:'',workshopSize(m.size)].filter(Boolean).join(' · '))+'</span>'+
+  '<span class="subline">'+esc([m.version?'v'+m.version:'',workshopSize(m.size)].filter(Boolean).join(' · '))+'</span>'+
   (m.summary?'<p class="subline">'+esc(m.summary)+'</p>':'')+renderTags(m.tags,3)+
   '<div class="mod-foot"><span class="dim">'+(m.subscribers!=null?Number(m.subscribers).toLocaleString()+' subscribed':'')+'</span>'+
   '<span data-queue-state="'+escAttr(m.id)+'">'+modAction(m)+'</span></div></div></article>').join('');
@@ -1235,33 +1275,36 @@ async function refreshStatus(){
   }
   transferSample=sampleTransferRate(transferSample,s,performance.now());
   const reported=s.running&&s.active.length&&s.speedAge<=4?Number(s.speedB)||0:0;
-  const useMeasured=transferSample.speed>0&&(!reported||s.speedAge>1);
-  const speed=useMeasured?transferSample.speed:reported;
+  const useMeasured=!reported&&transferSample.speed>0;
+  const speed=reported||transferSample.speed;
   const transferring=speed>0||s.active.some(a=>a.cacheGrowing);
   const preparing=s.active.some(a=>!Number.isFinite(a.b)||a.b===0);
   const finishing=s.active.length&&s.active.every(a=>a.expB>0&&a.b>=a.expB);
+  const needsEngine=hasQueue&&s.engineInstalled===false;
   const status=finishing?'Finishing':transferring?'Downloading':s.active.some(a=>a.age>=4)?'Waiting for Workshop':
     preparing?'Starting mod':s.active.length?'Downloading':
-    !hasQueue?'Idle':s.paused?'Paused':s.running?'Waiting for next mod':'Ready to start';
+    !hasQueue?'Idle':needsEngine?'Engine required':s.paused?'Paused':s.running?'Waiting for next mod':'Ready to start';
+  document.getElementById('engineHelp').hidden=!needsEngine;
    const statusLabel=document.getElementById('st');
    if(statusLabel.textContent!==status)statusLabel.textContent=status;
-   statusLabel.className=s.active.length?'ok':'dim';
+   statusLabel.className=s.active.length?'ok':needsEngine?'warn':'dim';
   statusLabel.closest('.transfer').dataset.running=String(!!s.running);
   const totalKnown=s.totalB>0&&!s.unknownSizes&&!s.inventoryPending;
   const totalLabel=(s.estimatedSizes?'~':'')+sz(s.totalB);
   document.getElementById('gbtxt').textContent=s.inventoryPending?'Checking installed mods…':hasQueue
-    ?(totalKnown?sz(s.doneB)+' / '+totalLabel:sz(s.doneB)+' transferred · total unknown')
+    ?(totalKnown?sz(s.doneB)+' / '+totalLabel:sz(s.doneB)+' / total unknown')
     :'No downloads queued';
   const bar=document.getElementById('tbar');
   const progress=Math.max(0,Math.min(100,Number(s.pctF??s.pct)||0));
   bar.style.setProperty('--progress',String(progress/100));
   if(totalKnown||!hasQueue)bar.parentElement.setAttribute('aria-valuenow',progress);
   else bar.parentElement.removeAttribute('aria-valuenow');
-  document.getElementById('spd').textContent=(!finishing&&speed>0)?(useMeasured?'~':'')+sz(speed)+'/s':'';
+  document.getElementById('spd').textContent=(!finishing&&speed>0)
+   ?(useMeasured?'~':'')+sz(speed)+'/s ('+(speed*8/1e6).toLocaleString(undefined,{maximumFractionDigits:1})+' Mb/s)':'';
   document.getElementById('cnt').textContent=hasQueue&&!s.inventoryPending?(s.doneCount+' of '+resultCount(s.totalMods,'mod')+' complete'):'';
   const remaining=totalKnown&&hasQueue?Math.max(0,s.totalB-s.doneB):0;
   const eta=s.running&&speed>0?left(remaining/speed):'';
-  document.getElementById('etabox').textContent=remaining>0?sz(remaining)+' left'+(eta?' · ~'+eta:''):'';
+  document.getElementById('etabox').textContent=remaining>0?(s.estimatedSizes?'~':'')+sz(remaining)+' left'+(eta?' · ~'+eta:''):'';
   queueControls(s);
   const D={},A={},B={};
   RECENT.forEach(r=>{B[r.id]=r.b});
@@ -1272,7 +1315,7 @@ async function refreshStatus(){
   refreshPresetAfterDownload(s,D);
   renderAvailableUpdates();
   renderActive(s.active||[]);
-  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),LAST.queue.map(q=>q.id+'@'+(q.version||'')).join(','),s.active.map(a=>a.id).join(',')].join('|');
+  const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),JSON.stringify(LAST.queue),s.active.map(a=>a.id).join(',')].join('|');
   if(key!==lastKey){          // lists only re-render when something actually finished/started
    lastKey=key;
    renderQueue(LAST.queue,A);
@@ -1283,7 +1326,7 @@ async function refreshStatus(){
   }
   showNotice('failed',s.failed?.length===1?'Workshop skipped '+s.failed[0]+'.':s.failed?.length?s.failed.length+' mods skipped after Workshop errors.':'');
   const al=document.getElementById('addonsline');
-  if(al)al.textContent=s.inventoryPending?'':'In your addons folder: '+sz(s.addonsB||0);
+  if(al)al.textContent=s.inventoryPending?'':'Addons folder: '+sz(s.addonsB||0)+' (all mods and temporary files)';
   const v=document.getElementById('vres');
   if(!s.verify){verifyAt=null;document.getElementById('vresNotice').hidden=true;}
   if(s.verify&&verifyAt!==(s.verify.id||s.verify.at)){const x=s.verify;
@@ -1948,7 +1991,8 @@ showView();
 (async function loop(){
  const start=performance.now();
  await tick();
-  const interval=document.hidden?4000:((LAST&&LAST.running)?250:1200);
+ const showingDownloads=!location.hash||location.hash==='#downloads';
+ const interval=document.hidden?4000:(LAST?.running&&showingDownloads?500:1200);
  setTimeout(loop,Math.max(0,interval-(performance.now()-start)));
 })();
 </script></body></html>

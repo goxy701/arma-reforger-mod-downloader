@@ -826,11 +826,11 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
   $script:modHigh = $null
   $firstActive = try { Get-Status } catch { Write-Host $_.Exception.Message }
   Check 'first active status initializes per-mod progress without a revision change' ($firstActive -and $firstActive.active[0].b -eq 8680MB)
-  $script:batchRev = $null; $script:batchHighB = [double]0; $script:batchHighPct = [double]0; $script:modHigh = @{}
+  $script:batchRev = $null; $script:modHigh = @{}
   $large = Get-Status
   Check 'status supports downloads above the 32-bit byte limit' ($large.doneB -eq 8680MB -and $large.totalB -eq 11000MB -and $large.pctF -gt 78)
   "$stamp BACKEND      : Addon Download started ABCDEF0123456789 - Active from log" | Set-Content -LiteralPath $transferLog
-  $script:modHigh = @{}   # isolate this fixture from earlier high-water
+  $script:modHigh = @{}; $script:modSizes = @{}   # isolate this fixture from earlier measurements
   $started = Get-Status
   Check 'active mod appears before the first byte report' ($started.active[0].id -eq 'ABCDEF0123456789' -and $started.active[0].name -eq 'Active from log' -and $null -eq $started.active[0].b)
   Check 'Workshop size is available before the first byte report' ($started.active[0].expB -eq 10)
@@ -842,7 +842,6 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
   $oldStamp = $transferNow.AddSeconds(-45).ToString('HH:mm:ss.fff')
   "$oldStamp BACKEND : Addon Download started ABCDEF0123456789 - Quiet mod" | Set-Content -LiteralPath $transferLog
   $script:modHigh = @{}
-  $script:batchHighB = $script:batchHighPct = $script:batchTotalHighB = [double]0
   $quiet = Get-Status
   Check 'quiet transfers show the measured cache as progress' ($quiet.active[0].age -ge 45 -and $quiet.active[0].cachedB -eq 3 -and $quiet.active[0].b -eq 3 -and $quiet.active[0].fromCache)
   Check 'the batch includes the active cache before the first engine byte report' ($quiet.doneB -eq 3 -and $quiet.pctF -eq 30)
@@ -870,17 +869,22 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
   $stoppedLog = @("$stamp BACKEND : Addon Download started ABCDEF0123456789 - Active from log",
     "$stamp BACKEND : Server registered")
   $stoppedLog | Set-Content -LiteralPath $transferLog
-  $script:batchHighB = [double]0; $script:modHigh = @{}
+  $script:modHigh = @{}
   $idle = Get-Status
   Check 'a server that has registered is no longer downloading' ($idle.running -and !$idle.active.Count -and $idle.speedB -eq 0)
   # the engine rewrites its log while it assembles a mod; a lower report must not
   # move the batch or the mod backwards
   Set-Content -LiteralPath $transferLog "$stamp BACKEND : Fixture: [====] 40% 4400/11000 MB"
-  $script:batchHighB = [double]8680MB
   $script:modHigh = @{ 'ABCDEF0123456789' = [double]8680MB }
+  $script:modSizes = @{ 'ABCDEF0123456789' = [double]11000MB }
   $back = Get-Status
   Check 'progress does not go backwards when the engine reports a smaller value' ($back.doneB -ge 8680MB -and $back.pctF -ge 78)
   Check 'an active mod keeps its highest measured bytes' ($back.active[0].b -ge 8680MB)
+  Set-Content -LiteralPath $transferLog "$stamp BACKEND : Fixture: [====] 90% 7200/8000 MB"
+  $corrected = Get-Status
+  Check 'a corrected engine size replaces a larger stale batch estimate' (
+    $corrected.totalB -eq 8000MB -and $corrected.doneB -eq 7200MB -and
+    $corrected.queue[0].expB -eq 8000MB -and !$corrected.queue[0].estimated)
 }
 $script:fixtureComplete = $true
 $status = Get-Status

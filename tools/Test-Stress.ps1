@@ -505,6 +505,7 @@ if ($gameNow) {
 } else {
   Check 'cancel downloads clears the queue' (@(QueueIds).Count -eq 0) "queue=$(@(QueueIds).Count) status=$($cd.status) body=$($cd.body)"
   Check 'cancel removes the tracked partial and keeps installed mods' ((-not (Test-Path $partial)) -and (Test-Path $keep)) "status=$($cd.status) body=$($cd.body)"
+Check 'cancelling downloads clears the previous verification report' (-not (Ask $read '/status').json.verify)
 }
 
 "== transport robustness"

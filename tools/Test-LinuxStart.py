@@ -213,6 +213,14 @@ def run(lib, root):
             wait_for("Pause did not stop the fixture engine", lambda: not list(fixture_engines(binary)))
             print("PASS Pause stopped the engine.")
 
+            binary.chmod(0o644)
+            try:
+                failed = request(worker, replies, f"/start?t={token}", "POST")
+                assert failed["status"] != 200 and (data / "paused.flag").exists(), failed
+            finally:
+                binary.chmod(0o755)
+            print("PASS A failed engine launch keeps the queue paused.")
+
             resume = request(worker, replies, f"/start?t={token}", "POST")
             assert resume["status"] == 200, resume["body"]
             resumed = wait_for("Resume did not start another engine", lambda: next(fixture_engines(binary), None))

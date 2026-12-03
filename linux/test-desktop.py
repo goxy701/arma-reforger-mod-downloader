@@ -285,14 +285,19 @@ sys.exit(3)
                 self.view.evaluate_javascript("""
                     (() => {
                       const probe = window.statusProbe = {actionDone:false, finished:false};
-                      const transfer = (amount, id='one') => ({queueRevision:'a',running:true,active:[{id,b:amount}]});
-                      const initial = sampleTransferRate(null,transfer(0),0);
-                      const firstRate = sampleTransferRate(initial,transfer(524288),250);
-                      const changedMod = sampleTransferRate(firstRate,transfer(10485760,'two'),500);
-                      const idleRate = sampleTransferRate(firstRate,transfer(524288),3000);
-                      const resumedRate = sampleTransferRate(idleRate,transfer(1048576),3250);
+                      const transfer = (samples, id='one') => ({queueRevision:'a',running:true,active:[{id,...samples}]});
+                      const initial = sampleTransferRate(null,transfer({cachedB:0}),0);
+                      const firstRate = sampleTransferRate(initial,transfer({cachedB:524288}),250);
+                      const changedMod = sampleTransferRate(firstRate,transfer({cachedB:10485760},'two'),500);
+                      const idleRate = sampleTransferRate(firstRate,transfer({cachedB:524288}),3000);
+                      const resumedRate = sampleTransferRate(idleRate,transfer({cachedB:1048576}),3250);
+                      const assembly = sampleTransferRate(firstRate,transfer({b:10485760,cachedB:524288}),500);
+                      const changedSource = sampleTransferRate(firstRate,transfer({reportedB:10485760}),500);
+                      const recorded = sampleTransferRate(changedSource,transfer({reportedB:11010048}),750);
                       probe.speed = firstRate.speed === 2097152 && changedMod.speed === 0 &&
-                                    idleRate.speed === 0 && resumedRate.speed === 2097152;
+                                    idleRate.speed === 0 && resumedRate.speed === 2097152 &&
+                                    assembly.current.get('one').bytes === 524288 &&
+                                    changedSource.speed === 0 && recorded.speed === 2097152;
                       const name = '<em data-rfmm-fixture>text</em> & "quotes" and ' + String.fromCodePoint(0x2028);
                       const id = 'BBBBBBBBBBBBBBBB';
                       probe.sharedPoll = tick() === tick();
@@ -364,6 +369,10 @@ sys.exit(3)
                         throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
+                        await waitFor('#engineHelp:not([hidden])', 'Install engine');
+                        if (document.getElementById('st').textContent !== 'Engine required') {
+                          throw new Error('The queued download must show its missing engine requirement.');
+                        }
                         const start = await post('start');
                         if (!start?.error?.includes('choose Install engine') || !LAST.queue.some(mod => mod.id === 'ABCDEF0123456789')) {
                           throw new Error('Starting without an engine must warn and preserve the queue.');
