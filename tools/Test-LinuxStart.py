@@ -126,6 +126,37 @@ def test_queue_completion(command, env, root, mod_id, worker_log):
         stop(reader)
 
 
+def test_trim_duplicates(lib, env, config, addons):
+    original = config.read_text(encoding="utf-8-sig")
+    batch = json.loads(original)
+    completed, linked = "ABCDEF1111111111", "ABCDEF2222222222"
+    batch["game"]["mods"] = [{"modId": completed, "name": "Complete"},
+                             {"modId": linked, "name": "Linked partial"}]
+    config.write_text(json.dumps(batch), encoding="utf-8")
+    partial = addons / f"A_Partial_{completed.lower()}"
+    complete = addons / f"Z_Complete_{completed.lower()}"
+    linked_partial = addons / f"Partial_{linked}"
+    for folder in (partial, complete, linked_partial):
+        folder.mkdir()
+        (folder / "addon.gproj").write_text("{}", encoding="utf-8")
+    (complete / "meta").write_text(
+        '{"meta":{"versions":[{"package":{"files":[{"name":"addon.gproj","size":2}]}}]}}',
+        encoding="utf-8",
+    )
+    (linked_partial / "temp").symlink_to(complete, target_is_directory=True)
+    try:
+        trim = subprocess.run(["pwsh", "-NoProfile", "-File", str(lib / "trim-config.ps1")],
+                              env=env, capture_output=True, text=True, timeout=12)
+        assert trim.returncode == 0, trim
+        remaining = json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"]
+        assert [mod["modId"] for mod in remaining] == [linked], remaining
+        assert partial.is_dir() and (complete / "addon.gproj").is_file()
+        assert (linked_partial / "temp").is_symlink()
+        print("PASS Trim finds a complete lowercase duplicate and leaves a linked partial alone.")
+    finally:
+        config.write_text(original, encoding="utf-8")
+
+
 def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
     pause = request(worker, replies, f"/pause?t={token}", "POST")
     assert pause["status"] == 200, pause["body"]
@@ -212,6 +243,7 @@ def run(lib, root):
             assert pause["status"] == 200 and (data / "paused.flag").exists(), pause["body"]
             wait_for("Pause did not stop the fixture engine", lambda: not list(fixture_engines(binary)))
             print("PASS Pause stopped the engine.")
+            test_trim_duplicates(lib, env, config, addons)
 
             binary.chmod(0o644)
             try:

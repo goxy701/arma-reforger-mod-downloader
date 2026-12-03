@@ -736,12 +736,15 @@ let SRVAt=0;
 const libraryPreviews=new Map();
 async function loadSrv(){
  if(Date.now()-SRVAt<5000)return; SRVAt=Date.now();
+ const requestedAt=SRVAt;
  try{
   const result=await directoryGet('/servers');
+  if(requestedAt!==SRVAt)return;
   if(!Array.isArray(result.servers))throw new Error('Unexpected response from the downloader.');
   SRV=result;lastKey='';
+  refreshTrackedRows();
  }catch{
-  if(!SRV)document.getElementById('srv').innerHTML='Could not load tracked servers. <button class="mini" data-action="reload-library">Try again</button>';
+  if(requestedAt===SRVAt&&!SRV)document.getElementById('srv').innerHTML='Could not load tracked servers. <button class="mini" data-action="reload-library">Try again</button>';
  }
 }
 function renderSrv(D,A,B){
@@ -1323,9 +1326,9 @@ async function addSrv(id,ev){
  }
 }
 function refreshTrackedRows(){
- if(!BR||!SRV)return;
+ if(!SRV)return;
  const tracked=new Set(SRV.servers.map(server=>server.id));
- for(const server of BR)server.tracked=tracked.has(server.id);
+ for(const server of BR||[])server.tracked=tracked.has(server.id);
  for(const label of document.querySelectorAll('[data-tracked-server]')){
   label.hidden=!tracked.has(label.dataset.trackedServer);
  }
@@ -1598,7 +1601,8 @@ async function removeSrv(id,ev){
  ev.stopPropagation();
  if(!await confirmAction('Remove tracked server?', 'Queued and installed mods stay where they are.', 'Remove server'))return;
  const b=ev.target; b.disabled=true; b.textContent='removing...';
- await post('remove-server?id='+id);
+ const result=await post('remove-server?id='+encodeURIComponent(id));
+ if(!result||result.error){b.disabled=false;b.textContent='Remove';return;}
  libraryPreviews.delete(id);
  SRV=null; SRVAt=0; await loadSrv();
  if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);

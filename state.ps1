@@ -419,30 +419,43 @@ function Get-AddonPayloadPath([string]$Folder, [string]$Name) {
 }
 
 function Test-AddonComplete([string]$Path, $Mtime, [switch]$Fresh) {
-  # Check each file and size in the addon's metadata. The directory timestamp invalidates the cache when a file is removed.
+  # Revalidate periodically because overwriting a payload does not change the directory timestamp.
   $dirTime = [IO.Directory]::GetLastWriteTimeUtc($Path).Ticks
+  $meta = [IO.FileInfo]::new([IO.Path]::Combine($Path, 'meta'))
+  $metaStamp = if ($meta.Exists) { "$($meta.LastWriteTimeUtc.Ticks)|$($meta.Length)" }
+  $now = [datetime]::UtcNow
   $c = $script:exactCache[$Path]
-  if (!$Fresh -and $c -and $c.mtime -eq $Mtime -and $c.dir -eq $dirTime) { return $c.ok }
+  if (!$Fresh -and $c -and $c.mtime -eq $Mtime -and $c.dir -eq $dirTime -and
+      $c.meta -eq $metaStamp -and $now -lt $c.expires) { return $c.ok }
   $ok = $false
-  $metaPath = [IO.Path]::Combine($Path, 'meta')
-  if ([IO.File]::Exists($metaPath)) {
+  if ($metaStamp) {
     try {
       $files = @(Get-AddonPackageFiles $Path)
       # PowerShell wraps $null as an array with one entry.
       if ($files.Count -gt 0 -and $files[0] -and $files[0].name -and $null -ne $files[0].size) {
         $ok = $true
         foreach ($f in $files) {
-          if (-not $f -or -not $f.name -or $null -eq $f.size) { $ok = $false; break }
+          $size = [long]0
+          if (!$f -or !$f.name -or ![long]::TryParse([string]$f.size, [ref]$size) -or $size -lt 0) { $ok = $false; break }
           $localPath = Get-AddonPayloadPath $Path $f.name
           if (!$localPath) { $ok = $false; break }
           $file = [IO.FileInfo]::new($localPath)
-          if (!$file.Exists -or $file.Length -ne [long]$f.size) { $ok = $false; break }
+          if (!$file.Exists -or $file.Length -ne $size) { $ok = $false; break }
         }
       }
     } catch { $ok = $false }
   }
-  $script:exactCache[$Path] = @{ mtime = $Mtime; dir = $dirTime; ok = $ok }
+  $script:exactCache[$Path] = @{ mtime = $Mtime; dir = $dirTime; meta = $metaStamp; expires = $now.AddSeconds(30); ok = $ok }
   $ok
+}
+
+function Test-PartialDeleteTree([IO.DirectoryInfo]$Directory) {
+  if ($Directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+  foreach ($child in $Directory.EnumerateFileSystemInfos()) {
+    if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    if ($child -is [IO.DirectoryInfo] -and !(Test-PartialDeleteTree $child)) { return $false }
+  }
+  $true
 }
 
 function Initialize-AddonsLink([string]$Addons, [string]$ClientAddons, [string]$ConfigPath) {

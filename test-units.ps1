@@ -87,6 +87,18 @@ Check 'wrong file size is not complete'       (-not (Test-AddonComplete $short $
 Check 'missing file is not complete'          (-not (Test-AddonComplete $gone $null))
 Check 'no meta at all is not complete'        (-not (Test-AddonComplete $nometa $null))
 Check 'cache returns the same answer'         ((Test-AddonComplete $ok $null) -eq $true)
+$metaPath = Join-Path $ok 'meta'
+$savedMeta = [IO.File]::ReadAllText($metaPath)
+[IO.File]::WriteAllText($metaPath, '{"meta":{"versions":[]}}')
+Check 'an in-place metadata rewrite invalidates completion' (!(Test-AddonComplete $ok $null))
+[IO.File]::WriteAllText($metaPath, $savedMeta)
+Check 'restoring metadata invalidates the negative result' (Test-AddonComplete $ok $null)
+$pakPath = Join-Path $ok 'data.pak'
+[IO.File]::WriteAllText($pakPath, 'short')
+$script:exactCache[$ok].expires = [datetime]::MinValue
+Check 'the cache rechecks an in-place payload change after expiry' (!(Test-AddonComplete $ok $null))
+[IO.File]::WriteAllText($pakPath, ('x' * 100))
+$null = Test-AddonComplete $ok $null -Fresh
 
 Write-Host 'state files (atomic write, tolerant read)'
 $f = Join-Path $tmp 'state.json'
@@ -123,6 +135,11 @@ Check 'repair turns null mods into an array'  (@((Repair-Cfg ([pscustomobject]@{
 Write-Host 'preset writer (empty preset storage block, update in place)'
 $pd = Join-Path $tmp 'preset'
 New-Item -ItemType Directory -Force (Join-Path $pd 'data'), (Join-Path $pd 'addons\TestMod_0123456789ABCDEF'), (Join-Path $pd 'addons\Broken_1111222233334444') | Out-Null
+$wrongVersion = Join-Path $pd 'addons\WrongVersion_2222333344445555'
+New-Item -ItemType Directory -Force $wrongVersion | Out-Null
+[IO.File]::WriteAllText((Join-Path $wrongVersion 'data.pak'), '1234')
+'{"meta":{"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":4}]}}]}}' |
+  Set-Content (Join-Path $wrongVersion 'meta')
 [IO.File]::WriteAllText((Join-Path $pd 'addons\TestMod_0123456789ABCDEF\data.pak'), ('x' * 4))
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "data.pak", "size": 4 } ] } } ] } }' |
   Set-Content (Join-Path $pd 'addons\TestMod_0123456789ABCDEF\meta')
@@ -131,7 +148,8 @@ New-Item -ItemType Directory -Force (Join-Path $pd 'data'), (Join-Path $pd 'addo
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "data.pak", "size": 4 } ] } } ] } }' |
   Set-Content (Join-Path $pd 'addons\Broken_1111222233334444\meta')
 @{ servers = @(@{ id = 'aaaaaaaa-0000-0000-0000-000000000000'; name = 'Test Server'
-                  mods = @(@{ id = '0123456789ABCDEF'; name = 'Test Mod' }, @{ id = '1111222233334444'; name = 'Broken' }) }) } |
+                  mods = @(@{ id = '0123456789ABCDEF'; name = 'Test Mod' }, @{ id = '1111222233334444'; name = 'Broken' },
+                    @{ id = '2222333344445555'; name = 'Wrong version'; version = '2.0.0' }) }) } |
   ConvertTo-Json -Depth 5 | Set-Content (Join-Path $pd 'data\batch1-servers.json')
 $conf = Join-Path $pd 'ReforgerGameSettings.conf'
 "GameUserSettings {`r`n  SCR_WorkshopAddonManagerPresetStorage SCR_WorkshopAddonManagerPresetStorage `"{6AEA4081FE80EE32}`" {`r`n  }`r`n}" |
@@ -143,6 +161,7 @@ $out2 = try { (& (Join-Path $PSScriptRoot 'make-preset.ps1') -ServerId 'aaaaaaaa
 $presetText = Get-Content $conf -Raw
 Check 'storage ID survives preset creation' ($presetText -match '"\{6AEA4081FE80EE32\}"\s*\{\s*m_aPresets')
 Check 'creates a preset in an empty storage block' ($out1 -match 'created')
+Check 'the game preset excludes a complete addon with the wrong server version' ($presetText -notmatch '2222333344445555')
 Check 're-running updates instead of failing'     ($out2 -match 'updated')
 Check 'exactly one preset after both runs'        (([regex]::Matches($presetText, 'SCR_WorkshopAddonPreset "\{')).Count -eq 1)
 Check 'preset sits inside m_aPresets'             ($presetText.IndexOf('m_aPresets') -lt $presetText.IndexOf('SCR_WorkshopAddonPreset "'))
@@ -734,6 +753,10 @@ $required['ABCDEF0123456789'].version = '3.0.0'
 $result = Add-MissingToQueue $required -ReplaceVersions @{ 'ABCDEF0123456789' = '1.2.3' }
 Check 'refresh preserves a queued version that differs from the old requirement' (
   $result.count -eq 0 -and (Get-Cfg).game.mods.version -eq '2.0.0')
+$revisionBeforeRefresh = [string](Get-QueueRevision)
+$null = Invoke-ClearQueue
+$result = Add-MissingToQueue $required -QueueRevision $revisionBeforeRefresh
+Check 'a refresh started before clear cannot repopulate the queue' ($result.queueChanged -and !((Get-Cfg).game.mods.Count))
 
 Reset-State
 $script:serverList = @([pscustomobject]@{ id = '66666666-6666-6666-6666-666666666666'; name = 'S'; mods = @(
@@ -1090,6 +1113,21 @@ $null = Get-DirMap
 $script:dirCacheAt = [datetime]::MinValue
 $second = Get-DirMap
 Check 'an appended chunk shows up after a rescan' ($second['AAAABBBBCCCCDDDD'].bytes -eq 16)
+$oldFolderItem = Get-Item -LiteralPath $modB
+$oldFolderItem.LastWriteTime = (Get-Date).AddMinutes(-10)
+$script:dirCacheAt = [datetime]::MinValue
+$null = Get-DirMap
+[IO.File]::AppendAllText((Join-Path $modB 'data.pak'), 'grow')
+$script:dirFolderCache[$oldFolderItem.Name].expires = [datetime]::MinValue
+$script:dirCacheAt = [datetime]::MinValue
+Check 'an old folder total is refreshed after an in-place change' ((Get-DirMap)['EEEEFFFF00001111'].bytes -eq 24)
+$duplicate = Join-Path $lb 'Complete_aaaabbbbccccdddd'
+New-Item -ItemType Directory -Force $duplicate | Out-Null
+[IO.File]::WriteAllText((Join-Path $duplicate 'data.pak'), 'x')
+[IO.File]::WriteAllText((Join-Path $duplicate 'meta'), '{"meta":{"versions":[{"package":{"files":[{"name":"data.pak","size":1}]}}]}}')
+$script:dirCacheAt = [datetime]::MinValue
+Check 'an incomplete duplicate cannot displace the installed folder in inventory' ((Get-DirMap)['AAAABBBBCCCCDDDD'].path -eq $duplicate)
+Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDirectories $lb '*_AAAABBBBCCCCDDDD').Count -eq 2)
 $Addons = $savedAddons
 Write-Host 'server browser latency'
 & {

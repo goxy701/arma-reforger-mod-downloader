@@ -159,6 +159,9 @@ for ($i = 0; $i -lt 120; $i++) {
 }
 Check 'the job finishes' ($done -and $done.state -eq 'done') "state: $($done.state) error: $($done.error)"
 Check 'the job reports what it did' ([bool]$done.msg)
+$polledAgain = Action "/job?id=$($job.json.job)"
+Check 'another poll gets the same completed refresh result' (
+  $polledAgain.json.state -eq 'done' -and $polledAgain.json.msg -eq $done.msg)
 Check 'the server list survives the job' (@((Call '/servers').json.servers).Count -eq $srvBefore)
 
 "== state files survived"

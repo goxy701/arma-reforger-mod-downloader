@@ -25,23 +25,32 @@ try {
   Initialize-EngineAddonsDirectory $addons
   $j = Read-EngineConfig $cfgPath
 
-  $done = @{}
-  # Validate only the queued mods.
-  foreach ($m in @($j.game.mods)) {
-    $mid = Test-ModId $m.modId
-    if (-not $mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
-    if ($done.ContainsKey($mid)) { continue }
-    $d = Get-ChildItem $addons -Directory -Filter "*_$mid" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($m.version -and $d -and (Get-InstalledVersion $d.FullName) -ne $m.version) { continue }
-    if ($d -and (Test-AddonComplete $d.FullName $d.LastWriteTime)) { $done[$mid] = $true }
+  $folders = @{}
+  foreach ($directory in Get-ChildItem -LiteralPath $addons -Directory -Force) {
+    if ($directory.Name -notmatch '_([a-f0-9]{16})$') { continue }
+    $id = $Matches[1]
+    if (!$folders.ContainsKey($id)) { $folders[$id] = [Collections.Generic.List[IO.DirectoryInfo]]::new() }
+    $folders[$id].Add($directory)
   }
-  "assembled on disk: $($done.Count)"
 
-  $left = @($j.game.mods | Where-Object { (Test-ModId $_.modId) -and -not $done.ContainsKey($_.modId) })
+  $done = 0
+  $left = [Collections.Generic.List[object]]::new()
+  foreach ($m in $j.game.mods) {
+    $mid = Test-ModId $m.modId
+    if (!$mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
+    $complete = $false
+    foreach ($d in $folders[$mid]) {
+      if ([IO.Directory]::Exists((Join-Path $d.FullName 'temp'))) { continue }
+      if ($m.version -and (Get-InstalledVersion $d.FullName) -ne $m.version) { continue }
+      if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $complete = $true; break }
+    }
+    if ($complete) { $done++ } else { $left.Add($m) }
+  }
+  "assembled on disk: $done"
   "config: $(@($j.game.mods).Count) -> remaining: $($left.Count)"
 
   # Remove incomplete addons only when their markers cause the engine to skip them. Hold the engine lock through cleanup and the config write.
-  $j.game.mods = $left
+  $j.game.mods = $left.ToArray()
   $reFile = Join-Path $Data 'redownload.json'
   $re = Read-Json $reFile ([pscustomobject]@{})
   $now = Get-Date
@@ -49,13 +58,27 @@ try {
   try {
     $servers = (Read-Json (Join-Path $Data 'batch1-servers.json') $null).servers
     $protected = Get-LockedServerModIds $servers
+    $cleanup = !(Get-EngineProcesses)
+    if ($cleanup) {
+      try { Assert-ReforgerClientClosed } catch { $cleanup = $false }
+    }
+    for ($ancestor = [IO.DirectoryInfo]::new($addons); $cleanup -and $ancestor; $ancestor = $ancestor.Parent) {
+      if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { $cleanup = $false }
+    }
     foreach ($m in $left) {
+      if (!$cleanup) { break }
       $mid = Test-ModId $m.modId
-      if (-not $mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
-      if ($protected.ContainsKey($mid)) { continue }
-      $d = Get-ChildItem $addons -Directory -Filter "*_$mid" -ErrorAction SilentlyContinue | Select-Object -First 1
-      if (-not $d -or $m.version) { continue }  # the engine updates pinned revisions in place
+      if ($protected.ContainsKey($mid) -or $m.version -or $folders[$mid].Count -ne 1) { continue }
+      $d = $folders[$mid][0]
       if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
+      try {
+        if (!(Test-PartialDeleteTree $d) -or (Test-AddonComplete $d.FullName $d.LastWriteTime -Fresh)) { continue }
+        $meta = Join-Path $d.FullName 'meta'
+        if ([IO.File]::Exists($meta)) {
+          $dataOnDisk = [IO.File]::ReadAllText($meta) | ConvertFrom-Json
+          if (!$dataOnDisk.meta -or @($dataOnDisk.meta.versions).Count -gt 1) { continue }
+        }
+      } catch { continue }
       # Allow one cleanup attempt per mod every 30 minutes.
       $last = $re.PSObject.Properties[$mid]
       if ($last -and $last.Value) {

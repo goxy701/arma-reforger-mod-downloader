@@ -162,7 +162,11 @@ function Get-AddonsBytes {
 function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
   $root = [IO.DirectoryInfo]::new($Path)
   if (!$root.Exists) { return }
-  try { $root.EnumerateDirectories($Pattern) }
+  try {
+    if ($IsLinux -and $Pattern -ne '*') {
+      $root.EnumerateDirectories() | Where-Object Name -like $Pattern
+    } else { $root.EnumerateDirectories($Pattern) }
+  }
   catch [IO.DirectoryNotFoundException] { } # The game profile can be removed between polls.
 }
 function Get-ClientIds {
@@ -178,7 +182,7 @@ function Get-ClientIds {
   $script:clCache
 }
 function Get-DirMap {
-  # Reuse older folder totals until the directory changes. Recheck active folders because the engine can append without changing the directory time.
+  # Recheck older totals periodically because the engine can append without changing the directory time.
   if (((Get-Date) - $script:dirCacheAt).TotalSeconds -lt 3) { return $script:dirCache }
   $map = @{}
   $root = [IO.DirectoryInfo]::new($Addons)
@@ -193,11 +197,14 @@ function Get-DirMap {
         if (-not $m.Success) { continue }
         $g = $m.Groups[1].Value.ToUpperInvariant()
         $seen[$d.Name] = $true
+        $other = $map[$g]
+        if ($other -and (Test-AddonComplete $other.path $other.mtime) -and
+            !(Test-AddonComplete $d.FullName $d.LastWriteTime)) { continue }
         $dirTime = $d.LastWriteTimeUtc.Ticks
         $cached = $script:dirFolderCache[$d.Name]
         # A recently written folder may be appended to without its directory time
         # changing, so it is always re-read; older folders only when they changed.
-        if ($cached -and $d.LastWriteTime -le $cutoff -and $cached.dirTime -eq $dirTime) {
+        if ($cached -and $d.LastWriteTime -le $cutoff -and $cached.dirTime -eq $dirTime -and $now -lt $cached.expires) {
           $map[$g] = @{ name = $cached.name; bytes = [double]$cached.bytes
                         assembled = [bool]$cached.assembled; mtime = $cached.mtime
                         path = $d.FullName }
@@ -215,7 +222,7 @@ function Get-DirMap {
         $map[$g] = @{ name = $name; bytes = $bytes; assembled = ($assembled -eq 3)
                       mtime = $newest; path = $d.FullName }
         $script:dirFolderCache[$d.Name] = @{ name = $name; bytes = $bytes; assembled = ($assembled -eq 3)
-                                             mtime = $newest; dirTime = $dirTime }
+                                             mtime = $newest; dirTime = $dirTime; expires = $now.AddMinutes(1) }
       }
     } catch { }
     foreach ($name in @($script:dirFolderCache.Keys)) {
@@ -466,7 +473,7 @@ function Update-StatusCompletions($Inventory, $Queued, [datetime]$Now, [bool]$Ru
     try {
       if (!$folder -or ![IO.Directory]::Exists($folder)) {
         if (![IO.Directory]::Exists($Addons)) { continue }
-        $folder = [IO.Directory]::EnumerateDirectories($Addons, "*_$id") | Select-Object -First 1
+        $folder = Get-AddonDirectories $Addons "*_$id" | Select-Object -First 1 -ExpandProperty FullName
       }
       # The engine may fill files to their final length before it finishes unpacking.
       if (!$folder -or [IO.Directory]::Exists((Join-Path $folder 'temp')) -or !(Test-AddonComplete $folder $null -Fresh)) { continue }
@@ -1166,10 +1173,13 @@ function Get-StartNote {
   try { " ($(Start-DS))" } catch { " (could not start: $($_.Exception.Message))" }
 }
 
-function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}) {
+function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try adding the mods again.' }
   try {
+    if ($PSBoundParameters.ContainsKey('QueueRevision') -and $QueueRevision -ne [string](Get-QueueRevision)) {
+      return @{ count = 0; queueChanged = $true }
+    }
     $shouldReplace = {
       param($requested, $queued)
       $requested.version -and $requested.version -ne $queued.version -and
@@ -1552,18 +1562,16 @@ function Start-RefreshJob([string[]]$Ids) {
   $ids = @($Ids | Where-Object { $_ -and $_ -notin $lockedIds })
   if (-not $ids.Count) { return @{ job = $null; msg = 'No unlocked server lists to refresh.' } }
   if ($script:refreshJob) {
-    $state = [string]$script:refreshJob.job.State
-    if ($state -eq 'Running' -or $state -eq 'NotStarted') {
+    if (!($ids | Where-Object { $_ -notin $script:refreshJob.ids } | Select-Object -First 1)) {
       return @{ job = $script:refreshJob.id; msg = "Servers are already refreshing." }
     }
-    # finished but never collected: discard it and start clean
-    Remove-Job $script:refreshJob.job -Force -ErrorAction SilentlyContinue
-    Remove-Item $script:refreshJob.out -Force -ErrorAction SilentlyContinue
-    $script:refreshJob = $null
+    $previous = Complete-RefreshJob $script:refreshJob.id
+    if ($previous.state -eq 'running') { throw 'Another server refresh is running. Try again when it finishes.' }
   }
   $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
   $out = Join-Path $Data "job-$id.json"
   $known = @($sizeMap.Keys)
+  $queueRevision = [string](Get-QueueRevision)
   $job = Start-Job -ArgumentList $id, $ids, $out, $ApiBase, $known, $UserAgent, (Join-Path $PSScriptRoot 'workshop-api.ps1') -ScriptBlock {
     param($jobId, $serverIds, $out, $base, $known, $ua, $stateScript)
     . $stateScript
@@ -1598,7 +1606,7 @@ function Start-RefreshJob([string[]]$Ids) {
     }
     @{ servers = $servers; sizes = $sizes } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $out -Encoding UTF8
   }
-  $script:refreshJob = @{ id = $id; out = $out; job = $job; queueRevision = (Get-QueueRevision) }
+  $script:refreshJob = @{ id = $id; ids = $ids; out = $out; job = $job; queueRevision = $queueRevision }
   @{ job = $id; msg = "Refreshing $($ids.Count) servers." }
 }
 function Save-RefreshState($Payload) {
@@ -1645,6 +1653,7 @@ function Save-RefreshState($Payload) {
 function Complete-RefreshJob([string]$Id) {
   # Called by /job. Returns { state = running|done|failed }; applies the result
   # exactly once, on the request thread, then cleans the job up.
+  if ($Id -and $script:lastRefreshResult.id -eq $Id) { return $script:lastRefreshResult }
   $rj = $script:refreshJob
   if (-not $rj) { return @{ state = 'failed'; error = 'no refresh job is running' } }
   if ($Id -and $Id -ne $rj.id) { return @{ state = 'failed'; error = "unknown job $Id" } }
@@ -1670,12 +1679,10 @@ function Complete-RefreshJob([string]$Id) {
       $script:dirCacheAt = (Get-Date).AddMinutes(-10)
       $script:clCacheAt = (Get-Date).AddMinutes(-10)
       $saved = Save-RefreshState $payload
-      $q = if ($rj.queueRevision -eq (Get-QueueRevision)) {
-        Add-MissingToQueue $saved.want -ReplaceVersions $saved.replaceVersions
-      }
-        else { @{ count = 0; note = ' - queue changed during refresh' } }
+      $q = Add-MissingToQueue $saved.want -ReplaceVersions $saved.replaceVersions -QueueRevision $rj.queueRevision
       $summary = "Refreshed $($saved.ok) of $(@($payload.servers).Count) servers."
       if ($q.count) { $summary += " Queued $($q.count) mods$($q.note)." }
+      if ($q.queueChanged) { $summary += ' Skipped automatic queueing because the queue changed during refresh.' }
       if ($saved.changed) { $summary += " $($saved.changed) mod lists changed." }
       $result = @{ state = 'done'; msg = $summary }
     }
@@ -1686,13 +1693,16 @@ function Complete-RefreshJob([string]$Id) {
     Remove-Item $rj.out -Force -ErrorAction SilentlyContinue
     $script:refreshJob = $null
   }
+  $result.id = $rj.id
+  $script:lastRefreshResult = $result
   $result
 }
-function Add-MissingToQueue($want, [hashtable]$ReplaceVersions = @{}) {
+function Add-MissingToQueue($want, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision) {
   $new = @(Get-ServerModsToQueue $want.Values -PreferRequestedVersion:($ReplaceVersions.Count -gt 0) |
     ForEach-Object { ConvertTo-ServerQueueMod $_ })
   if (!$new.Count) { return @{ count = 0; note = '' } }
-  Add-QueuedMods $new -ReplaceVersions $ReplaceVersions
+  $PSBoundParameters.Remove('want') | Out-Null
+  Add-QueuedMods $new @PSBoundParameters
 }
 function Invoke-RemoveServer([string]$Id) {
   $mutex = Lock-WorkshopState $Data
@@ -1741,15 +1751,6 @@ function Invoke-ClearQueue {
     "queue cleared ($n mods removed)"
   } finally { $ctl.ReleaseMutex() }
 }
-function Test-PartialDeleteTree([IO.DirectoryInfo]$Directory) {
-  if ($Directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
-  foreach ($child in $Directory.EnumerateFileSystemInfos()) {
-    if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
-    if ($child -is [IO.DirectoryInfo] -and !(Test-PartialDeleteTree $child)) { return $false }
-  }
-  $true
-}
-
 function Set-ServerModListLock([string]$Id, [bool]$Locked) {
   $mutex = Lock-WorkshopState $Data
   try {
