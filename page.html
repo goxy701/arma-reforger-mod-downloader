@@ -499,9 +499,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <li><button data-action="check-app-update">Check for app updates</button></li>
   <li>
    <button data-action="report-issue" aria-describedby="reportIssueHelp">Report an issue</button>
-   <p id="reportIssueHelp" class="dim">Copies diagnostic counts and opens GitHub. You choose what to post.</p>
+   <p id="reportIssueHelp" class="dim">Opens a GitHub draft with shareable diagnostics for you to review.</p>
    <p id="reportIssueStatus" role="status" class="dim" hidden></p>
-   <a id="reportIssueLink" href="https://github.com/__REPO__/issues" target="_blank" rel="noopener noreferrer" hidden>Open GitHub Issues</a>
+   <a id="reportIssueLink" href="https://github.com/__REPO__/issues/new" target="_blank" rel="noopener noreferrer" hidden>Open new GitHub issue</a>
   </li>
   <li><button data-action="settings-download-location">Download location</button></li>
   <li class="packaged-only" hidden><button class="bad" data-action="uninstall-app">Uninstall downloader…</button></li>
@@ -1986,11 +1986,15 @@ document.addEventListener('click',event=>{
    link.hidden=true;
    status.textContent='Collecting diagnostics…';
    return post(action,{quiet:true}).then(result=>{
-    if(!result?.ok)throw new Error('Could not copy diagnostics.');
-    status.textContent=result.msg;
+    if(!result?.ok)throw new Error('Could not collect diagnostics.');
+    link.hidden=result.opened;
+    if(result.opened&&result.prefilled)status.textContent='GitHub draft opened. Review it before submitting.';
+    else if(result.copied)status.textContent='Diagnostics copied. Paste them into the GitHub issue.';
+    else status.textContent='Open the GitHub issue and describe what happened.';
    }).catch(()=>{
-    status.textContent='Could not copy diagnostics. You can still report the issue on GitHub.';
-   }).finally(()=>{button.disabled=false;link.hidden=false;});
+    link.hidden=false;
+    status.textContent='Could not collect diagnostics. You can still report the issue on GitHub.';
+   }).finally(()=>{button.disabled=false;});
   }
   case 'settings-download-location': {
    document.getElementById('appSettings').close();

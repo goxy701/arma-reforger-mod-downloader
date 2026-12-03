@@ -230,7 +230,14 @@ function Invoke-DashboardRequest($ctx) {
     switch ($path) {
       '/report-issue' {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
-        Write-DirectoryJson $ctx.Response @{ report = (Get-IssueReport) }
+        $report = Get-IssueReport
+        $issue = "https://github.com/$($project.name)/issues/new"
+        $draftUrl = $issue
+        if ($report.Length -lt 6000) {
+          $urlWithReport = "${issue}?title=Downloader%20bug%20report&body=$([uri]::EscapeDataString($report))"
+          if ($urlWithReport.Length -le 6000) { $draftUrl = $urlWithReport }
+        }
+        Write-DirectoryJson $ctx.Response @{ report = $report; draftUrl = $draftUrl }
       }
       { $_ -in '/open-addons-folder','/join-server' } {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }

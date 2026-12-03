@@ -404,7 +404,8 @@ sys.exit(3)
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
                         (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
-                        await waitFor('#appSettings[open] [data-action="report-issue"]', 'Report an issue');
+                        (await waitFor('#appSettings[open] [data-action="report-issue"]')).click();
+                        await waitFor('#reportIssueStatus:not([hidden])', 'GitHub draft opened');
                         await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
                         (await waitFor('#appSettings[open] [data-action="check-app-update"]')).click();
                         for (const action of ['uninstall-app', 'uninstall-app-and-engine']) {
@@ -680,7 +681,15 @@ sys.exit(3)
          patch.object(app.Gio.AppInfo, "launch_default_for_uri", return_value=True) as launch:
         test.run([sys.argv[0]])
         if test.passed:
-            launch.assert_called_once_with(SERVER["joinUrl"], None)
+            assert launch.call_count == 2
+            draft = urlsplit(launch.call_args_list[0].args[0])
+            fields = parse_qs(draft.query)
+            assert draft.scheme == "https" and draft.netloc == "github.com"
+            assert draft.path == f"/{app.REPOSITORY}/issues/new"
+            assert fields["title"] == ["Downloader bug report"]
+            assert "### Downloader diagnostics" in fields["body"][0]
+            assert SERVER_ID not in fields["body"][0]
+            launch.assert_called_with(SERVER["joinUrl"], None)
     workshop.shutdown()
     workshop.server_close()
     if not test.passed:

@@ -8,7 +8,7 @@ The original reports cover [v1.5.15](https://github.com/goxy701/arma-reforger-mo
 - Verify now uses the Library's complete-copy rules, including alternate revisions and complete copies in the default game directory. Exact server readiness still checks the selected revision in the active folder.
 - During the stall, the dedicated server reported that the addons were ready and registered without starting a transfer. The watchdog now pauses that engine when disk verification still fails after trimming the queue. Verify offers an explicit backup and requeue action for a confirmed truncated package, including a mod protected by locked lists. Automatic recovery respects the locks.
 - The dedicated server log confirms the original WCS compile failure while loading both WCS_LoadoutEditor generations. The saved server list and the local versions had changed by the time of inspection. Reproducing the original combination in the game client still requires the historical versions and a matching server mod list.
-- App settings now includes **Report an issue**. It copies allowlisted diagnostic fields and opens the repository's new-issue page.
+- App settings now includes **Report an issue**. It opens the repository's new-issue form with allowlisted diagnostics filled in and copies the report to the clipboard as a backup.
 
 ## Original reports and replay checks
 
