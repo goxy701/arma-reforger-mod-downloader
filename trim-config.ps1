@@ -1,4 +1,5 @@
 # Keep only unfinished mods in the engine config to stay within the 1 MB download-list response limit.
+param([ValidatePattern('^[0-9a-fA-F]{16}$')][string]$RepairModId)
 $ErrorActionPreference = 'Stop'
 $Root = if ($env:RFMM_HOME) { $env:RFMM_HOME } else { $PSScriptRoot }
 $Data = if ($env:RFMM_DATA) { $env:RFMM_DATA } else { Join-Path $PSScriptRoot 'data' }
@@ -27,7 +28,7 @@ try {
 
   $folders = @{}
   foreach ($directory in Get-ChildItem -LiteralPath $addons -Directory -Force) {
-    if ($directory.Name -notmatch '_([a-f0-9]{16})$') { continue }
+    if ($directory.Name -notmatch '(?:^|_)([a-f0-9]{16})$') { continue }
     $id = $Matches[1]
     if (!$folders.ContainsKey($id)) { $folders[$id] = [Collections.Generic.List[IO.DirectoryInfo]]::new() }
     $folders[$id].Add($directory)
@@ -38,9 +39,11 @@ try {
   foreach ($m in $j.game.mods) {
     $mid = Test-ModId $m.modId
     if (!$mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
+    if ($RepairModId -and $mid -ne $RepairModId) { $left.Add($m); continue }
     $complete = $false
     foreach ($d in $folders[$mid]) {
-      if ([IO.Directory]::Exists((Join-Path $d.FullName 'temp'))) { continue }
+      $temp = [IO.DirectoryInfo]::new((Join-Path $d.FullName 'temp'))
+      if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { continue }
       if ($m.version -and (Get-InstalledVersion $d.FullName) -ne $m.version) { continue }
       if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $complete = $true; break }
     }
@@ -68,30 +71,45 @@ try {
     foreach ($m in $left) {
       if (!$cleanup) { break }
       $mid = Test-ModId $m.modId
-      if ($protected.ContainsKey($mid) -or $m.version -or $folders[$mid].Count -ne 1) { continue }
+      if ($RepairModId -and $mid -ne $RepairModId) { continue }
+      if ((!$RepairModId -and $protected.ContainsKey($mid)) -or $folders[$mid].Count -ne 1) { continue }
       $d = $folders[$mid][0]
+      if ($d.Name -eq $mid -and !$m.version -and !$RepairModId) { continue }
       if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
+      $truncated = $false
       try {
         if (!(Test-PartialDeleteTree $d) -or (Test-AddonComplete $d.FullName $d.LastWriteTime -Fresh)) { continue }
         $meta = Join-Path $d.FullName 'meta'
         if ([IO.File]::Exists($meta)) {
-          $dataOnDisk = [IO.File]::ReadAllText($meta) | ConvertFrom-Json
-          if (!$dataOnDisk.meta -or @($dataOnDisk.meta.versions).Count -gt 1) { continue }
+          $dataOnDisk = ([IO.File]::ReadAllText($meta) | ConvertFrom-Json).meta
+          if (!$dataOnDisk -or @($dataOnDisk.versions).Count -gt 1) { continue }
         }
+        $truncated = [bool](Get-TruncatedAddonPayload $d.FullName $m.version)
+        if (!$truncated -and ($m.version -or $RepairModId -or [IO.Directory]::Exists((Join-Path $d.FullName 'temp')))) { continue }
       } catch { continue }
       # Allow one cleanup attempt per mod every 30 minutes.
       $last = $re.PSObject.Properties[$mid]
-      if ($last -and $last.Value) {
+      if (!$RepairModId -and $last -and $last.Value) {
         $at = [datetime]::MinValue
         if ([datetime]::TryParse([string]$last.Value, [ref]$at) -and ($now - $at).TotalMinutes -lt 30) {
           "kept a partial (already re-downloaded less than 30 min ago): $($d.Name)"
           continue
         }
       }
-      Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+      if ($truncated) {
+        $backup = Join-Path $d.Parent.Parent.FullName 'incomplete-addons'
+        try {
+          $backupDir = [IO.Directory]::CreateDirectory($backup)
+          if ($backupDir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+          [IO.Directory]::Move($d.FullName, (Join-Path $backup "$($d.Name)-$([guid]::NewGuid().ToString('N'))"))
+          "quarantined truncated package: $($d.Name)"
+        } catch [IO.IOException], [UnauthorizedAccessException] { continue }
+      } else {
+        Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+      }
       if (-not (Test-Path -LiteralPath $d.FullName)) {
         $re | Add-Member -NotePropertyName $mid -NotePropertyValue ($now.ToString('s')) -Force
-        "deleted unusable partial (the engine would have skipped it): $($d.Name)"
+        if (!$truncated) { "deleted unusable partial (the engine would have skipped it): $($d.Name)" }
       }
     }
   } finally { Unlock-WorkshopState $mutex }

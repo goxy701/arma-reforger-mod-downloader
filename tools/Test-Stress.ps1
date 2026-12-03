@@ -453,7 +453,7 @@ try {
     $tracked.json.servers[0].haveCount -eq 3 -and ($tracked.json.servers[0].mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').have)
   $live = (Ask $main "/browse-server?id=$($fixture.serverId)").json
   Check 'live server readiness distinguishes the required version from the installed count' (
-    $live.onDiskCount -eq 3 -and $live.haveCount -eq 2)
+    $live.onDiskCount -eq 3 -and $live.haveCount -eq 2) "ready=$($live.haveCount) installed=$($live.onDiskCount)"
 } finally { [IO.File]::WriteAllText($betaMeta, $originalBeta) }
 
 "== retired mod update actions"

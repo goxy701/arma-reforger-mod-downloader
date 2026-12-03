@@ -147,6 +147,7 @@ if ($Check) {
 }
 
 $mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
+$mutating += '/report-issue'
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
 
@@ -227,6 +228,10 @@ function Invoke-DashboardRequest($ctx) {
       }
     }
     switch ($path) {
+      '/report-issue' {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
+        Write-DirectoryJson $ctx.Response @{ report = (Get-IssueReport) }
+      }
       { $_ -in '/open-addons-folder','/join-server' } {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
         $payload = if ($path -eq '/join-server') {
@@ -325,13 +330,14 @@ function Invoke-DashboardRequest($ctx) {
       }
       '/browse-server' {
         $s = Get-Detail $ctx.Request.QueryString['id'] -AllowEmpty
-        $have = Get-UiHaveIds
+        $onDisk = Get-UiHaveIds
+        $have = Get-HaveIds -Fresh
         $rows = @(foreach ($mod in $s.mods) {
           $id = Test-ModId $mod.id
           if (!$id) { continue }
           $exp = if ($mod.size -gt 0) { [double]$mod.size }
                  elseif ($sizeMap.ContainsKey($id)) { [double]$sizeMap[$id].bytes } else { 0 }
-          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; onDisk = $have.ContainsKey($id); have = (Test-InstalledServerMod $mod $have) }
+          @{ id = $id; name = $mod.name; version = $mod.version; expB = $exp; onDisk = $onDisk.ContainsKey($id); have = (Test-InstalledServerMod $mod $have) }
         })
         $missing = @($rows | Where-Object { -not $_.have })
         $out = Get-ServerPreview $s
@@ -353,7 +359,7 @@ function Invoke-DashboardRequest($ctx) {
       '/resume-all'   { $msg = Invoke-ResumeAll;   Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Green }
       '/clear-queue'  { $msg = Invoke-ClearQueue;  Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Yellow }
       '/remove-queued-mod' { $msg = Invoke-RemoveQueuedMod $ctx.Request.QueryString['id'] }
-      '/requeue-partial-mod' { $msg = Invoke-RequeuePartialMod $ctx.Request.QueryString['id'] }
+      '/requeue-partial-mod' { $msg = Invoke-RequeuePartialMod $ctx.Request.QueryString['id'] -Repair:($ctx.Request.QueryString['repair'] -eq '1') }
       '/make-preset' {
         $id = $ctx.Request.QueryString['id']
         if ($ctx.Request.QueryString['background'] -eq '1') {
@@ -450,6 +456,9 @@ function Invoke-DashboardRequest($ctx) {
       $ctx.Response.OutputStream.Write($b, 0, $b.Length)
     }
   } catch {
+    if ($path -in $mutating -and $path -ne '/report-issue') {
+      try { Add-Content -LiteralPath (Join-Path $Data 'actions.log') -Encoding UTF8 -Value "[$(Get-Date -f 'yyyy-MM-dd HH:mm:ss')] request failed $path" } catch { }
+    }
     Write-Host ("{0}: {1}" -f $path, $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
     # Serialize error messages as JSON so paths and other special characters are escaped.

@@ -418,6 +418,23 @@ function Get-AddonPayloadPath([string]$Folder, [string]$Name) {
   [IO.Path]::Combine($Folder, ($segments -join [IO.Path]::DirectorySeparatorChar))
 }
 
+function Get-TruncatedAddonPayload([string]$Path, [string]$Version) {
+  $temp = [IO.DirectoryInfo]::new((Join-Path $Path 'temp'))
+  try {
+    if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { return }
+    $meta = ([IO.File]::ReadAllText((Join-Path $Path 'meta')) | ConvertFrom-Json -ErrorAction Stop).meta
+    if (@($meta.versions).Count -ne 1 -or [int]$meta.selectedRev -ne 0 -or
+        !$meta.versions[0].version -or ($Version -and $meta.versions[0].version -ne $Version)) { return }
+    foreach ($file in $meta.versions[0].package.files) {
+      $payload = Get-AddonPayloadPath $Path $file.name
+      $size = [long]0
+      if (!$payload -or ![long]::TryParse([string]$file.size, [ref]$size)) { continue }
+      $local = [IO.FileInfo]::new($payload)
+      if ($local.Exists -and $local.Length -lt $size) { return @{ actual = $local.Length; expected = $size } }
+    }
+  } catch { } # Unreadable metadata cannot establish a truncated package.
+}
+
 function Test-AddonFiles([string]$Path, $Files) {
   if (!$Files.Count) { return $false }
   foreach ($file in $Files) {

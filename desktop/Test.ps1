@@ -80,6 +80,14 @@ try {
   if (!$page.body.Contains('https://ko-fi.com/goranbalsic') -or $page.body -notmatch 'data:image/png;base64,iVBOR' -or !$page.body.Contains('data-action="check-app-update"') -or
       (Send-Request '/check-app-update' 'POST').status -ne 403 -or
       (Send-Request "/check-app-update?t=$($before.tok)" 'POST').status -ne 200) { throw 'The version button or support link was not available through the desktop transport.' }
+  $reportResponse = Send-Request "/report-issue?t=$($before.tok)" 'POST'
+  $report = ($reportResponse.body | ConvertFrom-Json).report
+  if (!$page.body.Contains('data-action="report-issue"') -or
+      (Send-Request '/report-issue').status -ne 405 -or (Send-Request '/report-issue' 'POST').status -ne 403 -or
+      $reportResponse.status -ne 200 -or $report -notmatch 'Queue: paused; entries: 1' -or
+      $report.Contains($before.tok) -or $report.Contains($serverId) -or $report.Contains($serverName) -or $report.Contains($fixture)) {
+    throw 'Issue reporting must require the session token and return only shareable diagnostics.'
+  }
   $preset = Send-Request "/make-preset?id=$serverId&background=1&t=$($before.tok)" 'POST'
   $presetReply = $preset.body | ConvertFrom-Json
   if ($preset.status -ne 200 -or !$presetReply.job -or $presetReply.msg -cne 'Saving preset...') {

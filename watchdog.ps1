@@ -211,21 +211,28 @@ while ($true) {
           $latest = Get-LatestLog
           if ($latest) { $lastWrite = $latest.LastWriteTimeUtc }
           if (!(Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date))) { continue }
-          Write-Wd "downloader inactive 5 min with $($queued.Count) mods queued - restarting it"
+          $registered = $latest -and $latest.LastWriteTime -ge $started -and
+            (Select-String -LiteralPath $latest.FullName -Pattern '^\s*[\d:.]+\s+BACKEND\s*:\s*Server registered' -Quiet -ErrorAction SilentlyContinue)
           $sameEngine | Stop-Process -Force
+          if (!$sameEngine.WaitForExit(2000)) { continue }
+          $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1')
+          if ($LASTEXITCODE -ne 0) { throw ($trim -join ' ') }
+          $remaining = Get-Queued $Cfg
+          if ($registered -and $remaining.Count -and !($trim -match '^quarantined truncated package:')) {
+            Save-AtomicText (Join-Path $Data 'queue-blocked.flag') 'engine-reported-ready'
+            New-Item -ItemType File -Force $PauseFlag | Out-Null
+            Write-Wd "engine reported ready but $($remaining.Count) queued mods failed verification - paused"
+            continue
+          }
+          Write-Wd "downloader inactive 5 min with $($queued.Count) mods queued - restarting it"
+          $null = Start-EngineLocked
+        } catch {
+          Write-Wd "could not recover stalled downloads: $($_.Exception.Message)"
         } finally { $ctl.ReleaseMutex() }
       } else {
         Write-Wd 'cannot take the engine lock - not restarting this time'
         continue
       }
-      Start-Sleep 2
-      # Trim completed mods before restarting to stay within the download-list limit.
-      try {
-        $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1')
-        if ($LASTEXITCODE -ne 0) { throw ($trim -join ' ') }
-      }
-      catch { Write-Wd "trim failed: $($_.Exception.Message)"; continue }
-      $null = Start-EngineLocked
     } elseif ($started -and ((Get-Date) - $started).TotalSeconds -ge 15) {
       # Keep the normal retry delay for engines that fail during startup.
       $watchedEngine = $runningEngine

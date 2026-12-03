@@ -202,6 +202,35 @@ $env:RFMM_HOME = $td; $env:RFMM_DATA = Join-Path $td 'data'
 $tout2 = try { (& (Join-Path $PSScriptRoot 'trim-config.ps1') 2>&1) -join ' ' } catch { "ERROR: $_" }
 $env:RFMM_HOME = $oldHome; $env:RFMM_DATA = $oldData
 Check 'no second delete within 30 minutes' ((Test-Path (Join-Path $td 'serverprofile\addons\Half_AAAABBBBCCCCDDDD')) -and $tout2 -match 'kept a partial')
+$rootAddons = Get-ClientAddons (Join-Path $td 'serverprofile')
+$repair = Join-Path $rootAddons 'Truncated_ABCDEF0123456789'
+$unrelated = Join-Path $rootAddons 'Different_EEEEFFFF00001111'
+$lockedPartial = Join-Path $rootAddons 'Locked_0011223344556677'
+foreach ($folder in $repair,$unrelated,$lockedPartial) {
+  [void][IO.Directory]::CreateDirectory($folder)
+  [IO.File]::WriteAllText((Join-Path $folder 'addon.gproj'), 'marker')
+  [IO.File]::WriteAllText((Join-Path $folder 'data.pak'), 'short')
+  [IO.File]::WriteAllText((Join-Path $folder 'meta'), '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":10}]}}]}}')
+}
+$trimCfg = Join-Path $td 'data\batch1-serverconfig.json'
+[IO.File]::WriteAllText($trimCfg, '{"game":{"mods":[{"modId":"ABCDEF0123456789","version":"1.0.0"},{"modId":"EEEEFFFF00001111","version":"2.0.0"},{"modId":"0011223344556677"}]}}')
+[IO.File]::WriteAllText((Join-Path $td 'data\batch1-servers.json'), '{"servers":[{"modListLocked":true,"mods":[{"id":"0011223344556677"}]}]}')
+try {
+  $env:RFMM_HOME = $td; $env:RFMM_DATA = Join-Path $td 'data'
+  $trimmed = & (Join-Path $PSScriptRoot 'trim-config.ps1')
+  $backup = Join-Path (Split-Path $rootAddons -Parent) 'incomplete-addons'
+  $savedPartial = @(Get-ChildItem -LiteralPath $backup -Recurse -Filter 'data.pak' -ErrorAction SilentlyContinue)
+  Check 'an exact-version truncated package is quarantined while its queue entry is retained' (
+    $trimmed -match 'quarantined truncated package' -and !(Test-Path -LiteralPath $repair) -and
+    $savedPartial.Count -eq 1 -and [IO.File]::ReadAllText($savedPartial[0].FullName) -eq 'short' -and
+    'ABCDEF0123456789' -in (Get-Queued $trimCfg).modId)
+  Check 'recovery preserves a partial from a different version' (Test-Path -LiteralPath $unrelated)
+  Check 'automatic recovery preserves a partial in a locked server list' (Test-Path -LiteralPath $lockedPartial)
+  $manual = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId '0011223344556677'
+  Check 'an explicit repair backs up a proven truncated locked package and keeps its queue entry' (
+    $manual -match 'quarantined truncated package' -and !(Test-Path -LiteralPath $lockedPartial) -and
+    '0011223344556677' -in (Get-Queued $trimCfg).modId -and (Get-Queued $trimCfg).Count -eq 3)
+} finally { $env:RFMM_HOME = $oldHome; $env:RFMM_DATA = $oldData }
 $env:RFMM_GAME_PROFILE = $trimGameProfile
 
 Write-Host 'completion rule (meta file list, and its cache)'
@@ -1132,6 +1161,7 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
   $savedGameProfile = $env:RFMM_GAME_PROFILE
   $env:RFMM_GAME_PROFILE = Join-Path $tmp 'library-default'
   try {
+    [void][IO.Directory]::CreateDirectory((Join-Path $duplicate 'temp'))
     $defaultMod = Join-Path (Get-DefaultAddons $DsProfile) '2222222222222222'
     [void][IO.Directory]::CreateDirectory($defaultMod)
     [IO.File]::WriteAllText((Join-Path $defaultMod 'data.pak'), 'only in game folder')
@@ -1144,6 +1174,26 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
       $alternate.version -eq '1.0.0' -and !$library.installed.ContainsKey('EEEEFFFF00001111'))
     Check 'the Library includes complete game addons stored by ID alone alongside a custom download folder' (
       $library.libraryOnly['2222222222222222'].version -eq '4.0.0' -and !$library.installed.ContainsKey('2222222222222222'))
+    Check 'a leftover temp folder does not hide a validated addon' ('AAAABBBBCCCCDDDD' -in $library.recent.id)
+    $Data = Join-Path $tmp 'verify-library'
+    [void][IO.Directory]::CreateDirectory($Data)
+    $Cfg = Join-Path $Data 'batch1-serverconfig.json'
+    $sizeMap = @{ 'EEEEFFFF00001111' = @{ bytes = 23 }; '2222222222222222' = @{ bytes = 19 } }
+    function Get-DS { $null }
+    $null = Invoke-Verify
+    $verified = Read-Json (Join-Path $Data 'verify.json') $null
+    Check 'Verify uses complete alternate and default-folder copies from the Library' ($verified.ok -eq 2 -and $verified.partial -eq 0)
+    $Exe = Join-Path $Data 'fixture-engine'
+    $UserAgent = 'arma-reforger-mod-downloader/1.0.0'
+    $private = 'FixtureSecret_8b14719f'
+    $fixtureLog = Join-Path $Data 'console.log'
+    Set-Content -LiteralPath $fixtureLog -Value ('17:00:00.001 SCRIPT (E): Undefined function ' + $private)
+    Set-Content -LiteralPath (Join-Path $Data 'actions.log') -Value ('/add-mod?id=1234567890ABCDEF <- 192.0.2.1: ' + $private)
+    function Get-Log { Get-Item -LiteralPath $fixtureLog }
+    $report = Get-IssueReport
+    Check 'issue reports capture known errors without copying raw logs or identifiers' (
+      $report -match 'Undefined script functions: 1' -and $report -match 'Last Verify: 2 complete' -and
+      $report -notmatch "${private}|1234567890ABCDEF|192\.0\.2\.1")
   } finally { $env:RFMM_GAME_PROFILE = $savedGameProfile }
 }
 $Addons = $savedAddons

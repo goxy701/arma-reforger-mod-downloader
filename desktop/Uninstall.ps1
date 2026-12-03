@@ -47,7 +47,7 @@ function Remove-DownloaderInstallation([string]$Root, [string]$Local, [string]$E
     $ownedNames = @('actions.log', 'batch1-serverconfig.json', 'batch1-servers.json', 'batch1-sizes.json', 'custom-presets.json',
       'desktop-owner.json', 'desktop-token.json', 'download-folder.json', 'server-collection.json', 'engine-error.log', 'engine-output.log', 'mod-update-available.json',
       'mod-update-batch.json', 'paused.flag', 'preset-scenarios.log', 'queue-revision.txt', 'redownload.json',
-      'skipped.json', 'update-progress.json', 'verify.json', 'watchdog-error.log', 'watchdog-output.log', 'watchdog.log')
+      'skipped.json', 'update-progress.json', 'verify.json', 'queue-blocked.flag', 'watchdog-error.log', 'watchdog-output.log', 'watchdog.log')
     $ownedData = @((Get-ChildItem -LiteralPath $data -File -Force) | Where-Object {
       $_.Name -in $ownedNames -or $_.Name -match '^job-[0-9a-f]+\.json$' -or
         ($_.Name -replace '\.(?:corrupt-[0-9-]+|[a-f0-9]{32}\.tmp)$', '') -in $ownedNames

@@ -26,6 +26,7 @@ function Get-QueueRevision {
 function Reset-QueueRevision {
   # Background checks started before a queue edit cannot undo that edit.
   Save-AtomicText (Join-Path $Data 'queue-revision.txt') ([guid]::NewGuid().ToString('N'))
+  Remove-Item -LiteralPath (Join-Path $Data 'queue-blocked.flag') -Force -ErrorAction SilentlyContinue
 }
 function Remove-LegacyModUpdates {
   $batchPath = Join-Path $Data 'mod-update-batch.json'
@@ -351,11 +352,8 @@ function Read-StatusInventory {
     if ($complete) {
       $installed[$entry.Key] = $true
       $versions[$entry.Key] = Get-InstalledVersion $dir.path
-      if (![IO.Directory]::Exists((Join-Path $dir.path 'temp'))) {
-        $recent.Add(@{ id = $entry.Key; name = $dir.name; b = [double]$dir.bytes; version = $versions[$entry.Key]; mtime = $dir.mtime })
-        $listed[$entry.Key] = $true
-        continue
-      }
+      $recent.Add(@{ id = $entry.Key; name = $dir.name; b = [double]$dir.bytes; version = $versions[$entry.Key]; mtime = $dir.mtime })
+      $listed[$entry.Key] = $true
     }
   }
   $default = Get-DefaultAddons $DsProfile
@@ -367,7 +365,7 @@ function Read-StatusInventory {
       if ($libraryOnly.ContainsKey($id) -or $listed.ContainsKey($id)) { continue }
       $mtime = if ($dirs[$id].path -ceq $folder.FullName) { $dirs[$id].mtime } else { $folder.LastWriteTime }
       $complete = Test-AddonComplete $folder.FullName $mtime
-      if ($complete -and ![IO.Directory]::Exists((Join-Path $folder.FullName 'temp'))) {
+      if ($complete) {
         $version = Get-InstalledVersion $folder.FullName
         try { $files = @(Get-AddonPackageFiles $folder.FullName) } catch { continue }
       } else {
@@ -828,7 +826,8 @@ function Get-Status {
      doneCount = $doneCount; totalMods = $queued.Count
      addonsB = $inventory.bytes; inventoryPending = [bool]$inventory.pending
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
-     installedVersions = $inventory.versions
+     installedVersions = $inventory.versions; engineRegistered = [bool]$transfer.registered
+     queueBlocked = [bool]($queueList.Count -and [IO.File]::Exists((Join-Path $Data 'queue-blocked.flag')))
      engineInstalled = [IO.File]::Exists($Exe)
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }
@@ -851,6 +850,7 @@ function Start-DS {
     # Trim completed mods before start to stay below the engine's 1 MB download-list limit.
     $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Could not prepare the download queue: $($trim -join ' ')" }
+    Remove-Item -LiteralPath (Join-Path $Data 'queue-blocked.flag') -Force -ErrorAction SilentlyContinue
     # Start the engine only when mods remain after trimming.
     $left = @((Get-Cfg).game.mods).Count
     if ($left -eq 0) { return 'nothing to download - the queue is empty' }
@@ -881,21 +881,33 @@ function Stop-DS {
 }
 function Invoke-Verify {
   # Verify only mods tracked in the Workshop size map.
-  $dirs = Get-DirMap
-  $clSet = @{}
-  foreach ($i in (Get-ClientIds)) { $clSet[$i] = $true }
+  $script:exactCache = @{}
+  $script:dirCacheAt = $script:clCacheAt = [datetime]::MinValue
+  $inventory = Read-StatusInventory
+  $mods = Get-Queued $Cfg
   $queued = @{}
-  try { foreach ($m in (Get-Cfg).game.mods) { $queued[$m.modId] = $true } } catch { }
+  foreach ($mod in $mods) {
+    $id = Test-ModId $mod.modId
+    if ($id) { $queued[$id] = $mod }
+  }
+  $engine = Get-DS -Fresh | Select-Object -First 1
+  if ($engine -and $engine.StartTime) {
+    $now = Get-Date
+    $null = Get-TransferSnapshot (Get-Log) $now $engine.StartTime
+    Update-StatusCompletions $inventory $mods $now $true
+  }
+  $installed = @{}
+  foreach ($entry in (Get-RecentDownloads $inventory)) { $installed[$entry.id] = $true }
   $ok = 0; $partial = 0; $pending = 0; $suspects = @()
   foreach ($id in $sizeMap.Keys) {
     $sm = $sizeMap[$id]; $exp = [double]$sm.bytes
-    $d = $dirs[$id]
-    $dsOk = $d -and (Test-AddonComplete $d.path $d.mtime)
-    if ($dsOk -or $clSet.ContainsKey($id)) { $ok++; continue }   # installed somewhere is installed
-    if (-not $d) { $pending++; continue }
+    $d = $inventory.dirs[$id]
+    if ($installed.ContainsKey($id)) { $ok++; continue }
+    if (!$d) { $pending++; continue }
+    $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path $queued[$id].version }
+    if ($queued.ContainsKey($id) -and !$truncated) { $pending++; continue }
     $partial++
-    # a mod that is still queued is downloading, not a re-download candidate
-    if (-not $queued.ContainsKey($id)) { $suspects += @{ id = $id; name = $d.name; expB = [double]$exp; actB = [double]$d.bytes } }
+    $suspects += @{ id = $id; name = $d.name; expB = $exp; actB = [double]$d.bytes; truncated = $truncated }
   }
   $script:verify = @{ id = [guid]::NewGuid().ToString('N'); at = (Get-Date -f 'HH:mm:ss'); ok = $ok; partial = $partial
                       pending = $pending; suspects = $suspects }
@@ -903,53 +915,150 @@ function Invoke-Verify {
   Save-Json $script:verify (Join-Path $Data 'verify.json') 5
   "verify: $ok ok, $partial partial, $pending pending, $($suspects.Count) suspects"
 }
-function Invoke-RequeuePartialMod([string]$Id) {
+function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
   $Id = Test-ModId $Id
   if (!$Id -or !$sizeMap.ContainsKey($Id)) { throw 'Unknown mod ID.' }
-  $script:dirCacheAt = (Get-Date).AddMinutes(-10)
-  $dir = (Get-DirMap)[$Id]
-  if (!$dir -or (Test-AddonComplete $dir.path $dir.mtime) -or $Id -in (Get-ClientIds)) {
+  $script:exactCache = @{}
+  $script:dirCacheAt = $script:clCacheAt = [datetime]::MinValue
+  $inventory = Read-StatusInventory
+  $dir = $inventory.dirs[$Id]
+  if (!$dir -or $Id -in $inventory.recent.id) {
     throw 'This mod no longer has an incomplete download.'
+  }
+  if ($Repair) {
+    $ctl = Lock-Engine
+    if (!$ctl) { throw 'The downloader is busy. Try again.' }
+    try {
+      $engine = Get-DS -Fresh
+      if ($null -eq $engine -or @($engine).Count -or (Get-EngineProcesses)) {
+        throw 'Pause downloads and close any running dedicated server before repairing this package.'
+      }
+      Assert-ReforgerClientClosed
+      $entry = (Get-Cfg).game.mods | Where-Object modId -eq $Id | Select-Object -First 1
+      if (!(Get-TruncatedAddonPayload $dir.path $entry.version)) { throw 'This package is no longer eligible for repair.' }
+      New-Item -ItemType File -Force (Join-Path $Data 'paused.flag') | Out-Null
+      if (!$entry) { Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name }) | Out-Null }
+      $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId $Id
+      if ($LASTEXITCODE -ne 0 -or !($trim -match '^quarantined truncated package:')) {
+        throw 'The incomplete package could not be backed up. Its queue entry is still available.'
+      }
+      Remove-Item -LiteralPath (Join-Path $Data 'queue-blocked.flag') -Force -ErrorAction SilentlyContinue
+      Invoke-Verify | Out-Null
+      return 'Incomplete package backed up. Select Start to download a fresh copy.'
+    } finally { $ctl.ReleaseMutex() }
   }
   $queued = Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name })
   Invoke-Verify | Out-Null
   if (!$queued.count) { return "'$($dir.name)' is already queued." }
   "Queued '$($dir.name)'$($queued.note)."
 }
-function Get-HaveIds {
-  # Cache the validated engine and client addon IDs for three seconds.
-  if (((Get-Date) - $script:haveAt).TotalSeconds -lt 3) { return $script:haveCache }
-  $have = @{}
-  foreach ($e in (Get-DirMap).GetEnumerator()) {
-    if (Test-AddonComplete $e.Value.path $e.Value.mtime) { $have[$e.Key] = $e.Value.path }
+function Get-IssueReport {
+  # Export only counts, version numbers, and fixed labels. Log lines are used only as pattern inputs.
+  $queue = Get-Queued $Cfg
+  $inventory = Get-StatusInventory
+  $verify = Read-Json (Join-Path $Data 'verify.json') $null
+  $engine = Get-DS
+  $queueState = if ($null -eq $queue) { 'unreadable' }
+    elseif (Test-Path -LiteralPath (Join-Path $Data 'queue-blocked.flag')) { 'blocked on verification' }
+    elseif (Test-Path -LiteralPath (Join-Path $Data 'paused.flag')) { 'paused' }
+    elseif ($engine) { 'running' } else { 'idle' }
+  $platform = if ($IsLinux) { 'Linux' } else { 'Windows' }
+  $version = if ($UserAgent -match '/(\d+\.\d+\.\d+)$') { $Matches[1] } else { 'development' }
+  $lines = @(
+    '### What happened?', '', '### Steps to reproduce', '', '### What did you expect?', '',
+    '### Downloader diagnostics', '', '~~~text',
+    "App $version | $platform $([Environment]::OSVersion.Version) | PowerShell $($PSVersionTable.PSVersion)",
+    "Engine installed: $([IO.File]::Exists($Exe)); process running: $([bool]$engine)",
+    "Queue: $queueState; entries: $($queue.Count); exact versions requested: $(@($queue | Where-Object version).Count)",
+    "Addons: directory available $([IO.Directory]::Exists($Addons)); custom location $([bool]$env:RFMM_DOWNLOAD_ROOT)",
+    "Library: validated mods $($inventory.recent.Count); scan pending $([bool]$inventory.pending); tracked servers $($serverList.Count)",
+    "Queue: installed with a different selected version $(@($queue | Where-Object {
+      $id = Test-ModId $_.modId
+      $id -and $_.version -and $inventory.versions[$id] -and $inventory.versions[$id] -ne $_.version
+    }).Count)"
+  )
+  if ($verify) { $lines += "Last Verify: $([int]$verify.ok) complete, $([int]$verify.partial) partial, $([int]$verify.pending) pending" }
+  $checks = [ordered]@{
+    'Engine' = @{
+      path = (Get-Log).FullName
+      patterns = [ordered]@{
+        'Workshop downloads started' = '\bAddon Download started\b'
+        'Workshop downloads refused or failed' = 'Failed to fetch addon details|Workshop.*(?:failed|denied|refused|timed out)'
+        'Engine registration' = '\bServer registered\b'
+        'Engine initialization or config errors' = 'Unable to initialize the game|JSON is Invalid|Error loading.*config'
+        'Script compiler errors' = '\bSCRIPT\s+\(E\)'
+        'Undefined script functions' = '\bSCRIPT\s+\(E\):.*\bUndefined function\b'
+        'Missing packages or resources' = 'Addon loading failed|RESOURCES \(E\): Failed to load'
+        'Disk or network errors' = 'No space left|disk full|access denied|connection (?:timed out|refused)'
+      }
+    }
+    'Watchdog' = @{
+      path = (Join-Path $Data 'watchdog.log')
+      patterns = [ordered]@{
+        'Retries or stalls' = 'restarted downloader|downloader inactive'
+        'Engine stopped with unverified queue' = 'queued mods failed verification'
+        'Workshop skips' = 'skipped after 3 Workshop errors'
+        'Queue, recovery, or process query errors' = 'could not |failed:|cannot read'
+      }
+    }
+    'App' = @{
+      path = (Join-Path $Data 'actions.log')
+      patterns = [ordered]@{
+        'Download commands' = '\s/(?:start|pause|resume-all|verify|clear-queue|cancel-downloads)(?:\s|\?)'
+        'Server and Workshop commands' = '\s/(?:add-server|refresh-servers?|refresh-one|add-mod|join-server)(?:\s|\?)'
+        'Preset commands' = '\s/(?:make-preset|edit-preset)(?:\s|\?)'
+        'Update and settings commands' = '\s/(?:check-app-update|save-download-folder|uninstall-app(?:-and-engine)?)(?:\s|\?)'
+        'Queue, settings, directory, or preset request errors' = '\srequest failed\s'
+      }
+    }
   }
-  # client copies: same exact check (the launcher reads that folder)
+  foreach ($section in $checks.Keys) {
+    $source = $checks[$section]
+    $recent = @(if ($source.path) { Get-Content -LiteralPath $source.path -Tail 1200 -Encoding UTF8 -ErrorAction SilentlyContinue })
+    if (!$recent.Count) { $lines += "${section}: no recent log data"; continue }
+    $lines += "${section} events in last $($recent.Count) log lines"
+    $lastEvents = @{}
+    foreach ($label in $source.patterns.Keys) {
+      $hits = @(0..($recent.Count - 1) | Where-Object { $recent[$_] -match $source.patterns[$label] })
+      $lines += "  ${label}: $($hits.Count)"
+      if ($hits.Count) { $lastEvents[$label] = $hits[-1] }
+    }
+    if ($lastEvents.Count) {
+      $orderedEvents = $lastEvents.GetEnumerator() | Sort-Object Value | ForEach-Object Key
+      $lines += '  Last occurrence of each observed category: ' + ($orderedEvents -join ' -> ')
+    }
+  }
+  ($lines + '~~~') -join [Environment]::NewLine
+}
+function Get-HaveIds([switch]$Fresh) {
+  # Keep all validated copies in the active download folder for exact version checks.
+  if (!$Fresh -and ((Get-Date) - $script:haveAt).TotalSeconds -lt 3) { return $script:haveCache }
+  $have = @{}
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
-    if (-not $m.Success) { continue }
-    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $have[$m.Groups[1].Value.ToUpperInvariant()] = $d.FullName }
+    if ($d.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
+    $id = $Matches[1].ToUpperInvariant()
+    if (!(Test-AddonComplete $d.FullName $d.LastWriteTime)) { continue }
+    if (!$have.ContainsKey($id)) { $have[$id] = [Collections.Generic.List[string]]::new() }
+    $have[$id].Add($d.FullName)
   }
   $script:haveCache = $have; $script:haveAt = Get-Date
   $have
 }
 function Get-UiHaveIds {
-  # Use the background inventory for display. Queue decisions use Get-HaveIds to check the files.
   $inv = Get-StatusInventory
   if ($inv.pending) { $inv = Read-StatusInventory }
   $have = @{}
-  foreach ($id in $inv.installed.Keys) { $have[$id] = $inv.dirs[$id].path }
-  foreach ($id in $inv.client) { $have[$id] = $inv.dirs[$id].path }
-  foreach ($id in $inv.libraryOnly.Keys) {
-    if (!$have.ContainsKey($id)) { $have[$id] = $null }
-  }
+  foreach ($entry in (Get-RecentDownloads $inv)) { $have[$entry.id] = $true }
   $have
 }
 
 function Test-InstalledServerMod($Mod, [hashtable]$Have) {
   if (!$Mod.id -or !$Have.ContainsKey($Mod.id)) { return $false }
   if (!$Mod.version) { return $true }
-  $path = $Have[$Mod.id]
-  $path -is [string] -and (Get-InstalledVersion $path) -eq $Mod.version
+  foreach ($path in $Have[$Mod.id]) {
+    if ($path -is [string] -and (Get-InstalledVersion $path) -eq $Mod.version) { return $true }
+  }
+  $false
 }
 
 function ConvertTo-ServerQueueMod($Mod) {
