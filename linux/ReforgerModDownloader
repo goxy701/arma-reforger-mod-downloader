@@ -452,12 +452,17 @@ class Downloader(Gtk.Application):
         title = Gtk.Label(label="Set up the download engine", xalign=0)
         panel.pack_start(title, False, False, 0)
         panel.pack_start(Gtk.Label(
-            label=f"SteamCMD installs the free dedicated server here. Allow about 20 GB.\n{HOME}",
+            label=f"Install the free dedicated server to download mods. Allow about 20 GB.\n{HOME}",
             xalign=0, wrap=True,
         ), False, False, 0)
         self.install = Gtk.Button(label="Install engine", halign=Gtk.Align.START)
         self.install.connect("clicked", self.start_setup)
-        panel.pack_start(self.install, False, False, 0)
+        buttons = Gtk.Box(spacing=8)
+        buttons.pack_start(self.install, False, False, 0)
+        self.continue_without_engine = Gtk.Button(label="Continue without engine")
+        self.continue_without_engine.connect("clicked", lambda _button: self.open_dashboard())
+        buttons.pack_start(self.continue_without_engine, False, False, 0)
+        panel.pack_start(buttons, False, False, 0)
         self.progress = Gtk.ProgressBar(show_text=True)
         self.progress.set_text("Ready to install")
         panel.pack_start(self.progress, False, False, 0)
@@ -478,6 +483,7 @@ class Downloader(Gtk.Application):
         self.progress.set_text("Connecting to Steam…")
         self.progress.set_fraction(0)
         self.install.set_sensitive(False)
+        self.continue_without_engine.set_sensitive(False)
         self.pool.submit(self.install_engine, steamcmd).add_done_callback(
             lambda future: GLib.idle_add(self.setup_finished, future)
         )
@@ -564,6 +570,7 @@ class Downloader(Gtk.Application):
             self.progress.set_text("Setup stopped")
             self.setup_error(str(error))
             self.install.set_sensitive(True)
+            self.continue_without_engine.set_sensitive(True)
             return
         self.open_dashboard()
         self.window.show_all()

@@ -101,7 +101,7 @@ while ($true) {
     Start-Sleep 2
     continue
   }
-  if (-not (Test-Path $Cfg)) { continue }
+  if (![IO.File]::Exists($Exe) -or -not (Test-Path $Cfg)) { continue }
   if (Test-Path $PauseFlag) {
     if (-not $saidPause) { Write-Wd 'paused - not restarting anything until the queue is started again'; $saidPause = $true }
     continue

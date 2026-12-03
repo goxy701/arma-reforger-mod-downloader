@@ -61,6 +61,8 @@ input::placeholder{color:var(--muted);opacity:1}
 .f{width:min(100%,280px);margin-block:8px;font-size:13px}
 .notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-inline-start:3px solid var(--accent);background:var(--selected);margin-bottom:8px;overflow-wrap:anywhere}
 .notice button{margin:0}
+.notice.fading{opacity:0;transition:opacity .2s ease}
+@media(prefers-reduced-motion:reduce){.notice.fading{transition:none}}
 summary{cursor:pointer}
 summary h2{display:inline;margin-inline-start:4px}
 ul{list-style:none;padding:0;margin:8px 0 0}
@@ -942,17 +944,29 @@ function renderBrowse(){
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
 }
-const noticeTexts=new Map();
+const noticeTexts=new Map(), noticeTimers=new Map();
 function showNotice(id,message){
  const text=document.getElementById(id);
  const notice=document.getElementById(id+'Notice');
  if(!text||!notice)return;
  if(noticeTexts.get(id)===message)return;
  noticeTexts.set(id,message);
+ dismissNotice(id);
  text.textContent=message;
- notice.hidden=!message;
+ if(!message)return;
+ notice.hidden=false;
+ noticeTimers.set(id,setTimeout(()=>{
+  notice.classList.add('fading');
+  noticeTimers.set(id,setTimeout(()=>dismissNotice(id),200));
+ },10000));
 }
-function dismissNotice(id){document.getElementById(id+'Notice').hidden=true;}
+function dismissNotice(id){
+ const notice=document.getElementById(id+'Notice');
+ clearTimeout(noticeTimers.get(id));
+ noticeTimers.delete(id);
+ notice.hidden=true;
+ notice.classList.remove('fading');
+}
 function say(t,ok){
  const text=document.getElementById('say');
  text.className=ok===false?'bad':ok===true?'ok':'dim';

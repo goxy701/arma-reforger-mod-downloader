@@ -16,6 +16,8 @@ To use a custom folder in the game, copy the Steam launch option shown under **D
 
 **Linux.** Extract the archive and run `./ReforgerModDownloader`. Install PowerShell 7, SteamCMD, and the GTK 3 and WebKitGTK 4.1 Python bindings. On Ubuntu or Debian, install `python3-gi`, `gir1.2-gtk-3.0`, and `gir1.2-webkit2-4.1`. The app reuses a native dedicated server if it finds one.
 
+On either platform, select **Continue without engine** to browse servers and Workshop mods, manage presets, or queue mods. To download mods, reopen the app and select **Install engine**.
+
 ## Download a server's mod list
 
 Open **Servers** to search by name or scenario and filter by region, platform, and mod support. **Track & queue** adds a server to your Library and queues its missing mods. Select a server name to see its player history and reported mod versions.

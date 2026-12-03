@@ -853,6 +853,10 @@ function Start-DS {
   if (-not $ctl) { return 'another start/stop is in progress - try again' }
   try {
     if (!@((Get-Cfg).game.mods).Count) { return 'nothing to download - the queue is empty' }
+    if (![IO.File]::Exists($Exe)) {
+      if ($Desktop) { throw 'Reopen the downloader and choose Install engine to start downloads.' }
+      throw 'Run setup to install the download engine before starting downloads.'
+    }
     $mine = Get-DS -Fresh
     if ($null -eq $mine) { return 'cannot read the process list right now - press Start again' }
     if (@($mine).Count) { return 'already running' }

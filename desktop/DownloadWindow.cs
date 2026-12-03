@@ -20,6 +20,7 @@ internal sealed class DownloadWindow : Form
     private readonly string locationFile = Path.Combine(Program.LocalFolder, "download-location.txt");
     private readonly Label location = new Label { AutoSize = true, MaximumSize = new Size(720, 0) };
     private readonly Button install = new Button { AutoSize = true, Text = "Install engine" };
+    private readonly Button continueWithoutEngine = new Button { AutoSize = true, Text = "Continue without engine" };
     private readonly Button browse = new Button { AutoSize = true, Text = "Choose folder…" };
     private readonly ProgressBar setupProgress = new ProgressBar { Dock = DockStyle.Top, Height = 16, Visible = false, Style = ProgressBarStyle.Marquee };
     private readonly Label setupStatus = new Label { AutoSize = true, Visible = false, MaximumSize = new Size(720, 0) };
@@ -218,13 +219,16 @@ internal sealed class DownloadWindow : Form
         {
             AutoSize = true,
             Margin = new Padding(3, 10, 3, 8),
-            Text = "SteamCMD installs the free dedicated server. Allow about 20 GB of free space."
+            MaximumSize = new Size(520, 0),
+            Text = "Install the free dedicated server to download mods. Allow about 20 GB."
         });
         location.Margin = new Padding(3, 4, 3, 12);
         setup.Controls.Add(location);
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
         buttons.Controls.Add(install);
         buttons.Controls.Add(browse);
+        buttons.Controls.Add(continueWithoutEngine);
+        continueWithoutEngine.Click += async (sender, args) => await OpenDashboardAsync();
         setup.Controls.Add(buttons);
         var progressPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         progressPanel.Controls.Add(setupStatus);
@@ -269,13 +273,15 @@ internal sealed class DownloadWindow : Form
         location.Text = engine != null && engine == steamEngine
             ? "Downloader data: " + root + Environment.NewLine + "Steam dedicated server found: " + Path.GetDirectoryName(engine)
             : root;
-        install.Text = EngineInstalled() ? "Open downloader" : "Install engine";
+        bool engineInstalled = EngineInstalled();
+        install.Text = engineInstalled ? "Open downloader" : "Install engine";
+        continueWithoutEngine.Visible = !engineInstalled;
     }
 
     private async Task InstallEngineAsync()
     {
         installing = true;
-        install.Enabled = browse.Enabled = false;
+        install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = false;
         install.Text = "Installing…";
         setupDetails.Hide();
         setupProgress.Value = 0;
@@ -313,7 +319,7 @@ internal sealed class DownloadWindow : Form
             finally
             {
                 installing = false;
-                install.Enabled = browse.Enabled = true;
+                install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = true;
                 RefreshSetupLocation();
             }
         }
@@ -363,7 +369,7 @@ internal sealed class DownloadWindow : Form
     }
     private async Task OpenDashboardAsync()
     {
-        install.Enabled = browse.Enabled = false;
+        install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = false;
         setup.Hide();
         view = new WebView2 { Dock = DockStyle.Fill };
         content.Controls.Add(view);
@@ -403,7 +409,7 @@ internal sealed class DownloadWindow : Form
             PowerShellHost.Log(error.ToString());
             view.Dispose();
             setup.Show();
-            install.Enabled = browse.Enabled = true;
+            install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = true;
             string guidance = error is WebView2RuntimeNotFoundException
                 ? "Install Microsoft Edge WebView2 Runtime, then reopen the downloader."
                 : "The downloader could not open. " + error.Message;

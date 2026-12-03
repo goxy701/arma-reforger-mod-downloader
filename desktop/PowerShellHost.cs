@@ -25,7 +25,7 @@ internal sealed class PowerShellHost : IDisposable
     {
         // A read-only worker serves status while the action worker is busy.
         var info = StartInfo(runtime, root, "download-web.ps1", readOnly ? "-Desktop -ReadOnly" : "-Desktop");
-        info.EnvironmentVariables["RFMM_ENGINE_EXE"] = engine;
+        info.EnvironmentVariables["RFMM_ENGINE_EXE"] = engine ?? String.Empty;
         info.EnvironmentVariables["RFMM_DESKTOP_SESSION_TOKEN"] = sessionToken;
         using (var owner = Process.GetCurrentProcess()) info.EnvironmentVariables["RFMM_DESKTOP_OWNER_PID"] = owner.Id.ToString();
         info.RedirectStandardInput = true;

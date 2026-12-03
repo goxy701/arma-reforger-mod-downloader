@@ -129,6 +129,7 @@ sys.exit(3)
         setup.install_engine(str(steamcmd))
     if (app.ENGINE.parent / "attempts.txt").read_text() != "2" or not os.access(app.ENGINE, os.X_OK):
         raise SystemExit("SteamCMD did not retry setup and report the installed engine.")
+    app.ENGINE.unlink()
 
     # Discover a native Steam engine in a second library before installing another copy.
     profile = Path(fixture) / "user"
@@ -219,10 +220,8 @@ sys.exit(3)
         observed = "The WebView has not evaluated a document yet."
 
         def do_activate(self):
-            # A server installed while setup is open must take the place of setup.
-            with patch.object(app, "find_engine", return_value=None):
-                super().do_activate()
-            self.install.clicked()
+            super().do_activate()
+            self.continue_without_engine.clicked()
 
         def open_dashboard(self):
             super().open_dashboard()
@@ -355,8 +354,8 @@ sys.exit(3)
                           probe.finished = true;
                         }
                       }, 150);
-                      async function waitFor(selector,expectedText) {
-                        for (let attempt = 0; attempt < 80; attempt++) {
+                      async function waitFor(selector,expectedText,attempts=80) {
+                        for (let attempt = 0; attempt < attempts; attempt++) {
                           const element = document.querySelector(selector);
                           if (element && (!expectedText || element.textContent.includes(expectedText))) return element;
                           await new Promise(resolve => setTimeout(resolve, 75));
@@ -365,6 +364,13 @@ sys.exit(3)
                         throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
+                        const start = await post('start');
+                        if (!start?.error?.includes('choose Install engine') || !LAST.queue.some(mod => mod.id === 'ABCDEF0123456789')) {
+                          throw new Error('Starting without an engine must warn and preserve the queue.');
+                        }
+                        const notice = await waitFor('#sayNotice:not([hidden])', 'Install engine');
+                        notice.querySelector('button').click();
+                        if (!notice.hidden) throw new Error('Dismiss did not hide the warning.');
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
                         (await waitFor('[data-action="check-app-update"]:not([hidden])')).click();
@@ -533,6 +539,10 @@ sys.exit(3)
                             !document.getElementById('steamDownloadArgument').value.includes('Other drive')) {
                           throw new Error('Changing the folder must preserve this session and show the Steam option.');
                         }
+                        say('Test notification');
+                        const timerStart = performance.now();
+                        await waitFor('#sayNotice[hidden]', null, 160);
+                        if (performance.now() - timerStart < 10000) throw new Error('Notification dismissed too early.');
                       }
                     })()
                 """, -1, None, app.ORIGIN, None, None, None)
@@ -583,6 +593,7 @@ sys.exit(3)
     picker.run.return_value = app.Gtk.ResponseType.ACCEPT
     picker.get_filename.return_value = str(destination)
     with patch.object(app, "find_app_update", return_value=None), \
+         patch.object(app, "find_engine", return_value=None), \
          patch.object(app.Gtk.FileChooserNative, "new", return_value=picker), \
          patch.object(app.Gio.AppInfo, "launch_default_for_uri", return_value=True) as launch:
         test.run([sys.argv[0]])
