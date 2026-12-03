@@ -539,7 +539,15 @@ sys.exit(3)
                         document.querySelector('#srv [data-action="server-details"]').click();
                         await waitFor('#historyPlot canvas');
                         document.getElementById('inspection').close();
-                        tracked.querySelector('[data-action="preset-from-server"]').click();
+                        tracked.querySelector('[data-action="lock-server-mod-list"]').click();
+                        const unlock=await waitFor('#srv [data-action="lock-server-mod-list"][aria-pressed="true"]', 'Unlock mod list');
+                        if(unlock.closest('details').querySelector('[data-action="delete-server-mod-list"]')) throw new Error('Locked server shows delete action.');
+                        unlock.click();
+                        const deleteList=await waitFor('#srv [data-action="delete-server-mod-list"]');
+                        deleteList.click();
+                        await waitFor('#confirmAction[open] #confirmTitle','Delete server mod list?');
+                        document.querySelector('#confirmAction [value="cancel"]').click();
+                        deleteList.closest('details').querySelector('[data-action="preset-from-server"]').click();
                         await waitFor('#presetNameDialog[open] #presetCreate select[name="server"] option[value="' + serverId + '"]');
                         const create=document.getElementById('presetCreate');
                         for(let attempt=0; attempt<80 && create.querySelector('button').disabled; attempt++){

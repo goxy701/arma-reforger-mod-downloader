@@ -144,7 +144,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
+$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
 $script:modUpdateJob = $null
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
@@ -355,7 +355,7 @@ function Invoke-DashboardRequest($ctx) {
             @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = [bool]($mod.id -and $have.ContainsKey($mod.id)); have = (Test-InstalledServerMod $mod $have) }
           })
           [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
-                             changed = $s.changed; haveCount = @($mods | Where-Object { $_.have }).Count } })
+                             changed = $s.changed; modListLocked = ($s.modListLocked -eq $true); haveCount = @($mods | Where-Object { $_.have }).Count } })
         $b = [Text.Encoding]::UTF8.GetBytes((@{ servers = $rows } | ConvertTo-Json -Depth 6 -Compress))
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
@@ -504,6 +504,12 @@ function Invoke-DashboardRequest($ctx) {
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
       }
+      '/lock-server-mod-list' {
+        $locked = $ctx.Request.QueryString['locked']
+        if ($locked -notin 'true','false') { throw 'Choose whether to lock or unlock the list.' }
+        $msg = Set-ServerModListLock $ctx.Request.QueryString['id'] ($locked -eq 'true')
+      }
+      '/delete-server-mod-list' { $msg = Remove-ServerModList $ctx.Request.QueryString['id'] }
       '/remove-server'   { $msg = Invoke-RemoveServer  $ctx.Request.QueryString['id']; Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Yellow }
       default   {
         $ctx.Response.StatusCode = 404

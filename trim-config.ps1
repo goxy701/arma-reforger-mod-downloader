@@ -45,27 +45,33 @@ try {
   $reFile = Join-Path $Data 'redownload.json'
   $re = Read-Json $reFile ([pscustomobject]@{})
   $now = Get-Date
-  foreach ($m in $left) {
-    $mid = Test-ModId $m.modId
-    if (-not $mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
-    $d = Get-ChildItem $addons -Directory -Filter "*_$mid" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $d -or $m.version) { continue }  # the engine updates pinned revisions in place
-    if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
-    # Allow one cleanup attempt per mod every 30 minutes.
-    $last = $re.PSObject.Properties[$mid]
-    if ($last -and $last.Value) {
-      $at = [datetime]::MinValue
-      if ([datetime]::TryParse([string]$last.Value, [ref]$at) -and ($now - $at).TotalMinutes -lt 30) {
-        "kept a partial (already re-downloaded less than 30 min ago): $($d.Name)"
-        continue
+  $mutex = Lock-WorkshopState $Data
+  try {
+    $servers = (Read-Json (Join-Path $Data 'batch1-servers.json') $null).servers
+    $protected = Get-LockedServerModIds $servers
+    foreach ($m in $left) {
+      $mid = Test-ModId $m.modId
+      if (-not $mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
+      if ($protected.ContainsKey($mid)) { continue }
+      $d = Get-ChildItem $addons -Directory -Filter "*_$mid" -ErrorAction SilentlyContinue | Select-Object -First 1
+      if (-not $d -or $m.version) { continue }  # the engine updates pinned revisions in place
+      if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
+      # Allow one cleanup attempt per mod every 30 minutes.
+      $last = $re.PSObject.Properties[$mid]
+      if ($last -and $last.Value) {
+        $at = [datetime]::MinValue
+        if ([datetime]::TryParse([string]$last.Value, [ref]$at) -and ($now - $at).TotalMinutes -lt 30) {
+          "kept a partial (already re-downloaded less than 30 min ago): $($d.Name)"
+          continue
+        }
+      }
+      Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath $d.FullName)) {
+        $re | Add-Member -NotePropertyName $mid -NotePropertyValue ($now.ToString('s')) -Force
+        "deleted unusable partial (the engine would have skipped it): $($d.Name)"
       }
     }
-    Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    if (-not (Test-Path -LiteralPath $d.FullName)) {
-      $re | Add-Member -NotePropertyName $mid -NotePropertyValue ($now.ToString('s')) -Force
-      "deleted unusable partial (the engine would have skipped it): $($d.Name)"
-    }
-  }
+  } finally { Unlock-WorkshopState $mutex }
   # Prune cleanup records older than a day.
   foreach ($p in @($re.PSObject.Properties)) {
     $at = [datetime]::MinValue

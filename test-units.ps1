@@ -1130,6 +1130,58 @@ Write-Host 'server browser latency'
   $fallback = Get-Browse @{ sort = 'ping' }
   Check 'missing ping measurements fall back to player order' ($fallback.servers[0].players -eq 27)
 }
+Write-Host 'server lock and deletion'
+& {
+  $Data = Join-Path $tmp 'locked-server-lists'
+  $Addons = Join-Path $Data 'addons'
+  $Cfg = Join-Path $Data 'queue.json'
+  $ServersPath = Join-Path $Data 'servers.json'
+  $null = [IO.Directory]::CreateDirectory($Addons)
+  $protected = 'ABCDEF0123456789'
+  $exclusive = 'AAAABBBBCCCCDDDD'
+  $unrelated = 'EEEEFFFF00001111'
+  $lockedId = '11111111-1111-1111-1111-111111111111'
+  $deleteId = '22222222-2222-2222-2222-222222222222'
+  $savedList = $script:serverList
+  try {
+    function Get-EngineProcesses {}
+    function Assert-ReforgerClientClosed {}
+    function Get-ServerModsToQueue($Mods, [switch]$PreferRequestedVersion) { $Mods }
+    function Get-DS { param([switch]$Fresh) ,@() }
+    function Stop-DS {}
+    function Get-StartNote {}
+    foreach ($id in $protected,$exclusive,$unrelated) {
+      $null = [IO.Directory]::CreateDirectory((Join-Path $Addons "Mod_$id"))
+    }
+    Save-TrackedServers @(
+      [pscustomobject]@{ id = $lockedId; name = 'Keep'; mods = @(@{ id = $protected; name = 'Shared' }) },
+      [pscustomobject]@{ id = $deleteId; name = 'Delete'; mods = @(@{ id = $protected; name = 'Shared' }, @{ id = $exclusive; name = 'Exclusive' }) }
+    )
+    Save-Json @{ game = @{ mods = @(@{ modId = $unrelated }, @{ modId = $protected }, @{ modId = $exclusive }) } } $Cfg
+    $before = Get-QueueRevision
+    $null = Invoke-QueueServer $deleteId
+    Check 'queue first invalidates old jobs even when it only reorders the queue' (
+      (Get-QueueRevision) -ne $before -and ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$exclusive,$unrelated")
+    $null = Set-ServerModListLock $lockedId $true
+    Check 'the server lock survives a disk read' ([bool]((Read-TrackedServers | Where-Object id -eq $lockedId).modListLocked))
+    $blocked = $false
+    try { $null = Remove-ServerModList $lockedId } catch { $blocked = $_.Exception.Message -match 'Unlock' }
+    Check 'a locked server cannot be deleted directly' $blocked
+    $null = Remove-ServerModList $deleteId
+    Check 'deletion keeps a shared locked mod and an unrelated mod on disk' (
+      [IO.Directory]::Exists((Join-Path $Addons "Mod_$protected")) -and
+      [IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")) -and
+      ![IO.Directory]::Exists((Join-Path $Addons "Mod_$exclusive")))
+    Check 'deletion removes only the unprotected mod from the queue and untracks the deleted list' (
+      ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$unrelated" -and @(Read-TrackedServers).id -eq $lockedId)
+    $null = Invoke-CancelDownloads
+    Check 'cancelling downloads keeps incomplete files protected by a locked list' (
+      [IO.Directory]::Exists((Join-Path $Addons "Mod_$protected")))
+  } finally {
+    $script:serverList = $savedList
+    Remove-Item -LiteralPath $Data -Recurse -Force
+  }
+}
 $env:RFMM_GAME_PROFILE = $originalGameProfile
 $env:RFMM_DOWNLOAD_ROOT = $originalDownloadRoot
 if ($fail) { "units: $fail failed"; exit 1 } else { 'units: OK' }

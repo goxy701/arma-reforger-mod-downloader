@@ -768,13 +768,17 @@ function renderSrv(D,A,B){
   return '<details class="library-row" data-server="'+escAttr(v.id)+'"'+(expanded.has(String(v.id))?' open':'')+'><summary><b>'+esc(v.name)+'</b> <span class="dim">'+
    (v.mods.length?done+' / '+v.mods.length+' on disk'+(wrongVersion?' · '+wrongVersion+' need the server version':''):'Vanilla')+'</span>'+
    '<span class="subline" data-library-scenario>'+esc(scenario||'')+'</span>'+
+   (v.modListLocked?'<span class="subline">Mod list locked</span>':'')+
    (v.changed?'<span class="warn subline">Mod list changed +' +Number(v.changed.added)+' −'+Number(v.changed.removed)+'</span>':'')+
    '</summary><div class="library-preview" role="status"></div><div class="library-actions">'+
    (desktopTransport?actionButton('Join','join-server',v.id,'mini primary'):'')+
    actionButton('Player history & live mods','server-details',v.id)+
    (v.mods.length?actionButton('Update mods','update',v.id,'mini','data-scope="server"')+actionButton('Queue first','queue-server',v.id)+actionButton('Make game preset','preset',v.id):'')+
    actionButton('Copy to custom preset','preset-from-server',v.id)+
-   actionButton('Refresh','refresh-one',v.id)+actionButton('Remove','remove-server',v.id)+'</div><ul>'+
+   actionButton(v.modListLocked?'Unlock mod list':'Lock mod list','lock-server-mod-list',v.id,'mini',
+    'aria-pressed="'+!!v.modListLocked+'"')+
+   (v.modListLocked?'':actionButton('Refresh','refresh-one',v.id)+actionButton('Remove','remove-server',v.id)+
+    actionButton('Delete mod list…','delete-server-mod-list',v.id,'mini bad'))+'</div><ul>'+
    v.mods.map(m=>{
     const t=ready(m)?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
     const s2=B[m.id]!=null?sz(B[m.id]):(m.e>0?sz(m.e):'');
@@ -1570,6 +1574,26 @@ async function refreshOne(id,ev){
  if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
  await tick();
 }
+async function changeServerModList(action,id,button){
+ const deleting=action==='delete-server-mod-list';
+ if(deleting&&!await confirmAction('Delete server mod list?',
+   'This removes the server, its queued mods and its addon folders from the current download location. Mods shared with locked lists stay. Close the game and pause downloads first.',
+   'Delete mod list'))return;
+ const lock=button.getAttribute('aria-pressed')!=='true';
+ button.disabled=true;
+ try{
+  const result=await post(action+'?id='+encodeURIComponent(id)+(deleting?'':'&locked='+lock));
+  if(result&&!result.error){
+   libraryPreviews.delete(id);
+   SRVAt=0;
+   await loadSrv();
+   refreshTrackedRows();
+   if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
+   if(deleting)document.getElementById('fs').focus();
+   else document.querySelector('#srv [data-action="lock-server-mod-list"][data-id="'+CSS.escape(id)+'"]')?.focus();
+  }
+ }finally{button.disabled=false;}
+}
 async function removeSrv(id,ev){
  ev.stopPropagation();
  if(!await confirmAction('Remove tracked server?', 'Queued and installed mods stay where they are.', 'Remove server'))return;
@@ -1958,7 +1982,7 @@ function queueControls(status){
 const actionLabels={start:'Starting downloads…',pause:'Pausing…','clear-queue':'Clearing queue…','resume-all':'Queueing missing server mods…',verify:'Verifying mods…','cancel-downloads':'Cancelling downloads…'};
 async function act(w){
  if(w==='clear-queue'&&!await confirmAction('Clear download queue?', 'Partial files and installed mods stay on disk.', 'Clear queue'))return;
- if(w==='cancel-downloads'&&!await confirmAction('Cancel downloads?', 'This clears the queue and deletes partial downloads. Installed mods stay on disk.', 'Cancel downloads'))return;
+ if(w==='cancel-downloads'&&!await confirmAction('Cancel downloads?', 'This clears the queue and deletes partial downloads. Installed mods and mods protected by locked lists stay on disk.', 'Cancel downloads'))return;
  busyAction=true;
  queueControls(queueStatus);
  say(actionLabels[w]);
@@ -2047,6 +2071,8 @@ document.addEventListener('click',event=>{
   case 'refresh-one': return refreshOne(id,event);
   case 'reload-library': SRVAt=0;return loadSrv();
   case 'remove-server': return removeSrv(id,event);
+  case 'lock-server-mod-list':
+  case 'delete-server-mod-list': return changeServerModList(action,id,button);
   case 'add-server': return addSrv(id,event);
   case 'add-mod': return addMod(id,button);
   case 'show-queued-mod':

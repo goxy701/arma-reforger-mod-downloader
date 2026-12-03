@@ -1010,10 +1010,10 @@ function Invoke-QueueServer([string]$Id) {
       })
       $rest = @($cfg.game.mods | Where-Object { $_.modId -notin $firstIds })
       $cfg.game.mods = @($priority + $rest)
-      if ($priority | Where-Object { $_.version -and $existing.ContainsKey($_.modId) -and
-          $existing[$_.modId].version -ne $_.version } | Select-Object -First 1) { Reset-QueueRevision }
       $rest.Count
     } $Cfg
+    # Background refreshes and update checks must not apply an older queue snapshot.
+    Reset-QueueRevision
     $note = Get-StartNote
     "Queued $($first.Count) missing mods from '$name' ahead of $restCount others$note."
   } finally { $ctl.ReleaseMutex() }
@@ -1508,8 +1508,10 @@ function Invoke-AddServer([string]$Id) {
       [PSCustomObject]@{ id = $_.id; name = $_.name; version = $_.version; e = [double]$_.size } }) }
   $mutex = Lock-WorkshopState $Data
   try {
-    $current = @(Read-TrackedServers | Where-Object id -ne $Id)
-    Save-TrackedServers ($current + $server)
+    $current = @(Read-TrackedServers)
+    $previous = $current | Where-Object id -eq $Id | Select-Object -First 1
+    if ($previous.modListLocked -eq $true) { return 'This server mod list is locked. Use Queue first in Library to queue the saved list.' }
+    Save-TrackedServers (@($current | Where-Object id -ne $Id) + $server)
   } finally { Unlock-WorkshopState $mutex }
   if ($new.Count) {
     $queueChange = Add-QueuedMods @($new | ForEach-Object { ConvertTo-ServerQueueMod $_ }) -PreferRequestedVersion
@@ -1546,8 +1548,9 @@ function Merge-ServerMods($sv, $mods, $sz) {
 }
 function Start-RefreshJob([string[]]$Ids) {
   # Fetch server lists and sizes in one background job at a time. Apply the result on the request thread.
-  $ids = @($Ids | Where-Object { $_ })
-  if (-not $ids.Count) { return @{ job = $null; msg = 'no servers to refresh' } }
+  $lockedIds = @(Read-TrackedServers | Where-Object { $_.modListLocked -eq $true } | ForEach-Object { $_.id })
+  $ids = @($Ids | Where-Object { $_ -and $_ -notin $lockedIds })
+  if (-not $ids.Count) { return @{ job = $null; msg = 'No unlocked server lists to refresh.' } }
   if ($script:refreshJob) {
     $state = [string]$script:refreshJob.job.State
     if ($state -eq 'Running' -or $state -eq 'NotStarted') {
@@ -1618,7 +1621,7 @@ function Save-RefreshState($Payload) {
     $replaceVersions = @{}
     foreach ($incoming in $Payload.servers) {
       $server = $servers | Where-Object id -eq $incoming.id | Select-Object -First 1
-      if (!$server -or $incoming.error) { continue }
+      if (!$server -or $incoming.error -or $server.modListLocked -eq $true) { continue }
       if ($incoming.name) { $server.name = $incoming.name }
       $previous = @{}
       foreach ($mod in $server.mods) { $previous[$mod.id] = [string]$mod.version }
@@ -1697,6 +1700,7 @@ function Invoke-RemoveServer([string]$Id) {
     $current = @(Read-TrackedServers)
     $server = $current | Where-Object id -eq $Id | Select-Object -First 1
     if (!$server) { throw 'server is not in the list' }
+    if ($server.modListLocked -eq $true) { throw 'Unlock this server mod list before removing it.' }
     Save-TrackedServers @($current | Where-Object id -ne $Id)
     "Removed '$($server.name)' from tracked servers."
   } finally { Unlock-WorkshopState $mutex }
@@ -1746,10 +1750,83 @@ function Test-PartialDeleteTree([IO.DirectoryInfo]$Directory) {
   $true
 }
 
+function Set-ServerModListLock([string]$Id, [bool]$Locked) {
+  $mutex = Lock-WorkshopState $Data
+  try {
+    $servers = @(Read-TrackedServers)
+    $server = $servers | Where-Object id -eq $Id | Select-Object -First 1
+    if (!$server) { throw 'Server is not in the list.' }
+    $server | Add-Member -NotePropertyName modListLocked -NotePropertyValue $Locked -Force
+    Save-TrackedServers $servers
+    if ($Locked) { 'Server mod list locked.' } else { 'Server mod list unlocked.' }
+  } finally { Unlock-WorkshopState $mutex }
+}
+
+function Remove-ServerModList([string]$Id) {
+  $ctl = Lock-Engine
+  if (!$ctl) { throw 'The downloader is busy. Try again.' }
+  try {
+    $mutex = Lock-WorkshopState $Data
+    try {
+      $servers = @(Read-TrackedServers)
+      $server = $servers | Where-Object id -eq $Id | Select-Object -First 1
+      if (!$server) { throw 'Server is not in the list.' }
+      if ($server.modListLocked -eq $true) { throw 'Unlock this server mod list before deleting it.' }
+      Assert-ReforgerClientClosed
+      if (Get-EngineProcesses) { throw 'Pause downloads and close any dedicated server before deleting mods.' }
+      $protected = Get-LockedServerModIds $servers
+      $targets = @{}
+      $kept = 0
+      foreach ($modId in @($server.mods | ForEach-Object { Test-ModId $_.id } | Sort-Object -Unique)) {
+        if (!$modId) { continue }
+        if ($protected.ContainsKey($modId)) { $kept++ }
+        else { $targets[$modId] = $true }
+      }
+
+      # Validate the entire deletion plan before changing the queue or touching files.
+      for ($ancestor = [IO.DirectoryInfo]::new($Addons); $ancestor; $ancestor = $ancestor.Parent) {
+        $item = Get-Item -LiteralPath $ancestor.FullName -Force -ErrorAction SilentlyContinue
+        if ($item -and (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+          throw 'Mods can only be deleted from a regular addons folder with no linked parent.'
+        }
+      }
+      $folders = @(foreach ($folder in (Get-AddonDirectories $Addons)) {
+        if ($folder.Name -notmatch '_([0-9a-f]{16})$' -or !$targets.ContainsKey($Matches[1])) { continue }
+        if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder contains a link. No mods were deleted.' }
+        $folder
+      })
+      Update-Cfg {
+        param($cfg)
+        $cfg.game.mods = @($cfg.game.mods | Where-Object { !$_.modId -or !$targets.ContainsKey($_.modId) })
+      } $Cfg | Out-Null
+      Reset-QueueRevision
+      $removed = 0
+      try {
+        foreach ($folder in $folders) {
+          if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder changed during deletion.' }
+          Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
+          $removed++
+        }
+      } catch {
+        throw "Removed $removed addon folders before deletion stopped. The server is still tracked. $($_.Exception.Message)"
+      } finally {
+        $script:dirCacheAt = $script:haveAt = $script:clCacheAt = $script:clBytesAt = [datetime]::MinValue
+        $script:exactCache = @{}
+        Remove-Item -LiteralPath (Join-Path $Data 'verify.json') -Force -ErrorAction SilentlyContinue
+      }
+      Save-TrackedServers @($servers | Where-Object id -ne $Id)
+      "Deleted the server mod list and $removed addon folders. Kept $kept mods protected by locked server lists."
+    } finally { Unlock-WorkshopState $mutex }
+  } finally { $ctl.ReleaseMutex() }
+}
+
 function Invoke-CancelDownloads {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try cancelling again.' }
+  $mutex = $null
   try {
+    $mutex = Lock-WorkshopState $Data
+    $protected = Get-LockedServerModIds @(Read-TrackedServers)
     $tracked = @{}
     $preservePackages = @{}
     $queuedVersions = @{}
@@ -1796,7 +1873,7 @@ function Invoke-CancelDownloads {
     foreach ($folder in Get-ChildItem -LiteralPath $root.FullName -Directory -Force) {
       if ($folder.Name -notmatch '_([a-fA-F0-9]{16})$') { continue }
       $id = $Matches[1]
-      if (!$tracked.ContainsKey($id) -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      if ($protected.ContainsKey($id) -or !$tracked.ContainsKey($id) -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
       $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName $folder.LastWriteTime)
       $metadata = Join-Path $folder.FullName 'meta'
       if (!$keepPackage -and (Test-Path -LiteralPath $metadata)) {
@@ -1825,7 +1902,10 @@ function Invoke-CancelDownloads {
     $message = if ($removed) { "Downloads cancelled. Removed $removed partial downloads." } else { 'Downloads cancelled.' }
     if ($failed) { $message += " Couldn't remove $failed partial downloads." }
     $message
-  } finally { $ctl.ReleaseMutex() }
+  } finally {
+    if ($mutex) { Unlock-WorkshopState $mutex }
+    $ctl.ReleaseMutex()
+  }
 }
 function Invoke-ResumeAll {
   $want = [ordered]@{}

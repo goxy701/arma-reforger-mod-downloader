@@ -392,6 +392,18 @@ function Get-WorkshopFailures($Lines, [int]$From = 0, $Current = $null) {
   @{ counts = $counts; current = $Current; next = $all.Count }
 }
 
+function Get-LockedServerModIds($Servers) {
+  $protected = @{}
+  foreach ($server in $Servers) {
+    if ($server.modListLocked -ne $true) { continue }
+    foreach ($mod in $server.mods) {
+      $id = Test-ModId $mod.id
+      if ($id) { $protected[$id] = $true }
+    }
+  }
+  $protected
+}
+
 function Get-AddonPackageFiles([string]$Path) {
   $metadata = [IO.File]::ReadAllText([IO.Path]::Combine($Path, 'meta')) | ConvertFrom-Json -ErrorAction Stop
   $versions = @($metadata.meta.versions)
