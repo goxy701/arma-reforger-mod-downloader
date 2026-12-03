@@ -102,11 +102,6 @@ while ($listener.IsListening) {
       $body = @{ meta = @{ totalMods = 17; totalPages = 2; currentPage = 2 }; data = @(
         @{ id = $fx.mods[0].id; name = $fx.mods[0].name; tags = @('WEAPONS','TERRAINS'); subscriberCount = 20 }
       ) } | ConvertTo-Json -Depth 5
-    } elseif ($path -eq '/v2/mods' -and $query['sort'] -eq 'recently-updated') {
-      $body = @{ meta = @{ totalPages = 1 }; data = @(
-        @{ id = 'AAAAAAAAAAAAAAA1'; name = 'Alpha'; version = '2.1.0'; size = 1048576 },
-        @{ id = 'EEEEEEEEEEEEEEEE'; name = 'Not installed'; version = '3.0.0'; size = 50 }
-      ) } | ConvertTo-Json -Depth 5
     } elseif ($path -eq '/v2/mods' -or $path -eq '/v2/mods/') {
       $body = @{ meta = @{ totalMods = $fx.mods.Count; totalPages = 1 }; data = @($fx.mods) } | ConvertTo-Json -Depth 5
     } elseif ($path -eq "/v2/mods/$($fx.mods[0].id)/versions/2.0.0") {
@@ -226,6 +221,9 @@ function QueueIds { @((Cfg).game.mods | ForEach-Object { $_.modId }) }
 
 # a token from a previous run must be ignored by the read-only worker
 Set-Content (Join-Path $data 'desktop-token.json') (@{ token = 'stale-token'; written = ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 3600) } | ConvertTo-Json)
+$legacyBatch = Join-Path $data 'mod-update-batch.json'
+Save-Json @{ updates = @(@{ modId = '9999999999999999'; version = '2.0.0' }) } $legacyBatch
+Save-Json @{ game = @{ name = 'Test'; scenarioId = 'Fixture'; mods = @(@{ modId = '9999999999999999'; name = 'Old update'; version = '2.0.0' }) } } $configFile
 $script:read = Start-Worker '-ReadOnly'
 $script:main = Start-Worker ''   # started after the read-only worker on purpose: it must still share the token
 Start-Sleep -Milliseconds 2000
@@ -243,6 +241,8 @@ if (-not $status.json) { "  [debug] main exited=$($script:main.HasExited) err=$(
 "== surface"
 Check 'the page is served' ((Ask $main '/').body -match 'Downloads')
 Check 'status has the fields the page needs' ($status.status -eq 200 -and $null -ne $status.json.queue -and $status.json.recentRev)
+Check 'opening the app retires old update entries before downloads start' (@(QueueIds).Count -eq 0 -and
+  $status.json.queueRevision -and (Read-Json $legacyBatch $null).retired)
 Check 'status does not ship the completed list' ($null -eq $status.json.PSObject.Properties['recent'])
 $completed = Ask $read '/completed'
 for ($i = 0; $i -lt 20; $i++) {
@@ -456,56 +456,10 @@ try {
     $live.onDiskCount -eq 3 -and $live.haveCount -eq 2)
 } finally { [IO.File]::WriteAllText($betaMeta, $originalBeta) }
 
-"== updates"
-"  (clear the queue first so a queued server mod cannot hide the update)"
-$null = Ask $main "/clear-queue?t=$tok" 'POST'
-$auto = Ask $main "/update-mods?scope=all&check=1&auto=1&t=$tok" 'POST'
-Check 'a stale dashboard cannot launch an automatic update check' ($auto.status -eq 400 -and
-  !(Test-Path -LiteralPath (Join-Path $data 'update-progress.json')))
-$u = Ask $main "/update-mods?scope=tracked&t=$tok" 'POST'
-Check 'the update check starts' ($u.status -eq 200) $u.body
-$sawProgress = $false; $upDone = $false
-for ($i = 0; $i -lt 120; $i++) {
-  Start-Sleep -Milliseconds 500
-  $st = Ask $read '/status'
-  if ($st.json.modUpdateProgress -and $st.json.modUpdateProgress.total -ge 1) { $sawProgress = $true }
-  if ($st.json.modUpdateProgress.phase -eq 'done' -and $sawProgress) { $upDone = $true; break }
+"== retired mod update actions"
+foreach ($route in 'update-mods','apply-mod-updates','cancel-mod-updates','available-mod-updates') {
+  Check "the retired mod update route /$route is unavailable" ((Ask $main "/${route}?t=$tok" 'POST').status -eq 404)
 }
-Check 'the update check reports progress through the read-only worker' ($sawProgress)
-Check 'the update check finishes' ($upDone)
-  $updEntry = @((Cfg).game.mods | Where-Object { $_.modId -eq 'AAAAAAAAAAAAAAA2' -and $_.version -eq '1.1.0' }).Count
-Check 'a newer Workshop version is queued with its version' ($updEntry -eq 1)
-Check 'the update result is shown' ([bool]$st.json.modUpdate) $st.json.modUpdate
-Check 'cancel updates removes the pending batch' ((Ask $main "/cancel-mod-updates?t=$tok" 'POST').status -eq 200)
-
-$manualCheck = Ask $main "/update-mods?scope=all&check=1&t=$tok" 'POST'
-Check 'manual update detection starts without queueing mods' ($manualCheck.status -eq 200 -and @(QueueIds).Count -eq 0)
-$preview = $null
-for ($i = 0; $i -lt 60; $i++) {
-  Start-Sleep -Milliseconds 250
-  $preview = Ask $main '/available-mod-updates'
-  if ($preview.json.updates.modId -contains 'AAAAAAAAAAAAAAA1') { break }
-}
-Check 'recent catalog exposes an installed mod update before the check changes any queue entries' (
-  @($preview.json.updates | Where-Object { $_.modId -eq 'AAAAAAAAAAAAAAA1' -and $_.version -eq '2.1.0' }).Count -eq 1 -and
-  @($preview.json.updates | Where-Object modId -eq 'EEEEEEEEEEEEEEEE').Count -eq 0 -and @(QueueIds).Count -eq 0) $preview.body
-Check 'applying detected updates requires the action token' ((Ask $main '/apply-mod-updates' 'POST').status -eq 403)
-$one = Ask $main "/apply-mod-updates?id=AAAAAAAAAAAAAAA1&t=$tok" 'POST'
-Check 'an individual detection can be queued without the other updates' (
-  $one.status -eq 200 -and @((Cfg).game.mods).Count -eq 1 -and (Cfg).game.mods[0].version -eq '2.1.0') $one.body
-for ($i = 0; $i -lt 60; $i++) {
-  $st = Ask $read '/status'
-  if ($st.json.modUpdateProgress.phase -eq 'done' -and $st.json.modUpdatesRevision) { break }
-  Start-Sleep -Milliseconds 250
-}
-$preview = Ask $main '/available-mod-updates'
-Check 'detail lookup finds an update missing from the recent catalog' (
-  @($preview.json.updates | Where-Object { $_.modId -eq 'AAAAAAAAAAAAAAA2' -and $_.version -eq '1.1.0' }).Count -eq 1) $preview.body
-$all = Ask $main "/apply-mod-updates?t=$tok" 'POST'
-Check 'update all appends the remaining update without duplicating the first' (
-  $all.status -eq 200 -and @((Cfg).game.mods).Count -eq 2 -and (QueueIds) -contains 'AAAAAAAAAAAAAAA2') $all.body
-$cancelAgain = Ask $main "/cancel-mod-updates?t=$tok" 'POST'
-Check 'cancelling clears updates applied in separate requests' ($cancelAgain.status -eq 200 -and @(QueueIds).Count -eq 0)
 
 "== cancel downloads"
 $partialId = 'AAAAAAAAAAAAAAA3'

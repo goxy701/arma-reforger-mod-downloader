@@ -27,90 +27,34 @@ function Reset-QueueRevision {
   # Background checks started before a queue edit cannot undo that edit.
   Save-AtomicText (Join-Path $Data 'queue-revision.txt') ([guid]::NewGuid().ToString('N'))
 }
-function Get-PendingModUpdates($Queue) {
-  $batch = Read-Json (Join-Path $Data 'mod-update-batch.json') $null
-  $targets = @{}
-  foreach ($update in $batch.updates) { $targets[$update.modId] = $update.version }
-  $Queue | Where-Object { $_.version -and $targets[$_.id] -eq $_.version }
-}
-function Get-InstalledModsForUpdate([string[]]$Ids, [switch]$All) {
-  $installed = @{}
-  $wanted = @{}
-  foreach ($id in $Ids) { $wanted[$id] = $true }
-  foreach ($dir in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    if ($dir.Name -notmatch '_([a-f0-9]{16})$') { continue }
-    $id = $Matches[1].ToUpperInvariant()
-    if (($All -or $wanted.ContainsKey($id)) -and !$installed.ContainsKey($id) -and
-        (Test-AddonComplete $dir.FullName $dir.LastWriteTime)) { $installed[$id] = $dir.FullName }
-  }
-  $installed
-}
-function Add-ModUpdateBatch([hashtable]$Updates, [string]$QueueRevision) {
-  if (!$Updates.Count) { return 'No newer versions to queue.' }
-  $lock = Lock-Engine
-  if (!$lock) { throw 'Engine busy. Try again.' }
-  try {
-    if ($PSBoundParameters.ContainsKey('QueueRevision') -and $QueueRevision -ne [string](Get-QueueRevision)) {
-      return 'The queue changed during the check. No updates were queued.'
-    }
-    $queue = @((Get-Cfg).game.mods)
-    $queuedIds = @{}
-    foreach ($mod in $queue) { if ($mod.modId) { $queuedIds[$mod.modId] = $mod.version } }
-    $newUpdates = @($Updates.Values | Where-Object { !$queuedIds.ContainsKey($_.modId) })
-    if (!$newUpdates.Count) { return 'Those mods are already in the queue.' }
-    $engine = Get-DS -Fresh
-    if ($null -eq $engine) { throw 'Cannot inspect the download engine.' }
-    if (@($engine).Count) { Stop-DS | Out-Null }
-    $batchPath = Join-Path $Data 'mod-update-batch.json'
-    $batch = Read-Json $batchPath $null
-    $previous = @($batch.updates | Where-Object { $_.version -and $queuedIds[$_.modId] -eq $_.version })
-    Save-Json @{ updates = @($previous + $newUpdates) } $batchPath
-    Update-Cfg {
-      param($cfg)
-      $cfg.game.mods = @($cfg.game.mods) + $newUpdates
-    } $Cfg | Out-Null
-    $startText = try { Start-DS } catch { "Could not start: $($_.Exception.Message)" }
-    "Queued $($newUpdates.Count) updates. $startText"
-  } finally { $lock.ReleaseMutex() }
-}
-function Get-AvailableModUpdates([string]$Id) {
-  if ($Id -and !(Test-ModId $Id)) { throw 'Invalid mod ID.' }
-  $snapshot = Read-Json (Join-Path $Data 'mod-update-available.json') $null
-  $selected = @($snapshot.updates | Where-Object { (Test-ModId $_.modId) -and (!$Id -or $_.modId -eq $Id) })
-  if (!$selected.Count) { return @{} }
-  $installed = Get-InstalledModsForUpdate $selected.modId
-  $updates = @{}
-  foreach ($update in $selected) {
-    if (!$installed.ContainsKey($update.modId)) { continue }
-    $local = Get-InstalledVersion $installed[$update.modId]
-    try {
-      if ($local -and (Compare-WorkshopVersion $update.version $local) -gt 0) { $updates[$update.modId] = $update }
-    } catch { continue }
-  }
-  $updates
-}
-function Invoke-CancelModUpdates {
+function Remove-LegacyModUpdates {
+  $batchPath = Join-Path $Data 'mod-update-batch.json'
+  $batch = Read-Json $batchPath $null
+  if (!$batch -or $batch.retired) { return }
   $ctl = Lock-Engine
-  if (!$ctl) { throw 'The downloader is busy. Try cancelling again.' }
+  if (!$ctl) { throw 'Could not finish removing old mod updates. Reopen the downloader.' }
   try {
-    Reset-QueueRevision
-    $batchPath = Join-Path $Data 'mod-update-batch.json'
     $batch = Read-Json $batchPath $null
+    if (!$batch -or $batch.retired) { return }
     $targets = @{}
-    foreach ($update in $batch.updates) { $targets[$update.modId] = $update.version }
-    $pending = @((Get-Cfg).game.mods | Where-Object { $_.version -and $targets[$_.modId] -eq $_.version })
-    if ($pending.Count) {
+    foreach ($update in $batch.updates) {
+      $id = Test-ModId $update.modId
+      if ($id -and $update.version) { $targets[$id] = $update.version }
+    }
+    $isUpdate = { param($mod) $mod.modId -and $mod.version -and $targets[$mod.modId] -eq $mod.version }
+    if ((Get-Cfg).game.mods | Where-Object { & $isUpdate $_ } | Select-Object -First 1) {
       $engine = Get-DS -Fresh
-      if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try cancelling again.' }
+      if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Reopen the downloader.' }
       if (@($engine).Count) { Stop-DS | Out-Null }
       Update-Cfg {
         param($cfg)
-        $cfg.game.mods = @($cfg.game.mods | Where-Object { !$_.version -or $targets[$_.modId] -ne $_.version })
+        $cfg.game.mods = @($cfg.game.mods | Where-Object { -not (& $isUpdate $_) })
       } $Cfg | Out-Null
-      if (@($engine).Count -and @((Get-Cfg).game.mods).Count) { Start-DS | Out-Null }
+      Reset-QueueRevision
     }
-    if (Test-Path -LiteralPath $batchPath) { Remove-Item -LiteralPath $batchPath -Force }
-    'Mod updates cancelled.'
+    # Keep the old IDs so Cancel Downloads can still protect their local packages.
+    $batch | Add-Member -NotePropertyName retired -NotePropertyValue $true -Force
+    Save-Json $batch $batchPath
   } finally { $ctl.ReleaseMutex() }
 }
 function Get-SkippedNames {
@@ -413,19 +357,16 @@ function Read-StatusInventory {
         continue
       }
     }
-    $alternate = Find-CompleteAlternateAddon $dir.path
-    if ($alternate) {
-      $libraryOnly[$entry.Key] = @{ id = $entry.Key; name = $dir.name; b = [double]($alternate.package.files | Measure-Object size -Sum).Sum
-                                   version = [string]$alternate.version; mtime = $dir.mtime; libraryOnly = $true }
-    }
   }
   $default = Get-DefaultAddons $DsProfile
-  if ($default -cne $Addons) {
-    foreach ($folder in (Get-AddonDirectories $default)) {
-      if ($folder.Name -notmatch '_([0-9a-f]{16})$') { continue }
+  # Another folder for the same mod can still contain a complete copy.
+  foreach ($path in @($Addons, $default) | Select-Object -Unique) {
+    foreach ($folder in (Get-AddonDirectories $path)) {
+      if ($folder.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
       $id = $Matches[1].ToUpperInvariant()
       if ($libraryOnly.ContainsKey($id) -or $listed.ContainsKey($id)) { continue }
-      $complete = Test-AddonComplete $folder.FullName $folder.LastWriteTime
+      $mtime = if ($dirs[$id].path -ceq $folder.FullName) { $dirs[$id].mtime } else { $folder.LastWriteTime }
+      $complete = Test-AddonComplete $folder.FullName $mtime
       if ($complete -and ![IO.Directory]::Exists((Join-Path $folder.FullName 'temp'))) {
         $version = Get-InstalledVersion $folder.FullName
         try { $files = @(Get-AddonPackageFiles $folder.FullName) } catch { continue }
@@ -436,7 +377,7 @@ function Read-StatusInventory {
         $files = @($alternate.package.files)
       }
       $libraryOnly[$id] = @{ id = $id; name = ($folder.Name -replace '_[0-9a-f]{16}$', ''); version = $version
-                            b = [double]($files | Measure-Object size -Sum).Sum; mtime = $folder.LastWriteTime; libraryOnly = $true }
+                            b = [double]($files | Measure-Object size -Sum).Sum; mtime = $mtime; libraryOnly = $true }
     }
   }
   $recent.AddRange([object[]]@($libraryOnly.Values))
@@ -497,6 +438,7 @@ function Update-StatusCompletions($Inventory, $Queued, [datetime]$Now, [bool]$Ru
   }
   foreach ($id in @($candidates.Keys)) {
     $candidate = $candidates[$id]
+    $candidate.wantedVersion = $wantedVersions[$id]
     if (!$Running -and !$candidate.until) { $candidate.until = $Now.AddSeconds(15) }
     if ($candidate.until -and $Now -gt $candidate.until) {
       $candidates.Remove($id)
@@ -531,7 +473,9 @@ function Get-RecentDownloads($Inventory) {
     }
   }
   foreach ($entry in $Inventory.recent) {
-    if ($pending -and $pending.ContainsKey($entry.id) -and !$entry.libraryOnly) { continue }
+    $transfer = if ($pending) { $pending[$entry.id] }
+    if ($transfer -and !$entry.libraryOnly -and (!$transfer.wantedVersion -or
+        !$entry.version -or $transfer.wantedVersion -eq $entry.version)) { continue }
     if (!$script:fastCompleted -or !$script:fastCompleted.ContainsKey($entry.id)) { $entry }
   }
 }

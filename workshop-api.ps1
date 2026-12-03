@@ -71,38 +71,3 @@ function Invoke-WorkshopApi {
     $client.Dispose()
   }
 }
-
-function ConvertFrom-WorkshopVersion([string]$Text) {
-  if ($Text.Trim() -notmatch '^v?([0-9]+(?:\.[0-9]+){0,3})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?$') {
-    throw 'Unrecognized Workshop version.'
-  }
-  $suffix = $Matches[2]
-  $components = @($Matches[1].Split('.') + @('0', '0', '0'))
-  $core = [version]($components[0..3] -join '.')
-  @{ core = $core; suffix = $suffix }
-}
-
-function Compare-WorkshopVersion([string]$Left, [string]$Right) {
-  $a = ConvertFrom-WorkshopVersion $Left
-  $b = ConvertFrom-WorkshopVersion $Right
-  $comparison = $a.core.CompareTo($b.core)
-  if ($comparison -ne 0) { return $comparison }
-  if (!$a.suffix -or !$b.suffix) { return ([int](!$a.suffix) - [int](!$b.suffix)) }
-  $partsA = $a.suffix.Split('.')
-  $partsB = $b.suffix.Split('.')
-  for ($index = 0; $index -lt [Math]::Min($partsA.Length, $partsB.Length); $index++) {
-    $partA = $partsA[$index]
-    $partB = $partsB[$index]
-    $numericA = $partA -match '^\d+$'
-    $numericB = $partB -match '^\d+$'
-    if ($numericA -ne $numericB) { return ([int]$numericB - [int]$numericA) }
-    if ($numericA) {
-      $partA = $partA.TrimStart('0')
-      $partB = $partB.TrimStart('0')
-      if ($partA.Length -ne $partB.Length) { return $partA.Length.CompareTo($partB.Length) }
-    }
-    $comparison = [string]::CompareOrdinal($partA, $partB)
-    if ($comparison -ne 0) { return $comparison }
-  }
-  $partsA.Length.CompareTo($partsB.Length)
-}

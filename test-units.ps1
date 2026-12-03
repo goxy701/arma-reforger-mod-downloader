@@ -640,9 +640,6 @@ Write-Host 'UTF-8 Workshop responses'
   $rejected = $false
   try { $null = Get-WorkshopUri 'http://example.invalid/' } catch { $rejected = $true }
   Check 'public Workshop URLs require HTTPS' $rejected
-  Check 'a numeric pre-release suffix compares numerically' ((Compare-WorkshopVersion 'v1.2.3-beta.10' '1.2.3-beta.2') -gt 0)
-  Check 'a stable version sorts after its pre-release' ((Compare-WorkshopVersion '1.2.3' '1.2.3-rc.1') -gt 0)
-  Check 'build metadata does not change version precedence' ((Compare-WorkshopVersion '1.2.3+build.2' '1.2.3+build.1') -eq 0)
 }
 
 Write-Host 'item 8: the dependency crawl is bounded'
@@ -936,8 +933,11 @@ $script:fixtureComplete = $false
   } $Cfg | Out-Null
   Check 'a full-sized transfer still in temp stays queued' ((Get-Status).queue.Count -eq 2)
   Remove-Item -LiteralPath $tempDir
+  $script:inventory.recent = @(@{ id = 'ABCDEF0123456789'; name = 'Fixture'; b = 4; version = '1.0.0' })
   $beforeCompletion = Get-Status
   Check 'an older installed revision stays queued' ($beforeCompletion.queue.Count -eq 2)
+  $olderLibrary = @(Get-RecentDownloads (Get-StatusInventory))
+  Check 'the Library still lists the installed revision while another revision downloads' ($olderLibrary[0].version -eq '1.0.0')
   [IO.File]::WriteAllText($meta, ([IO.File]::ReadAllText($meta).Replace('1.0.0', '2.0.0')))
   $completed = Get-Status
   Check 'the next status poll counts the finished mod before the full library scan' (
@@ -979,7 +979,7 @@ Write-Host 'cancel removes tracked partials and preserves installed packages'
     Set-Content -LiteralPath (Join-Path $installed 'meta')
   '{"game":{"name":"Cancel","scenarioId":"fixture","mods":[{"modId":"AAAABBBBCCCCDDDD","name":"Incomplete","version":"1.0"},{"modId":"2222333344445555","name":"Updating","version":"2.0"},{"modId":"3333444455556666","name":"Older","version":"2.0"}]}}' |
     Set-Content -LiteralPath $Cfg
-  Save-Json @{ updates = @(@{ modId = '2222333344445555'; version = '2.0' }) } (Join-Path $Data 'mod-update-batch.json')
+  Save-Json @{ retired = $true; updates = @(@{ modId = '2222333344445555'; version = '2.0' }) } (Join-Path $Data 'mod-update-batch.json')
   $sizeMap = @{ AAAABBBBCCCCDDDD = @{}; EEEEFFFF00001111 = @{} }
   function Stop-DS { 'paused' }
   function Get-Process {}
@@ -1132,7 +1132,7 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
   $savedGameProfile = $env:RFMM_GAME_PROFILE
   $env:RFMM_GAME_PROFILE = Join-Path $tmp 'library-default'
   try {
-    $defaultMod = Join-Path (Get-DefaultAddons $DsProfile) 'GameOnly_2222222222222222'
+    $defaultMod = Join-Path (Get-DefaultAddons $DsProfile) '2222222222222222'
     [void][IO.Directory]::CreateDirectory($defaultMod)
     [IO.File]::WriteAllText((Join-Path $defaultMod 'data.pak'), 'only in game folder')
     [IO.File]::WriteAllText((Join-Path $defaultMod 'meta'), '{"meta":{"versions":[{"version":"4.0.0","package":{"files":[{"name":"data.pak","size":19}]}}]}}')
@@ -1142,7 +1142,7 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
     $alternate = $library.recent | Where-Object { $_.id -eq 'EEEEFFFF00001111' }
     Check 'the Library lists an older complete revision while the selected revision is incomplete' (
       $alternate.version -eq '1.0.0' -and !$library.installed.ContainsKey('EEEEFFFF00001111'))
-    Check 'the Library includes complete game addons alongside a custom download folder' (
+    Check 'the Library includes complete game addons stored by ID alone alongside a custom download folder' (
       $library.libraryOnly['2222222222222222'].version -eq '4.0.0' -and !$library.installed.ContainsKey('2222222222222222'))
   } finally { $env:RFMM_GAME_PROFILE = $savedGameProfile }
 }

@@ -215,7 +215,6 @@ sys.exit(3)
         probe_started = False
         screenshots_started = False
         screenshots_done = False
-        update_requests = []
         manual_app_update_checks = 0
         uninstall_prompts = []
         observed = "The WebView has not evaluated a document yet."
@@ -251,8 +250,6 @@ sys.exit(3)
                                    "body": json.dumps({"servers": rows, "total": len(rows), "pages": 1, "page": 1})})
                 self.deliver_reply(request["id"], path, request["method"], future)
                 return
-            if path.path == "/update-mods":
-                self.update_requests.append(parse_qs(path.query))
             super().handle_request(manager, message)
 
         def confirm_uninstall(self, remove_engine):
@@ -286,10 +283,6 @@ sys.exit(3)
             if probe and probe.get("finished") and not probe.get("passed"):
                 self.window.close()
             elif probe and probe.get("passed"):
-                if len(self.update_requests) != 1 or self.update_requests[0].get("check") != ["1"] or "auto" in self.update_requests[0]:
-                    self.observed += f"\nUnexpected mod update requests: {len(self.update_requests)}."
-                    self.window.close()
-                    return
                 if self.uninstall_prompts != [False, True]:
                     self.observed += "\nApp settings did not route both uninstall confirmations."
                     self.window.close()
@@ -338,6 +331,8 @@ sys.exit(3)
                       document.querySelector('#queue button').focus();
                       renderQueue([{id, name}], {});
                       probe.queueFocus = document.activeElement.dataset.id === id;
+                      renderRec(Array.from({length:401}, (_,n)=>({id:String(n), name:'Installed '+n, b:1})));
+                      probe.allInstalled = document.querySelectorAll('#rec .installed-item').length === 401;
                       renderRec([{id, name, b:1}]);
                       BR = [{id, name, players:0, maxPlayers:1, modCount:1}];
                       renderBrowse();
@@ -356,11 +351,8 @@ sys.exit(3)
                         cdnImage('https://ar-gcp-cdn.bistudio.com.attacker.invalid/image/test/file.jpg') === '' &&
                         cdnImage('https://ar-gcp-cdn.bistudio.com/image/../elsewhere') === '' &&
                         cdnImage('https://user@ar-gcp-cdn.bistudio.com/image/test/file.jpg') === '';
-                      availableUpdates = [{modId:id, name, version:'2.0.0'}];
-                      renderAvailableUpdates();
-                      probe.textOnly = ['#act','#queue','#rec','#bs','#srv','#mres','#availableUpdatesList'].every(inText);
-                      probe.updateControls = document.getElementById('applyAllUpdates').textContent === 'Update all' &&
-                          document.querySelector('#availableUpdatesList button').dataset.id === id;
+                      probe.textOnly = ['#act','#queue','#rec','#bs','#srv','#mres'].every(inText);
+                      probe.updateControlsRemoved = !document.querySelector('#checkModUpdates, #availableUpdates, [data-action="update"]');
                       probe.noInlineHandlers = ![...document.querySelectorAll('*')].some(element =>
                         [...element.attributes].some(attr => /^on[a-z]+$/i.test(attr.name)));
                       const dialog = document.getElementById('confirmAction');
@@ -375,8 +367,8 @@ sys.exit(3)
                         probe.elapsed = performance.now() - start;
                         const statusPassed = response.ok && !probe.actionDone && probe.elapsed < 1000 &&
                                        probe.textOnly && probe.noInlineHandlers && probe.confirmed && probe.speed &&
-                                       probe.sharedPoll && probe.unknownSize && probe.liveServerCount && probe.updateControls &&
-                                       probe.mediaOrigins && probe.queueFocus;
+                                       probe.sharedPoll && probe.unknownSize && probe.liveServerCount && probe.updateControlsRemoved &&
+                                       probe.mediaOrigins && probe.queueFocus && probe.allInstalled;
                         try {
                           await checkDirectory();
                           probe.passed = statusPassed;
@@ -615,9 +607,6 @@ sys.exit(3)
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','Radio loadout');
                         document.querySelector('nav a[href="#library"]').click();
-                        document.getElementById('checkModUpdates').click();
-                        await waitFor('#availableUpdatesList li', 'Field Radio');
-                        await waitFor('#modUpdate', 'Checked 1 installed mod. Found 1 update.');
                         document.querySelector('[data-action="app-settings"]').click();
                         (await waitFor('#appSettings[open] [data-action="settings-download-location"]')).click();
                         await waitFor('#downloads:not([hidden]) .transfer #downloadLocation:not([hidden])');

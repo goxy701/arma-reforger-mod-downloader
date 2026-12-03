@@ -10,8 +10,14 @@ New-Item -ItemType Junction -Path (Join-Path $profile 'addons') -Target $client 
 New-Item -ItemType File -Path (Join-Path $data 'paused.flag') | Out-Null
 $cfg = Join-Path $data 'batch1-serverconfig.json'
 @'
-{"game":{"name":"Test","scenarioId":"fixture","mods":[{"modId":"ABCDEF0123456789","name":"Sample","size":1048576}]}}
+{"game":{"name":"Test","scenarioId":"fixture","mods":[{"modId":"0011223344556677","name":"Old update","version":"2.0.0"},{"modId":"ABCDEF0123456789","name":"Sample","version":"1.0.0","size":1048576}]}}
 '@ | Set-Content -LiteralPath $cfg -Encoding UTF8
+$legacyBatch = Join-Path $data 'mod-update-batch.json'
+'{"updates":[{"modId":"0011223344556677","version":"2.0.0"},{"modId":"ABCDEF0123456789","version":"2.0.0"}]}' |
+  Set-Content -LiteralPath $legacyBatch -Encoding UTF8
+$legacyFolder = Join-Path $client 'Legacy_0011223344556677'
+[void][IO.Directory]::CreateDirectory($legacyFolder)
+[IO.File]::WriteAllText((Join-Path $legacyFolder 'keep.pak'), 'installed')
 $partial = Join-Path $client 'Sample_ABCDEF0123456789'
 New-Item -ItemType Directory $partial | Out-Null
 Set-Content -Path (Join-Path $partial 'partial.pak') -Value 'unfinished'
@@ -61,11 +67,16 @@ try {
   if (!$page.body.Contains(('Connecting to the downloader' + [char]0x2026))) {
     throw 'The desktop worker did not preserve the dashboard punctuation.'
   }
-  foreach ($id in 'failedNotice','vresNotice','modUpdateNotice','cancelModUpdates') {
+  foreach ($id in 'failedNotice','vresNotice') {
     if (!$page.body.Contains(('id="{0}"' -f $id))) { throw "The dashboard is missing $id." }
   }
   $before = (Send-Request '/status').body | ConvertFrom-Json
-  if ($before.queue.Count -ne 1 -or $before.totalB -ne 1048576 -or $before.running) { throw 'Unexpected initial queue.' }
+  $retiredBatch = Get-Content -LiteralPath $legacyBatch -Raw | ConvertFrom-Json
+  if ($before.queue.Count -ne 1 -or $before.queue[0].version -ne '1.0.0' -or $before.totalB -ne 1048576 -or $before.running -or
+      !$before.queueRevision -or !$retiredBatch.retired -or
+      [IO.File]::ReadAllText((Join-Path $legacyFolder 'keep.pak')) -ne 'installed') {
+    throw 'Retiring mod updates changed unrelated queue entries or addon files.'
+  }
   if (!$page.body.Contains('https://ko-fi.com/goranbalsic') -or $page.body -notmatch 'data:image/png;base64,iVBOR' -or !$page.body.Contains('data-action="check-app-update"') -or
       (Send-Request '/check-app-update' 'POST').status -ne 403 -or
       (Send-Request "/check-app-update?t=$($before.tok)" 'POST').status -ne 200) { throw 'The version button or support link was not available through the desktop transport.' }
@@ -109,19 +120,6 @@ try {
   $repairStatus = (Send-Request '/status').body | ConvertFrom-Json
 if ($repair.status -ne 200 -or $repairStatus.queue.Count -ne 1) {
   throw "Requeue: status=$($repair.status) queue=$($repairStatus.queue.Count) paused=$($repairStatus.paused) body=$($repair.body)"
-  }
-  '{"game":{"name":"Test","scenarioId":"fixture","mods":[{"modId":"ABCDEF0123456789","name":"Sample","version":"2.0.0"},{"modId":"0011223344556677","name":"Other"}]}}' |
-    Set-Content -LiteralPath $cfg -Encoding UTF8
-  '{"updates":[{"modId":"ABCDEF0123456789","version":"2.0.0"}]}' |
-    Set-Content -LiteralPath (Join-Path $data 'mod-update-batch.json') -Encoding UTF8
-  $updating = (Send-Request '/status').body | ConvertFrom-Json
-  if (!$updating.modUpdateCancellable) { throw 'Pending updates could not be cancelled.' }
-  $cancelled = Send-Request "/cancel-mod-updates?t=$($before.tok)" 'POST'
-  $afterCancel = (Send-Request '/status').body | ConvertFrom-Json
-  if ($cancelled.status -ne 200 -or $afterCancel.modUpdateCancellable -or
-      $afterCancel.queue.Count -ne 1 -or $afterCancel.queue[0].id -ne '0011223344556677' -or
-      $afterCancel.queueRevision -eq $updating.queueRevision -or !(Test-Path $partial)) {
-    throw "Cancelling updates changed unrelated downloads, removed files, or left the batch active: $($cancelled.body)"
   }
   Remove-Item -LiteralPath (Join-Path $data 'paused.flag') -ErrorAction SilentlyContinue
   $shutdownInfo = [Diagnostics.ProcessStartInfo]::new()

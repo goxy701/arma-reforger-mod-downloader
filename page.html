@@ -212,9 +212,6 @@ details.card:not([open]){padding-bottom:0}
 .tag{border:0;border-radius:4px;background:var(--wash);color:var(--ink);padding:2px 6px;min-height:24px;font-size:12px;overflow-wrap:anywhere}
 button.tag:hover:enabled{text-decoration:underline}
 /* Library and details */
-.library-update-tools{display:flex;column-gap:16px;row-gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.library-update-tools h3{font-size:16px}
-#availableUpdates h2{font-size:17px}
 #srv details{padding:10px 0;border-bottom:1px solid var(--line)}
 #srv details:last-child{border-bottom:0}
 .library-row .library-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
@@ -305,7 +302,6 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .shell-footer{gap:6px}
  .view{gap:12px}
  .transfer .view-links{margin-inline-start:0}
- .library-update-tools .library-controls{width:100%}
  .inspection-summary{grid-template-columns:1fr}.inspection-summary .cover{max-width:224px}
 }
 @media(max-width:340px){.shell nav a{font-size:11px;padding-inline:0}}
@@ -455,12 +451,6 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <div><div id="mstatus" class="result-head" role="status" tabindex="-1"></div><div id="mres"></div></div>
  <div id="mpager" class="pager" aria-label="Workshop pages"></div>
 </section><section class="view" id="library" hidden><div class="view-head"><h2>Library</h2><button data-action="open-addons" class="desktop-only" hidden>Open addons folder</button></div>
-<section class="panel library-update-tools" aria-labelledby="libraryUpdatesTitle"><h3 id="libraryUpdatesTitle">Mod updates</h3><div class="library-controls"><button id="checkModUpdates" class="primary" data-action="check-updates">Check for mod updates</button> <button data-action="update" data-scope="tracked">Update tracked servers&rsquo; mods</button> <button id="cancelModUpdates" data-action="cancel-updates" hidden>Cancel updates</button></div></section>
-<div class="notice" id="modUpdateNotice" hidden><span role="status" id="modUpdate" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="modUpdate">Dismiss</button></div>
-<section class="card panel" id="availableUpdates" aria-labelledby="availableUpdatesTitle" hidden>
- <div class="row"><h2 id="availableUpdatesTitle">Available updates <span id="availableUpdatesCount" class="dim"></span></h2><button id="applyAllUpdates" data-action="apply-updates">Update all</button></div>
- <ul id="availableUpdatesList"></ul>
-</section>
 <div class="library-folders">
 <details class="card wide" open><summary><h2>Tracked servers <span id="srvcount" class="dim"></span></h2></summary>
  <div class="library-controls"><input class="f" id="fs" type="search" aria-label="Filter tracked servers" placeholder="Filter tracked servers" data-filter="srv"><button class="mini" data-action="refresh-servers">Refresh lists</button></div>
@@ -586,7 +576,6 @@ function sz(b){return b>=1073741824?(b/1073741824).toFixed(b>=107374182400?2:3)+
 function left(sec){ if(!Number.isFinite(sec)||sec<=0)return ''; if(sec<60)return Math.ceil(sec)+' sec'; const minutes=Math.ceil(sec/60); return minutes>=60?Math.floor(minutes/60)+'h '+minutes%60+'m':minutes+' min'; }
 let SRV=null,BR=null,lastKey='';
 let RECENT=[],RCREV='',loadingCompleted=false;
-let availableUpdates=[],availableRevision='',loadingUpdates=false,updatesKey='',applyingUpdates=false;
 let transferSample=null;
 let FILTER={queue:'',act:'',rec:'',srv:''},LAST=null;
 function match(name,q){ return !q || String(name).toLowerCase().indexOf(q.toLowerCase())>=0; }
@@ -639,39 +628,6 @@ async function loadCompleted(revision){
   console.debug('Completed downloads are not available yet',error);
  }finally{loadingCompleted=false;}
 }
-function renderAvailableUpdates(){
- const queued=new Set((LAST?.queue||[]).map(mod=>mod.id));
- const available=availableUpdates.filter(mod=>!queued.has(mod.modId));
- const list=document.getElementById('availableUpdatesList');
- const key=JSON.stringify(available);
- const changed=key!==updatesKey;
- if(changed){
-  updatesKey=key;
-  document.getElementById('availableUpdates').hidden=!available.length;
-  document.getElementById('availableUpdatesCount').textContent='('+available.length+')';
-  list.innerHTML=available.map(mod=>'<li class="row"><span>'+esc(mod.name||mod.modId)+' <span class="dim">v'+esc(mod.version)+'</span></span>'+
-   '<button class="mini" data-action="apply-updates" data-id="'+escAttr(mod.modId)+'" aria-label="Update '+escAttr(mod.name||mod.modId)+'">Update</button></li>').join('');
- }
- const applyAll=document.getElementById('applyAllUpdates');
- if(changed||applyAll.disabled!==applyingUpdates){
-  applyAll.disabled=applyingUpdates;
-  for(const button of list.querySelectorAll('button'))button.disabled=applyingUpdates;
- }
-}
-async function loadAvailableUpdates(revision){
- if(loadingUpdates||revision===availableRevision)return;
- loadingUpdates=true;
- try{
-  const response=await fetch('/available-mod-updates');
-  const snapshot=await response.json();
-  if(response.ok&&Array.isArray(snapshot.updates)){
-   availableUpdates=snapshot.updates;
-   availableRevision=revision;
-   renderAvailableUpdates();
-  }
- }catch(error){console.debug('Mod updates are not available yet',error);}
- finally{loadingUpdates=false;}
-}
 function renderActive(list){
   const el=document.getElementById('act');
   const shown=list.filter(a=>match(a.name,FILTER.act)||match(a.id,FILTER.act));
@@ -716,14 +672,16 @@ function renderQueue(queue,A){
    (button||document.getElementById('fq')).focus({preventScroll:true});
   }
 }
+let renderedInstalled=null,renderedInstalledFilter=null;
 function renderRec(recent){
   const el=document.getElementById('rec'); if(!el)return;
+  if(recent===renderedInstalled&&FILTER.rec===renderedInstalledFilter)return;
+  renderedInstalled=recent;renderedInstalledFilter=FILTER.rec;
   document.getElementById('reccount').textContent='('+recent.length+')';
-  const shown=recent.filter(r=>match(r.name,FILTER.rec)||match(r.id,FILTER.rec)).slice(0,400);
+  const shown=recent.filter(r=>match(r.name,FILTER.rec)||match(r.id,FILTER.rec));
   el.innerHTML=shown.length
    ?shown.map(r=>'<li class="installed-item"><div>'+actionButton(r.name||r.id,'mod-details',r.id,'text-button')+'<span class="subline">'+
-     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div>'+
-     '<button class="mini" data-action="update" data-scope="mod" data-id="'+escAttr(r.id)+'" aria-label="Update '+escAttr(r.name)+'">Update</button></li>').join('')
+     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div></li>').join('')
    :'<li class="dim">'+(recent.length?'No mods match the filter':'No mods installed yet')+'</li>';
 }
 function renderAll(){
@@ -770,7 +728,7 @@ function renderSrv(D,A,B){
    '</summary><div class="library-preview" role="status"></div><div class="library-actions">'+
    (desktopTransport?actionButton('Join','join-server',v.id,'mini primary'):'')+
    actionButton('Player history & live mods','server-details',v.id)+
-   (v.mods.length?actionButton('Update mods','update',v.id,'mini','data-scope="server"')+actionButton('Queue first','queue-server',v.id)+actionButton('Make game preset','preset',v.id):'')+
+   (v.mods.length?actionButton('Queue first','queue-server',v.id)+actionButton('Make game preset','preset',v.id):'')+
    actionButton('Copy to custom preset','preset-from-server',v.id)+
    actionButton(v.modListLocked?'Unlock mod list':'Lock mod list','lock-server-mod-list',v.id,'mini',
     'aria-pressed="'+!!v.modListLocked+'"')+
@@ -1343,12 +1301,6 @@ async function refreshStatus(){
   if(s.error)throw new Error(s.error);
   if(s.tok)T=s.tok;
   loadCompleted(s.recentRev);
-  showNotice('modUpdate',s.modUpdate||'');
-  document.getElementById('checkModUpdates').disabled=!!s.modUpdateRunning;
-  document.getElementById('cancelModUpdates').hidden=!s.modUpdateCancellable;
-  if(s.modUpdatesRevision&&location.hash==='#library'){
-   loadAvailableUpdates([s.modUpdatesRevision,s.recentRev,s.queue.map(mod=>mod.id).join(',')].join('|'));
-  }
   const boot=document.getElementById('boot'); if(boot)boot.remove();
   const hasQueue=s.queue.length>0;
   if(hasQueue){
@@ -1408,7 +1360,6 @@ async function refreshStatus(){
   (s.cl||[]).forEach(id=>{D[id]=1});   // installed client-side before the batch counts as on disk
   LAST={recent:RECENT,active:s.active||[],queue:s.queue||[],D:D,A:A,B:B,running:!!s.running,queueRevision:s.queueRevision,inventoryPending:s.inventoryPending,installedVersions:s.installedVersions};
   refreshPresetAfterDownload(s,D);
-  renderAvailableUpdates();
   renderActive(s.active||[]);
   const key=[RCREV,s.inventoryPending,Object.keys(D).sort().join(','),JSON.stringify(s.installedVersions),JSON.stringify(LAST.queue),s.active.map(a=>a.id).join(',')].join('|');
   if(key!==lastKey){          // lists only re-render when something actually finished/started
@@ -1493,36 +1444,6 @@ async function jobPoll(id){
   }catch(e){return {state:'failed',error:String(e)};}
   await new Promise(r=>setTimeout(r,700));
  }
-}
-async function updateMods(scope,id,event){
- event.preventDefault();
- event.stopPropagation();
- const b=event.target; const label=b.textContent;
- b.disabled=true; b.dataset.watch="1"; b.textContent="Checking...";
- const r=await post("update-mods?scope="+scope+"&id="+encodeURIComponent(id));
- if(!r||r.error){ b.disabled=false; delete b.dataset.watch; b.textContent=label; return; }
- for(let i=0;i<3600;i++){
-  await new Promise(r=>setTimeout(r,1000));
-  const s=await tick();
-  if(!s)break;
-  const p=s.modUpdateProgress;
-  if(p&&p.total) b.textContent="Checking "+p.checked+"/"+p.total;
-  if(!s.modUpdateRunning) break;
- }
- b.disabled=false; delete b.dataset.watch; b.textContent=label;
- await tick();
-}
-async function applyModUpdates(id){
- if(applyingUpdates)return;
- applyingUpdates=true;
- renderAvailableUpdates();
- try{await post('apply-mod-updates'+(id?'?id='+encodeURIComponent(id):''));}
- finally{applyingUpdates=false;renderAvailableUpdates();}
-}
-async function cancelModUpdates(button){
- button.disabled=true;
- try{await post('cancel-mod-updates');}
- finally{button.disabled=false;}
 }
 async function queueSrv(id,ev){
  ev.stopPropagation();
@@ -1971,8 +1892,8 @@ let busyAction=false, queueStatus=null;
 function queueControls(status){
  queueStatus=status;
  document.getElementById('bstart').disabled=busyAction||!status||status.running||!status.queue.length;
- document.getElementById('bpause').disabled=busyAction||!status||(!status.running&&(!status.queue.length||status.paused)&&!status.modUpdateRunning);
- document.getElementById('bclear').disabled=busyAction||!status||(!status.queue.length&&!status.modUpdateRunning);
+ document.getElementById('bpause').disabled=busyAction||!status||(!status.running&&(!status.queue.length||status.paused));
+ document.getElementById('bclear').disabled=busyAction||!status||!status.queue.length;
  document.getElementById('bresumeall').disabled=busyAction;
  document.getElementById('bverify').disabled=busyAction;
  document.getElementById('bcancel').disabled=busyAction||!status;
@@ -2045,10 +1966,6 @@ document.addEventListener('click',event=>{
    return post('join-server?id='+encodeURIComponent(id)+(source==='browser'?'&source=browser':''))
     .then(async result=>{detailMessage(button,result);if(result&&!result.error)await loadServerCollection();})
     .finally(()=>{button.disabled=false;});
-  case 'check-updates': return post('update-mods?scope=all&check=1',{quiet:true}).then(result=>{
-   if(!result||result.error)say(result?.error||'Could not reach the downloader.',false);
-   else tick(true);
-  });
   case 'app-settings': return document.getElementById('appSettings').showModal();
   case 'settings-download-location': {
    document.getElementById('appSettings').close();
@@ -2060,9 +1977,6 @@ document.addEventListener('click',event=>{
   case 'uninstall-app-and-engine':
    document.getElementById('appSettings').close();
    return post(action);
-  case 'apply-updates': return applyModUpdates(id);
-  case 'update': return updateMods(scope,id||'',event);
-  case 'cancel-updates': return cancelModUpdates(button);
   case 'queue-server': return queueSrv(id,event);
   case 'preset': return presetSrv(id,event);
   case 'refresh-servers': return refreshSrv(event);

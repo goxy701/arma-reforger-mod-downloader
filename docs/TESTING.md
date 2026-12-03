@@ -2,9 +2,9 @@
 
 | Suite | Coverage |
 | --- | --- |
-| `test-units.ps1` | State, path rules, queue and preset behavior, progress, Workshop UTF-8 and version parsing. Windows-only checks report explicit skips on Linux. |
+| `test-units.ps1` | State, path rules, queue and preset behavior, progress, and Workshop UTF-8. Windows-only checks report explicit skips on Linux. |
 | `tools/Test-StateWrites.ps1` | Atomic swaps, cleanup on failure, normalized engine paths, and two processes making 200 writes each. |
-| `tools/Test-Stress.ps1` | Worker requests against a mock Workshop API, including queue edits, updates, cancellation, and state checks. `-RunHttpSuites` also runs the rules and torture suites against an isolated legacy dashboard. |
+| `tools/Test-Stress.ps1` | Worker requests against a mock Workshop API, including queue edits, server refresh, cancellation, and state checks. `-RunHttpSuites` also runs the rules and torture suites against an isolated legacy dashboard. |
 | `test-rules.ps1` | Completed addon integrity, recoverable partials, dashboard JavaScript syntax, and malformed-state recovery. |
 | `test-torture.ps1` | Legacy session and request rules, parallel polling, start and pause, and server/refresh workflows. |
 | `tools/Test-LinuxStart.py` | Start, trim, Pause, Resume, presets, and watchdog restart against a compiled ELF fixture engine. Runs against source and packaged scripts. |

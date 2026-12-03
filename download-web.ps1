@@ -134,6 +134,8 @@ $script:haveCache = @{}; $script:haveAt = (Get-Date).AddMinutes(-10)
 
 
 
+if (!$ReadOnly -and !$Check) { Remove-LegacyModUpdates }
+
 if ($Check) {
   try { Get-Status | ConvertTo-Json -Depth 5 | Out-String -Width 300 }
   catch {
@@ -144,8 +146,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/update-mods','/apply-mod-updates','/cancel-mod-updates','/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
-$script:modUpdateJob = $null
+$mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
 
@@ -167,14 +168,6 @@ function Start-DownloadHelpers {
   $shell = Join-Path $PSHOME 'powershell.exe'
   if (!(Test-Path $shell)) { $shell = Join-Path $PSHOME 'pwsh.exe' }
   Start-Process $shell -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $PSScriptRoot 'watchdog.ps1'))
-}
-function Stop-ModUpdateCheck {
-  if ($modUpdateJob) {
-    Stop-Job $modUpdateJob -ErrorAction SilentlyContinue
-    Remove-Job $modUpdateJob -Force
-    $script:modUpdateJob = $null
-    try { Save-Json @{ phase = 'cancelled'; text = 'Update check cancelled.' } (Join-Path $Data 'update-progress.json') 4 } catch { }
-  }
 }
 function Test-ActionToken([string]$Provided, [string]$Expected) {
   if ($Provided.Length -ne $Expected.Length) { return $false }
@@ -293,47 +286,7 @@ function Invoke-DashboardRequest($ctx) {
       '/status' {
         $status = Get-Status
         if (!$Desktop) { $status.Remove('tok') }
-        if ($modUpdateJob) {
-          $child = $modUpdateJob.ChildJobs[0]
-          $status.modUpdateRunning = $modUpdateJob.State -in 'Running','NotStarted'
-          $status.modUpdate = if ($modUpdateJob.State -eq 'Failed') { "Update failed: $($child.JobStateInfo.Reason.Message)" }
-            elseif ($child.Output.Count) { [string]$child.Output[$child.Output.Count-1] } else { 'Checking installed mods...' }
-        }
-        # Read the update worker's progress file.
-        $progFile = Join-Path $Data 'update-progress.json'
-        $progInfo = [IO.FileInfo]::new($progFile)
-        if ($progInfo.Exists) {
-          $progStamp = "$($progInfo.LastWriteTimeUtc.Ticks)|$($progInfo.Length)"
-          if ($script:updateProgressStamp -ne $progStamp) {
-            $progress = Read-Json $progFile $null
-            if ($progress) {
-              $script:updateProgress = $progress
-              $script:updateProgressStamp = $progStamp
-            }
-          }
-        }
-        $up = $script:updateProgress
-        if ($up) {
-          $status.modUpdateProgress = $up
-          $fresh = $true
-          if ($up.at) { try { $fresh = ((Get-Date).ToUniversalTime() - [datetime]::Parse($up.at)).TotalMinutes -lt 2 } catch { } }
-          if ($up.phase -eq 'checking' -and $fresh) {
-            $status.modUpdateRunning = $true
-            $status.modUpdate = "Checking updates: $($up.checked) of $($up.total) installed mods, $($up.found) newer so far."
-          } elseif ($up.text) { $status.modUpdate = [string]$up.text }
-        }
-        $pendingUpdates = @(Get-PendingModUpdates $status.queue).Count
-        $available = [IO.FileInfo]::new((Join-Path $Data 'mod-update-available.json'))
-        if ($available.Exists) { $status.modUpdatesRevision = "$($available.LastWriteTimeUtc.Ticks)|$($available.Length)" }
-        $status.modUpdateCancellable = $status.modUpdateRunning -or $pendingUpdates -gt 0
-        if (!$status.modUpdate -and $pendingUpdates) { $status.modUpdate = "$pendingUpdates mod updates pending." }
         $b = [Text.Encoding]::UTF8.GetBytes(($status | ConvertTo-Json -Depth 5 -Compress))
-        $ctx.Response.ContentType = $JsonType
-        $ctx.Response.OutputStream.Write($b, 0, $b.Length)
-      }
-      '/available-mod-updates' {
-        $available = @{ updates = @((Get-AvailableModUpdates).Values | Sort-Object name) }
-        $b = [Text.Encoding]::UTF8.GetBytes(($available | ConvertTo-Json -Depth 4 -Compress))
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
       }
@@ -352,8 +305,10 @@ function Invoke-DashboardRequest($ctx) {
         $rows = @($serverList | ForEach-Object {
           $s = $_
           $mods = @(foreach ($mod in $s.mods) {
-            $installed = [bool]($mod.id -and $have.ContainsKey($mod.id))
-            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = $installed; have = $installed }
+            $id = Test-ModId $mod.id
+            if (!$id) { continue }
+            $installed = $have.ContainsKey($id)
+            @{ id = $id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = $installed; have = $installed }
           })
           [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
                              changed = $s.changed; modListLocked = ($s.modListLocked -eq $true); haveCount = @($mods | Where-Object { $_.have }).Count } })
@@ -443,48 +398,7 @@ function Invoke-DashboardRequest($ctx) {
       '/mod-versions' { Write-DirectoryJson $ctx.Response (Get-WorkshopVersions $ctx.Request.QueryString['id'] $ctx.Request.QueryString['version']) }
       '/add-mod' { $msg = Invoke-AddMod $ctx.Request.QueryString['id']; Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Green }
       '/add-server'   { $msg = Invoke-AddServer $ctx.Request.QueryString['id'];   Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Green }
-      '/cancel-downloads' {
-        $msg = Invoke-CancelDownloads
-        Stop-ModUpdateCheck
-      }
-      '/cancel-mod-updates' {
-        $msg = Invoke-CancelModUpdates
-        Stop-ModUpdateCheck
-      }
-      '/apply-mod-updates' { $msg = Add-ModUpdateBatch (Get-AvailableModUpdates $ctx.Request.QueryString['id']) }
-      '/update-mods' {
-        if ($ctx.Request.QueryString['auto'] -eq '1') {
-          Write-DashboardError $ctx.Response 400 'Use Check for mod updates in Library to start a check.'
-          return
-        }
-        $scope = [string]$ctx.Request.QueryString['scope']
-        $id = [string]$ctx.Request.QueryString['id']
-        $checkOnly = $ctx.Request.QueryString['check'] -eq '1'
-        $ids = @()
-        switch ($scope) {
-          'all' {}
-          'tracked' { $ids = @($serverList | ForEach-Object { $_.mods.id } | Sort-Object -Unique) }
-          'mod' { if (!(Test-ModId $id)) { throw 'Invalid mod ID.' }; $ids = @($id) }
-          'server' {
-            $server = $serverList | Where-Object id -eq $id | Select-Object -First 1
-            if (!$server) { throw 'Unknown server.' }
-            $ids = @($server.mods.id)
-          }
-          default { throw 'Unknown update scope.' }
-        }
-        if ($modUpdateJob -and $modUpdateJob.State -in 'Running','NotStarted') { throw 'An update check is already running.' }
-        if (!$checkOnly -and @(Get-PendingModUpdates (Get-Status).queue).Count) {
-          throw 'Mod updates are already queued. Finish or cancel them before checking again.'
-        }
-        if ($modUpdateJob) { Remove-Job $modUpdateJob }
-        Save-Json @{ phase = 'checking'; checked = 0; total = 0; found = 0
-          text = 'Checking installed mod versions...'; at = [datetime]::UtcNow.ToString('o') } (Join-Path $Data 'update-progress.json')
-        $script:modUpdateJob = Start-Job -ScriptBlock {
-          param($scriptPath,$scope,$ids,$root,$data,$api,$agent,$queueRevision,$checkOnly)
-          & $scriptPath -Scope $scope -Ids $ids -Root $root -Data $data -ApiBase $api -UserAgent $agent -QueueRevision $queueRevision -CheckOnly:$checkOnly
-        } -ArgumentList (Join-Path $PSScriptRoot 'update-mods.ps1'),$scope,$ids,$Root,$Data,$ApiBase,$UserAgent,([string](Get-QueueRevision)),$checkOnly
-        $msg = 'Checking installed mod versions...'
-      }
+      '/cancel-downloads' { $msg = Invoke-CancelDownloads }
       '/refresh-servers' {
         $r = Start-RefreshJob @($serverList | ForEach-Object { $_.id })
         $msg = $r.msg; $jobId = $r.job
