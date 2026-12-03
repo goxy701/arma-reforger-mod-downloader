@@ -418,6 +418,19 @@ function Get-AddonPayloadPath([string]$Folder, [string]$Name) {
   [IO.Path]::Combine($Folder, ($segments -join [IO.Path]::DirectorySeparatorChar))
 }
 
+function Test-AddonFiles([string]$Path, $Files) {
+  if (!$Files.Count) { return $false }
+  foreach ($file in $Files) {
+    $size = [long]0
+    if (!$file -or !$file.name -or ![long]::TryParse([string]$file.size, [ref]$size) -or $size -lt 0) { return $false }
+    $payload = Get-AddonPayloadPath $Path $file.name
+    if (!$payload) { return $false }
+    $local = [IO.FileInfo]::new($payload)
+    if (!$local.Exists -or $local.Length -ne $size) { return $false }
+  }
+  $true
+}
+
 function Test-AddonComplete([string]$Path, $Mtime, [switch]$Fresh) {
   # Revalidate periodically because overwriting a payload does not change the directory timestamp.
   $dirTime = [IO.Directory]::GetLastWriteTimeUtc($Path).Ticks
@@ -429,24 +442,34 @@ function Test-AddonComplete([string]$Path, $Mtime, [switch]$Fresh) {
       $c.meta -eq $metaStamp -and $now -lt $c.expires) { return $c.ok }
   $ok = $false
   if ($metaStamp) {
-    try {
-      $files = @(Get-AddonPackageFiles $Path)
-      # PowerShell wraps $null as an array with one entry.
-      if ($files.Count -gt 0 -and $files[0] -and $files[0].name -and $null -ne $files[0].size) {
-        $ok = $true
-        foreach ($f in $files) {
-          $size = [long]0
-          if (!$f -or !$f.name -or ![long]::TryParse([string]$f.size, [ref]$size) -or $size -lt 0) { $ok = $false; break }
-          $localPath = Get-AddonPayloadPath $Path $f.name
-          if (!$localPath) { $ok = $false; break }
-          $file = [IO.FileInfo]::new($localPath)
-          if (!$file.Exists -or $file.Length -ne $size) { $ok = $false; break }
-        }
-      }
-    } catch { $ok = $false }
+    try { $ok = Test-AddonFiles $Path @(Get-AddonPackageFiles $Path) }
+    catch { $ok = $false }
   }
   $script:exactCache[$Path] = @{ mtime = $Mtime; dir = $dirTime; meta = $metaStamp; expires = $now.AddSeconds(30); ok = $ok }
   $ok
+}
+
+function Find-CompleteAlternateAddon([string]$Path) {
+  # Called after Test-AddonComplete, so an alternate result shares the selected package's cache lifetime.
+  $cached = $script:exactCache[$Path]
+  if (!$cached) { return }
+  if ($cached.ContainsKey('alternate')) { return $cached.alternate }
+  $revision = $null
+  if ($cached.meta) {
+    try {
+      $metadata = ([IO.File]::ReadAllText((Join-Path $Path 'meta')) | ConvertFrom-Json -ErrorAction Stop).meta
+      $versions = @($metadata.versions)
+      $selected = [int]$metadata.selectedRev
+      for ($i = 0; $i -lt $versions.Count; $i++) {
+        if ($i -ne $selected -and (Test-AddonFiles $Path @($versions[$i].package.files))) {
+          $revision = $versions[$i]
+          break
+        }
+      }
+    } catch { }
+  }
+  $cached.alternate = $revision
+  $revision
 }
 
 function Test-PartialDeleteTree([IO.DirectoryInfo]$Directory) {

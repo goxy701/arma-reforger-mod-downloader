@@ -343,10 +343,11 @@ sys.exit(3)
                       renderBrowse();
                       SRV = {servers:[{id, name, haveCount:0, mods:[{id, name}]}]};
                       renderSrv({[id]:1}, {}, {});
-                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('1 / 1 on disk');
+                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('1 / 1 installed');
                       SRV.servers[0].mods[0].version = '99.0.0';
-                      renderSrv({[id]:1}, {}, {});
-                      probe.liveServerCount &&= document.querySelector('#srv summary').textContent.includes('1 / 1 on disk · 1 need the server version');
+                      renderSrv({}, {}, {[id]:1});
+                      probe.liveServerCount &&= document.querySelector('#srv summary').textContent.includes('1 / 1 installed') &&
+                          !!document.querySelector('#srv li [aria-label="Installed"]');
                       renderSrv({}, {}, {});
                       MRES = {mods:[{id, name, author:name, size:1}], page:1, pages:1, total:1};
                       renderMods();

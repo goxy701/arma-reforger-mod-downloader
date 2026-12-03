@@ -440,6 +440,21 @@ $pout = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'make
 $env:RFMM_DATA = $oldData; $env:RFMM_HOME = $oldHome2
 $confText = try { Get-Content $conf -Raw } catch { '' }
 Check 'a preset is created from installed mods' ((($pout -join ' ') -match 'OK - preset') -and $confText -match 'SCR_WorkshopAddonPreset "\{') "out=$(($pout -join ' '))"
+$betaMeta = Join-Path (Join-Path $gameAddons 'Beta_AAAAAAAAAAAAAAA2') 'meta'
+$originalBeta = [IO.File]::ReadAllText($betaMeta)
+[IO.File]::WriteAllText($betaMeta, $originalBeta.Replace('1.0.0', '1.1.0'))
+try {
+  $tracked = Ask $main '/servers'
+  for ($i = 0; $i -lt 24 -and $tracked.json.servers[0].haveCount -ne 3; $i++) {
+    Start-Sleep -Milliseconds 250
+    $tracked = Ask $main '/servers'
+  }
+  Check 'tracked server counts include a complete mod at another Workshop version' (
+    $tracked.json.servers[0].haveCount -eq 3 -and ($tracked.json.servers[0].mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').have)
+  $live = (Ask $main "/browse-server?id=$($fixture.serverId)").json
+  Check 'live server readiness distinguishes the required version from the installed count' (
+    $live.onDiskCount -eq 3 -and $live.haveCount -eq 2)
+} finally { [IO.File]::WriteAllText($betaMeta, $originalBeta) }
 
 "== updates"
 "  (clear the queue first so a queued server mod cannot hide the update)"

@@ -398,17 +398,50 @@ function Read-StatusInventory {
   $client = [string[]]@(Get-ClientIds | Where-Object { $_ })
   $installed = @{}
   $versions = @{}
+  $libraryOnly = @{}
+  $recent = [Collections.Generic.List[object]]::new()
+  $listed = @{}
   foreach ($entry in $dirs.GetEnumerator()) {
     $dir = $entry.Value
-    if (!(Test-AddonComplete $dir.path $dir.mtime)) { continue }
-    $installed[$entry.Key] = $true
-    $versions[$entry.Key] = Get-InstalledVersion $dir.path
+    $complete = Test-AddonComplete $dir.path $dir.mtime
+    if ($complete) {
+      $installed[$entry.Key] = $true
+      $versions[$entry.Key] = Get-InstalledVersion $dir.path
+      if (![IO.Directory]::Exists((Join-Path $dir.path 'temp'))) {
+        $recent.Add(@{ id = $entry.Key; name = $dir.name; b = [double]$dir.bytes; version = $versions[$entry.Key]; mtime = $dir.mtime })
+        $listed[$entry.Key] = $true
+        continue
+      }
+    }
+    $alternate = Find-CompleteAlternateAddon $dir.path
+    if ($alternate) {
+      $libraryOnly[$entry.Key] = @{ id = $entry.Key; name = $dir.name; b = [double]($alternate.package.files | Measure-Object size -Sum).Sum
+                                   version = [string]$alternate.version; mtime = $dir.mtime; libraryOnly = $true }
+    }
   }
-  $recent = @(foreach ($id in ($installed.Keys | Sort-Object { $dirs[$_].mtime } -Descending)) {
-    if ([IO.Directory]::Exists((Join-Path $dirs[$id].path 'temp'))) { continue }
-    @{ id = $id; name = $dirs[$id].name; b = [double]$dirs[$id].bytes; version = $versions[$id] }
-  })
-  @{ dirs = $dirs; client = $client; installed = $installed; versions = $versions
+  $default = Get-DefaultAddons $DsProfile
+  if ($default -cne $Addons) {
+    foreach ($folder in (Get-AddonDirectories $default)) {
+      if ($folder.Name -notmatch '_([0-9a-f]{16})$') { continue }
+      $id = $Matches[1].ToUpperInvariant()
+      if ($libraryOnly.ContainsKey($id) -or $listed.ContainsKey($id)) { continue }
+      $complete = Test-AddonComplete $folder.FullName $folder.LastWriteTime
+      if ($complete -and ![IO.Directory]::Exists((Join-Path $folder.FullName 'temp'))) {
+        $version = Get-InstalledVersion $folder.FullName
+        try { $files = @(Get-AddonPackageFiles $folder.FullName) } catch { continue }
+      } else {
+        $alternate = Find-CompleteAlternateAddon $folder.FullName
+        if (!$alternate) { continue }
+        $version = [string]$alternate.version
+        $files = @($alternate.package.files)
+      }
+      $libraryOnly[$id] = @{ id = $id; name = ($folder.Name -replace '_[0-9a-f]{16}$', ''); version = $version
+                            b = [double]($files | Measure-Object size -Sum).Sum; mtime = $folder.LastWriteTime; libraryOnly = $true }
+    }
+  }
+  $recent.AddRange([object[]]@($libraryOnly.Values))
+  $recent = @($recent | Sort-Object { $_.mtime } -Descending)
+  @{ dirs = $dirs; client = $client; installed = $installed; versions = $versions; libraryOnly = $libraryOnly
      recent = $recent; recentRev = (Get-RecentRevision $recent); bytes = (Get-AddonsBytes); scannedAt = $scannedAt }
 }
 function Get-StatusInventory {
@@ -498,7 +531,7 @@ function Get-RecentDownloads($Inventory) {
     }
   }
   foreach ($entry in $Inventory.recent) {
-    if ($pending -and $pending.ContainsKey($entry.id)) { continue }
+    if ($pending -and $pending.ContainsKey($entry.id) -and !$entry.libraryOnly) { continue }
     if (!$script:fastCompleted -or !$script:fastCompleted.ContainsKey($entry.id)) { $entry }
   }
 }
@@ -958,10 +991,13 @@ function Get-HaveIds {
 function Get-UiHaveIds {
   # Use the background inventory for display. Queue decisions use Get-HaveIds to check the files.
   $inv = Get-StatusInventory
-  if ($inv.pending) { return Get-HaveIds }
+  if ($inv.pending) { $inv = Read-StatusInventory }
   $have = @{}
   foreach ($id in $inv.installed.Keys) { $have[$id] = $inv.dirs[$id].path }
   foreach ($id in $inv.client) { $have[$id] = $inv.dirs[$id].path }
+  foreach ($id in $inv.libraryOnly.Keys) {
+    if (!$have.ContainsKey($id)) { $have[$id] = $null }
+  }
   $have
 }
 

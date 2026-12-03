@@ -757,19 +757,13 @@ function renderSrv(D,A,B){
  const expanded=new Set(Array.from(document.querySelectorAll('#srv details[open]'),d=>d.dataset.server));
  const visible=SRV.servers.filter(server=>match(server.name,FILTER.srv));
  if(!visible.length){document.getElementById('srv').textContent='No tracked servers match this filter.';return;}
- const versions=LAST?.installedVersions||{};
- const onDisk=mod=>LAST?.inventoryPending?mod.onDisk||mod.have:!!D[mod.id]||Object.hasOwn(versions,mod.id);
- const ready=mod=>{
-  if(!onDisk(mod))return false;
-  if(!mod.version)return true;
-  return Object.hasOwn(versions,mod.id)?versions[mod.id]===mod.version:!!mod.have;
- };
+ const onDisk=mod=>!!D[mod.id]||Object.hasOwn(B,mod.id)||
+  Object.hasOwn(LAST?.installedVersions||{},mod.id)||(LAST?.inventoryPending&&(mod.onDisk||mod.have));
  document.getElementById('srv').innerHTML=visible.map(v=>{
   const done=v.mods.filter(onDisk).length;
-  const wrongVersion=done-v.mods.filter(ready).length;
   const scenario=libraryPreviews.get(v.id)?.details?.scenarioName;
   return '<details class="library-row" data-server="'+escAttr(v.id)+'"'+(expanded.has(String(v.id))?' open':'')+'><summary><b>'+esc(v.name)+'</b> <span class="dim">'+
-   (v.mods.length?done+' / '+v.mods.length+' on disk'+(wrongVersion?' · '+wrongVersion+' need the server version':''):'Vanilla')+'</span>'+
+   (v.mods.length?done+' / '+v.mods.length+' installed':'Vanilla')+'</span>'+
    '<span class="subline" data-library-scenario>'+esc(scenario||'')+'</span>'+
    (v.modListLocked?'<span class="subline">Mod list locked</span>':'')+
    (v.changed?'<span class="warn subline">Mod list changed +' +Number(v.changed.added)+' −'+Number(v.changed.removed)+'</span>':'')+
@@ -783,9 +777,9 @@ function renderSrv(D,A,B){
    (v.modListLocked?'':actionButton('Refresh','refresh-one',v.id)+actionButton('Remove','remove-server',v.id)+
     actionButton('Delete mod list…','delete-server-mod-list',v.id,'mini bad'))+'</div><ul>'+
    v.mods.map(m=>{
-    const t=ready(m)?'<span class="ok">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
+    const t=onDisk(m)?'<span class="ok" aria-label="Installed">&#10003;</span>':A[m.id]?'<span class="warn">&#10227;</span>':'<span class="dim">&#8226;</span>';
     const s2=B[m.id]!=null?sz(B[m.id]):(m.e>0?sz(m.e):'');
-    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+[m.version?'v'+esc(m.version):'',onDisk(m)&&!ready(m)?'Different version on disk':'',s2].filter(Boolean).join(' · ')+'</span></li>';
+    return '<li>'+t+' '+esc(m.name)+' <span class="dim">'+s2+'</span></li>';
    }).join('')+'</ul></details>';
  }).join('');
 }
@@ -1184,7 +1178,7 @@ async function inspect(kind,id,{back=false,retry=false}={}){
  }
 }
 function renderServerDetails(server){
- const missing=server.unknownSizes?sz(server.missingBytes)+' known, '+server.unknownSizes+' unknown sizes':sz(server.missingBytes)+' missing';
+ const missing=server.unknownSizes?sz(server.missingBytes)+' known, '+server.unknownSizes+' unknown sizes':sz(server.missingBytes)+' to match the server';
  const mods=server.mods||[];
  const tracked=server.tracked?'<a href="#library">In Library</a>':'';
  const canQueue=server.hasModList&&!server.locked;

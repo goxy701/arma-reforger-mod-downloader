@@ -1128,6 +1128,24 @@ New-Item -ItemType Directory -Force $duplicate | Out-Null
 $script:dirCacheAt = [datetime]::MinValue
 Check 'an incomplete duplicate cannot displace the installed folder in inventory' ((Get-DirMap)['AAAABBBBCCCCDDDD'].path -eq $duplicate)
 Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDirectories $lb '*_AAAABBBBCCCCDDDD').Count -eq 2)
+& {
+  $savedGameProfile = $env:RFMM_GAME_PROFILE
+  $env:RFMM_GAME_PROFILE = Join-Path $tmp 'library-default'
+  try {
+    $defaultMod = Join-Path (Get-DefaultAddons $DsProfile) 'GameOnly_2222222222222222'
+    [void][IO.Directory]::CreateDirectory($defaultMod)
+    [IO.File]::WriteAllText((Join-Path $defaultMod 'data.pak'), 'only in game folder')
+    [IO.File]::WriteAllText((Join-Path $defaultMod 'meta'), '{"meta":{"versions":[{"version":"4.0.0","package":{"files":[{"name":"data.pak","size":19}]}}]}}')
+    [IO.File]::WriteAllText((Join-Path $modB 'meta'), '{"meta":{"selectedRev":1,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":24}]}},{"version":"2.0.0","package":{"files":[{"name":"new.pak","size":23}]}}]}}')
+    $script:dirCacheAt = $script:clCacheAt = [datetime]::MinValue
+    $library = Read-StatusInventory
+    $alternate = $library.recent | Where-Object { $_.id -eq 'EEEEFFFF00001111' }
+    Check 'the Library lists an older complete revision while the selected revision is incomplete' (
+      $alternate.version -eq '1.0.0' -and !$library.installed.ContainsKey('EEEEFFFF00001111'))
+    Check 'the Library includes complete game addons alongside a custom download folder' (
+      $library.libraryOnly['2222222222222222'].version -eq '4.0.0' -and !$library.installed.ContainsKey('2222222222222222'))
+  } finally { $env:RFMM_GAME_PROFILE = $savedGameProfile }
+}
 $Addons = $savedAddons
 Write-Host 'server browser latency'
 & {

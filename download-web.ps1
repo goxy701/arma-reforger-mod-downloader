@@ -347,12 +347,13 @@ function Invoke-DashboardRequest($ctx) {
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
       }
       '/servers' {
-        # exact per-server counts: a mod only counts when its own file list matches
+        # Library counts complete copies by mod ID.
         $have = Get-UiHaveIds
         $rows = @($serverList | ForEach-Object {
           $s = $_
           $mods = @(foreach ($mod in $s.mods) {
-            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = [bool]($mod.id -and $have.ContainsKey($mod.id)); have = (Test-InstalledServerMod $mod $have) }
+            $installed = [bool]($mod.id -and $have.ContainsKey($mod.id))
+            @{ id = $mod.id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = $installed; have = $installed }
           })
           [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
                              changed = $s.changed; modListLocked = ($s.modListLocked -eq $true); haveCount = @($mods | Where-Object { $_.have }).Count } })
