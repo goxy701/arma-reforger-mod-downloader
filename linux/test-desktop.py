@@ -238,7 +238,17 @@ sys.exit(3)
             if path.path == "/measure-ping":
                 future = app.concurrent.futures.Future()
                 future.set_result({"status": 200, "type": "application/json",
-                                   "body": json.dumps({"regions": {"london": 28}})})
+                                   "body": json.dumps({"regions": {"london": 28, "new_york": 42}})})
+                self.deliver_reply(request["id"], path, request["method"], future)
+                return
+            query = parse_qs(path.query)
+            if path.path == "/browse" and query.get("sort") == ["ping"]:
+                rows = [SERVERS[i] for i in (0, 4, 2, 1, 3)]
+                if query.get("maxPing") == ["50"]:
+                    rows = rows[:3]
+                future = app.concurrent.futures.Future()
+                future.set_result({"status": 200, "type": "application/json",
+                                   "body": json.dumps({"servers": rows, "total": len(rows), "pages": 1, "page": 1})})
                 self.deliver_reply(request["id"], path, request["method"], future)
                 return
             if path.path == "/update-mods":
@@ -411,6 +421,21 @@ sys.exit(3)
                         if (document.querySelector('#bstatus span').textContent !== '5 servers') throw new Error('Server count label is incorrect.');
                         await waitFor('#bs [data-ping-region="london"]', '28 ms regional');
                         await waitFor('#bs [data-ping-region="frankfurt"]', 'Latency unavailable');
+                        const serverFilters = document.getElementById('serverFilters');
+                        const setFilter = (control,value) => {
+                          control.value=value;
+                          control.dispatchEvent(new Event('change',{bubbles:true}));
+                        };
+                        setFilter(serverFilters.elements.sort,'ping');
+                        await waitFor('#bs .server-row:nth-child(3)', 'Northern Sectors');
+                        document.getElementById('serverFilterOptions').open = true;
+                        setFilter(document.getElementById('maxRegionPing'),'50');
+                        await waitFor('#bstatus span','3 servers');
+                        if (serverFilters.elements.region.value || !document.querySelector('#bs [data-ping-region="new_york"]')) {
+                          throw new Error('Latency filtering must include multiple regions without choosing one.');
+                        }
+                        serverFilters.reset();
+                        await waitFor('#bstatus span','5 servers');
                         if (document.querySelector('#bs [data-action="add-server"]')) throw new Error('Track actions crowd the browser list.');
                         document.getElementById('serverFilterOptions').open = true;
                         const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
@@ -479,6 +504,18 @@ sys.exit(3)
                         await waitFor('#mres .mod-card [data-id="BBBBBBBBBBBBBBBB"]', 'Field Radio');
                         if (!document.getElementById('mres').textContent.includes('Équipe')) throw new Error('Workshop name is unreadable.');
                         if (document.querySelector('#mstatus span').textContent !== '3 mods') throw new Error('Workshop count label is incorrect.');
+                        (await waitFor('#mres [data-action="show-installed-mod"][data-id="BBBBBBBBBBBBBBBB"]')).click();
+                        await waitFor('#library:not([hidden]) #rec [data-action="mod-details"][data-id="BBBBBBBBBBBBBBBB"]');
+                        if (document.getElementById('fr').value!=='BBBBBBBBBBBBBBBB'||!document.getElementById('rec').closest('details').open) {
+                          throw new Error('The Workshop installed shortcut did not reveal the matching mod.');
+                        }
+                        const queuedShortcut=document.createElement('div');
+                        queuedShortcut.innerHTML=modAction({id:'ABCDEF0123456789'});
+                        document.getElementById('library').append(queuedShortcut);
+                        queuedShortcut.querySelector('[data-action="show-queued-mod"]').click();
+                        queuedShortcut.remove();
+                        await waitFor('#downloads:not([hidden]) #queue [data-action="mod-details"][data-id="ABCDEF0123456789"]');
+                        if (document.getElementById('fq').value!=='ABCDEF0123456789') throw new Error('Queued shortcut did not filter by mod ID.');
                         SRVAt=0;await loadSrv();
                         document.querySelector('nav a[href="#library"]').click();
                         const favorite = await waitFor('#favorites [data-action="join-server"][data-id="'+serverId+'"]');

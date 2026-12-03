@@ -1091,6 +1091,45 @@ $script:dirCacheAt = [datetime]::MinValue
 $second = Get-DirMap
 Check 'an appended chunk shows up after a rescan' ($second['AAAABBBBCCCCDDDD'].bytes -eq 16)
 $Addons = $savedAddons
+Write-Host 'server browser latency'
+& {
+  $script:regionLatency = @{ response = @{ regions = @{ london = 20; frankfurt = 45; tokyo = 180 } } }
+  $script:directoryCache = @{}
+  $script:browserServers = @{}
+  $serversByLatency = @(foreach ($n in 1..27) {
+    $region = if ($n -le 23) { 'london' } elseif ($n -le 25) { 'frankfurt' } elseif ($n -eq 26) { 'tokyo' } else { 'unmeasured' }
+    @{ id = ('00000000-0000-0000-0000-{0:D12}' -f $n); name = "Server $n"; region = $region
+       players = $n; maxPlayers = 40; online = $true }
+  })
+  function Get-DirectoryResponse([string]$Resource, [int]$Ttl, [switch]$Refresh) {
+    $rows = @($serversByLatency | Sort-Object { $_.players } -Descending)
+    if ($Resource -match '[&?]region=([^&]+)') {
+      $region = $Matches[1]
+      $rows = @($rows | Where-Object region -eq $region)
+    }
+    @{ data = $rows; meta = @{ totalServers = $rows.Count; totalPages = 1 } }
+  }
+  $firstPage = Get-Browse @{ sort = 'ping'; page = '1' }
+  $lastPage = Get-Browse @{ sort = 'ping'; page = '2' }
+  Check 'regional latency sorts the entire list before paging' (
+    $firstPage.servers.Count -eq 24 -and $firstPage.servers[0].players -eq 23 -and
+    $firstPage.servers[23].players -eq 25 -and $lastPage.pages -eq 2 -and $lastPage.total -eq 27 -and
+    ($lastPage.servers.region -join ',') -eq 'frankfurt,tokyo,unmeasured')
+  $limited = Get-Browse @{ sort = 'ping'; maxPing = '50'; page = '2' }
+  Check 'a max latency includes every eligible region and excludes unknowns' (
+    $limited.total -eq 25 -and $limited.servers.Count -eq 1 -and $limited.servers[0].region -eq 'frankfurt')
+  $limitedPlayers = Get-Browse @{ sort = 'players'; maxPing = '50' }
+  Check 'max latency keeps the selected ordering when sorting by players' (
+    $limitedPlayers.total -eq 25 -and $limitedPlayers.servers[0].players -eq 25)
+  $selected = Get-Browse @{ sort = 'ping'; region = 'tokyo'; maxPing = '50' }
+  Check 'a selected region outside the latency limit returns no matches' ($selected.total -eq 0)
+  $population = Get-Browse @{ sort = 'ping'; population = 'low'; maxPing = '50' }
+  Check 'latency sorting works with population filters' (
+    $population.total -eq 13 -and $population.servers[0].players -eq 13)
+  $script:regionLatency = $null
+  $fallback = Get-Browse @{ sort = 'ping' }
+  Check 'missing ping measurements fall back to player order' ($fallback.servers[0].players -eq 27)
+}
 $env:RFMM_GAME_PROFILE = $originalGameProfile
 $env:RFMM_DOWNLOAD_ROOT = $originalDownloadRoot
 if ($fail) { "units: $fail failed"; exit 1 } else { 'units: OK' }

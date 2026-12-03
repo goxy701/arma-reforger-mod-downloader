@@ -354,7 +354,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <div id="act"></div>
   </details>
   <details class="card" open><summary><h2>Queue <span id="qcount" class="dim"></span></h2></summary>
-   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter queue" data-filter="queue">
+   <input class="f" id="fq" type="search" aria-label="Filter queue" placeholder="Filter by name or mod ID" data-filter="queue">
    <div id="queue"></div>
   </details>
  </div>
@@ -403,7 +403,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
      <div class="search"><input id="bq" name="q" type="search" maxlength="120" placeholder="Search servers"><button type="submit">Search</button></div>
     </div>
     <label>Region<select name="region" id="serverRegion"><option value="">Any region</option></select></label>
-    <label>Sort by<select name="sort"><option value="players">Most players</option><option value="name">Name</option><option value="newest">Newest</option><option value="lastSeen">Last seen</option></select></label>
+    <label>Sort by<select name="sort"><option value="players">Most players</option><option value="ping" id="sortServerPing" disabled>Lowest regional latency</option><option value="name">Name</option><option value="newest">Newest</option><option value="lastSeen">Last seen</option></select></label>
    </div>
    <div class="controls">
     <details class="filters" id="serverFilterOptions">
@@ -415,7 +415,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
       <label>Host<select name="official"><option value="">Any</option><option value="true">Official</option><option value="false">Community</option></select></label>
       <label>Password<select name="locked"><option value="">Any</option><option value="false">Open</option><option value="true">Protected</option></select></label>
       <label>BattlEye<select name="battleye"><option value="">Any</option><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
-      <label>Max regional latency <select id="maxRegionPing" disabled><option value="">Any</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="150">150 ms</option><option value="200">200 ms</option></select></label>
+      <label>Max regional latency <select id="maxRegionPing" name="maxPing" disabled><option value="">Any</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="150">150 ms</option><option value="200">200 ms</option></select></label>
      </div>
      <fieldset class="population-filters" aria-label="Population of online servers">
       <legend>Population</legend>
@@ -467,7 +467,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 <details class="card desktop-only" id="recentServers" hidden><summary><h2>Recent servers</h2></summary>
  <p class="dim">Steam joins started from this app.</p><ul id="recentServerList"></ul></details>
 <details class="card wide"><summary><h2>Installed mods <span id="reccount" class="dim"></span></h2></summary>
- <input class="f" id="fr" type="search" aria-label="Filter installed mods" placeholder="Filter installed mods" data-filter="rec">
+ <input class="f" id="fr" type="search" aria-label="Filter installed mods" placeholder="Filter by name or mod ID" data-filter="rec">
  <ul id="rec"></ul></details>
 </div></section>
 <section class="view" id="presets" aria-labelledby="presetsTitle" hidden>
@@ -559,6 +559,19 @@ function showView(){
  if(active.hash==='#library'||active.hash==='#servers')loadServerCollection();
 }
 addEventListener('hashchange',showView);
+function revealInView(hash,element,focus,prepare){
+ const reveal=()=>{
+  element.open=true;
+  if(prepare)prepare();
+  element.scrollIntoView({block:'nearest'});
+  focus.focus({preventScroll:true});
+ };
+ if(location.hash===hash)reveal();
+ else{
+  addEventListener('hashchange',reveal,{once:true});
+  location.hash=hash;
+ }
+}
 let T='__T__';   // refreshed from /status so an open page survives dashboard restarts
 const desktopTransport = __DESKTOP__;
 document.getElementById('openAddons').hidden=!desktopTransport;
@@ -659,7 +672,7 @@ async function loadAvailableUpdates(revision){
 }
 function renderActive(list){
   const el=document.getElementById('act');
-  const shown=list.filter(a=>match(a.name,FILTER.act));
+  const shown=list.filter(a=>match(a.name,FILTER.act)||match(a.id,FILTER.act));
   document.getElementById('actcount').textContent=list.length?'('+list.length+')':'';
   // The rows are reused while the same mods are shown, so the bars can animate
   // between polls instead of being rebuilt every time.
@@ -689,24 +702,25 @@ function renderQueue(queue,A){
   const el=document.getElementById('queue'); if(!el)return;
   document.getElementById('qcount').textContent='('+queue.length+')';
 
-  const shown=queue.filter(q=>match(q.name,FILTER.queue));
-  const focus=el.contains(document.activeElement)?document.activeElement.dataset.id:null;
+  const shown=queue.filter(q=>match(q.name,FILTER.queue)||match(q.id,FILTER.queue));
+  const focus=el.contains(document.activeElement)?document.activeElement.dataset:null;
   el.innerHTML=shown.length
-   ?'<ol>'+shown.map(q=>'<li><div class="queue-item"><span>'+esc(q.name)+(A[q.id]?'<span class="warn subline">Downloading</span>':'')+
+   ?'<ol>'+shown.map(q=>'<li><div class="queue-item"><span>'+actionButton(q.name||q.id,'mod-details',q.id,'text-button')+(A[q.id]?'<span class="warn subline">Downloading</span>':'')+
      '<span class="subline">'+(q.expB>0?(q.estimated?'~':'')+sz(q.expB):'Size unknown')+'</span>'+
      '</span><button type="button" class="mini" aria-label="Remove '+escAttr(q.name)+' from queue" data-id="'+escAttr(q.id)+'" data-action="remove-queued">Remove</button></div></li>').join('')+'</ol>'
    :'<p class="browser-empty">'+(queue.length?'No mods match the filter.':'No mods queued. Add a mod from the <a href="#discover">Workshop</a>.')+'</p>';
-  if(focus){
-   const button=Array.from(el.querySelectorAll('button')).find(item=>item.dataset.id===focus);
+  if(focus?.id){
+   const button=Array.from(el.querySelectorAll('button')).find(item=>item.dataset.id===focus.id&&item.dataset.action===focus.action);
    (button||document.getElementById('fq')).focus({preventScroll:true});
   }
 }
 function renderRec(recent){
   const el=document.getElementById('rec'); if(!el)return;
   document.getElementById('reccount').textContent='('+recent.length+')';
-  const shown=recent.filter(r=>match(r.name,FILTER.rec)).slice(0,400);
+  const shown=recent.filter(r=>match(r.name,FILTER.rec)||match(r.id,FILTER.rec)).slice(0,400);
   el.innerHTML=shown.length
-   ?shown.map(r=>'<li class="installed-item"><div><strong>'+esc(r.name)+'</strong><span class="subline">'+sz(r.b)+'</span></div>'+
+   ?shown.map(r=>'<li class="installed-item"><div>'+actionButton(r.name||r.id,'mod-details',r.id,'text-button')+'<span class="subline">'+
+     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div>'+
      '<button class="mini" data-action="update" data-scope="mod" data-id="'+escAttr(r.id)+'" aria-label="Update '+escAttr(r.name)+'">Update</button></li>').join('')
    :'<li class="dim">'+(recent.length?'No mods match the filter':'No mods installed yet')+'</li>';
 }
@@ -786,18 +800,16 @@ const regions={frankfurt:'Frankfurt',london:'London',los_angeles:'Los Angeles',m
 const platformNames={pc:'PC',xbox:'Xbox',psn:'PlayStation'};
 const serverRegion=document.getElementById('serverRegion');
 const maxRegionPing=document.getElementById('maxRegionPing');
+const sortServerPing=document.getElementById('sortServerPing');
 let measuredRegions={}, nextRegionMeasurement=0, measuringRegions=false;
 let serverScope='all';
-function populateRegions(reset=false){
- const ceiling=Number(maxRegionPing.value);
- const old=reset?'':serverRegion.value;
- const eligible=Object.entries(regions).filter(([id])=>!ceiling||measuredRegions[id]<=ceiling);
- if(ceiling)eligible.sort(([first],[second])=>measuredRegions[first]-measuredRegions[second]);
- serverRegion.replaceChildren();
- if(!ceiling)serverRegion.add(new Option('Any region',''));
- for(const [id,name] of eligible)serverRegion.add(new Option(name+(measuredRegions[id]!=null?' · '+measuredRegions[id]+' ms':''),id));
- if(eligible.some(([id])=>id===old))serverRegion.value=old;
- if(!eligible.length)serverRegion.add(new Option('No measured region in range',''));
+function populateRegions(){
+ const selected=serverRegion.value;
+ serverRegion.replaceChildren(new Option('Any region',''));
+ for(const [id,name] of Object.entries(regions)){
+  serverRegion.add(new Option(name+(measuredRegions[id]!=null?' · '+measuredRegions[id]+' ms':''),id));
+ }
+ serverRegion.value=selected;
 }
 populateRegions();
 const directoryLists={
@@ -830,17 +842,15 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
  if(!page||!list.params)list.params=filterParams(list);
  if(kind==='servers'){
   const advanced=[...list.params].filter(([key,value])=>!['q','region','sort'].includes(key)&&(key!=='online'||value!=='true'));
-  const count=new Set(advanced.map(([key])=>key)).size+Number(!!maxRegionPing.value);
+  const count=new Set(advanced.map(([key])=>key)).size;
   document.getElementById('serverFilterLabel').textContent=count?'More filters ('+count+')':'More filters';
  }
  const params=new URLSearchParams(list.params);
- params.set('page',page||1);
+ list.page=page||1;
+ params.set('page',list.page);
  if(refresh)params.set('refresh','1');
  const status=document.getElementById(list.status), content=document.getElementById(list.content);
  document.getElementById(list.pager).replaceChildren();
- if(kind==='servers'&&maxRegionPing.value&&!params.has('region')){
-  BR=[];renderBrowse();status.textContent='No measured region is within '+maxRegionPing.value+' ms.';content.removeAttribute('aria-busy');return;
- }
  content.setAttribute('aria-busy','true');
  if(kind==='servers')browserLoaded=true;else workshopLoaded=true;
  status.textContent=kind==='servers'?'Loading servers…':'Loading Workshop mods…';
@@ -867,7 +877,8 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
   const hasMore=r.pages===null;
   const countText=hasMore?resultCount(r[list.rows].length,'matching server')+' on this page':resultCount(count,kind==='servers'?'server':'mod');
   status.innerHTML='<span>'+countText+'</span>'+(snapshot?'<span>'+esc(snapshot)+'</span>':'');
-  renderPager(list.pager,kind,Number(r.page)||1,hasMore?null:Number(r.pages)||0);
+  list.page=Number(r.page)||1;
+  renderPager(list.pager,kind,list.page,hasMore?null:Number(r.pages)||0);
  }catch(error){
   if(revision!==list.revision)return;
   if(kind==='servers')BR=null;else MRES=null;
@@ -895,6 +906,16 @@ function resultCount(value,label){
 }
 function regionLabel(id){return Object.hasOwn(regions,id)?regions[id]:id?String(id).replace(/[_-]/g,' '):'Region unknown';}
 function regionPing(id){return Object.hasOwn(measuredRegions,id)?measuredRegions[id]+' ms regional':'';}
+function regionLatencyLabel(id){
+ return '<span class="subline server-latency" data-ping-region="'+escAttr(id||'')+'">'+(regionPing(id)||'Latency unavailable')+'</span>';
+}
+function regionOrder(measurements,params){
+ const max=Number(params?.get('maxPing'));
+ const pingSort=params?.get('sort')==='ping';
+ if(!max&&!pingSort)return '';
+ const keys=Object.keys(measurements).filter(region=>!max||measurements[region]<=max);
+ return keys.sort((a,b)=>(pingSort?measurements[a]-measurements[b]:0)||a.localeCompare(b)).join(',');
+}
 async function measureRegions(force=false){
  if(measuringRegions||!force&&Date.now()<nextRegionMeasurement)return;
  const status=document.getElementById('latencyStatus');
@@ -903,17 +924,18 @@ async function measureRegions(force=false){
  try{
   const response=await post('measure-ping',{quiet:true});
   if(!response?.regions)throw new Error(response?.error||'Could not measure regional latency.');
+  const list=directoryLists.servers;
+  const previousOrder=regionOrder(measuredRegions,list.params);
   measuredRegions=Object.fromEntries(Object.entries(response.regions).filter(([region,ping])=>Object.hasOwn(regions,region)&&Number.isFinite(ping)&&ping>=0));
-  const wasFiltered=!!maxRegionPing.value;
-  maxRegionPing.disabled=!Object.keys(measuredRegions).length;
-  if(maxRegionPing.disabled)maxRegionPing.value='';
-  const previous=serverRegion.value;
+  const measured=Object.keys(measuredRegions).length>0;
+  sortServerPing.disabled=!measured&&!sortServerPing.selected;
+  maxRegionPing.disabled=!measured&&!maxRegionPing.value;
   populateRegions();
-  if(previous!==serverRegion.value||wasFiltered&&maxRegionPing.disabled)await browse();
+  if(previousOrder!==regionOrder(measuredRegions,list.params))await browse(list.page||1);
   for(const label of document.querySelectorAll('[data-ping-region]')){
    label.textContent=regionPing(label.dataset.pingRegion)||'Latency unavailable';
   }
-  status.textContent=maxRegionPing.disabled?'No regional ping sites responded.':'Latency is measured to regional sites.';
+  status.textContent=measured?'Latency is measured to regional sites.':'No regional ping sites responded.';
  }catch(error){status.textContent=error.message;}
  finally{
   nextRegionMeasurement=Date.now()+60000;
@@ -967,7 +989,8 @@ function renderSavedServers(id,scope){
  const empty=scope==='favorites'?'No favorites yet. Star a server to save it here.':'Servers appear here after you join through the app.';
  document.getElementById(id).innerHTML=rows.length?rows.map(server=>'<li class="collection-row"><div>'+
   actionButton(server.name||'Unnamed server','server-details',server.id,'text-button')+
-  '<span class="subline">'+esc([server.scenarioName,server.joinedAt?fmtDate(server.joinedAt,true):''].filter(Boolean).join(' · '))+'</span></div><div class="controls">'+
+  '<span class="subline">'+esc([server.scenarioName,server.region?regionLabel(server.region):'',server.joinedAt?fmtDate(server.joinedAt,true):''].filter(Boolean).join(' · '))+'</span>'+
+  (server.region?regionLatencyLabel(server.region):'')+'</div><div class="controls">'+
   favoriteButton(server.id)+(desktopTransport?actionButton('Join','join-server',server.id,'mini'):'')+'</div></li>').join(''):'<li class="dim">'+empty+'</li>';
 }
 function switchServerScope(scope){
@@ -1029,7 +1052,8 @@ function populationBar(server){
 }
 function renderBrowse(){
  const el=document.getElementById('bs');
- if(!BR||!BR.length){el.innerHTML='<p class="browser-empty">No servers match. Try a different name or clear filters.</p>';return;}
+ if(!BR||!BR.length){el.innerHTML='<p class="browser-empty">No servers match. Try a different name or clear filters.'+
+  (directoryLists.servers.params?.has('maxPing')?' The latency filter includes measured regions only.':'')+'</p>';return;}
  const labels='<div class="server-row server-labels" aria-hidden="true"><span>Server</span><span>Players</span><span>Region / latency</span><span></span></div>';
  el.innerHTML=BR.map((v,index)=>{
   const name=actionButton(v.name||'Unnamed server','server-details',v.id,'text-button');
@@ -1042,7 +1066,7 @@ function renderBrowse(){
    '<div class="server-pop">'+(v.online&&v.players!=null&&v.maxPlayers!=null?'<span class="mobile-player-label">Players </span>':'')+esc(playerCount(v))+populationBar(v)+
    (queue?'<span class="subline">'+esc(queue)+'</span>':'')+'</div>'+
    '<div class="server-region">'+esc(regionLabel(v.region))+
-   '<span class="subline server-latency" data-ping-region="'+escAttr(v.region||'')+'">'+(regionPing(v.region)||'Latency unavailable')+'</span></div>'+
+   regionLatencyLabel(v.region)+'</div>'+
    '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+'</div></article>';
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
@@ -1081,8 +1105,11 @@ let batchWasRunning=false, finishingBatch=null;
 let MRES=null;
 function workshopSize(size){return size>0?sz(size):'Size unknown';}
 function modAction(m){
- if(LAST?.D[m.id])return '<span class="ok">Installed</span>';
- if(LAST?.queue.some(q=>q.id===m.id))return '<span class="dim">Queued</span>';
+ if(LAST?.queue.some(q=>q.id===m.id))return actionButton('Queued','show-queued-mod',m.id,'text-button','aria-label="View queued mod in Downloads"');
+ if(LAST?.D[m.id]){
+  return LAST.recent.some(r=>r.id===m.id)?actionButton('Installed','show-installed-mod',m.id,'text-button','aria-label="View installed mod in Library"')
+   :'<span class="ok">Installed</span>';
+ }
  return actionButton('Queue','add-mod',m.id,'mini primary');
 }
 function renderTags(tags,limit){
@@ -1109,10 +1136,10 @@ function serverOverview(server,actions=''){
  const population=server.online&&server.players!=null&&server.maxPlayers!=null?playerCount(server)+' players':playerCount(server);
  return '<section class="inspection-summary">'+cover(server.image,server.scenarioName||server.name)+
   '<div><h3>'+esc(server.scenarioName||'Unknown scenario')+'</h3>'+factList([
-   regionLabel(server.region),regionPing(server.region),platformLabel(server),population,serverQueueLabel(server),
+   regionLabel(server.region),platformLabel(server),population,serverQueueLabel(server),
    server.official===true?'Official':server.official===false?'Community':'',server.locked?'Password protected':'',
    server.battleye===true?'BattlEye enabled':server.battleye===false?'BattlEye disabled':'',server.gameVersion?'Game '+server.gameVersion:''])+
-  populationBar(server)+(actions?'<div class="detail-tools">'+actions+'</div>':'')+'</div></section>';
+  regionLatencyLabel(server.region)+populationBar(server)+(actions?'<div class="detail-tools">'+actions+'</div>':'')+'</div></section>';
 }
 async function inspect(kind,id,{back=false,retry=false}={}){
  if(back){inspectionPath.pop();({kind,id}=inspectionPath.at(-1)||{});if(!id)return;}
@@ -1997,17 +2024,7 @@ document.addEventListener('click',event=>{
   case 'settings-download-location': {
    document.getElementById('appSettings').close();
    const locationSettings=document.getElementById('downloadLocation');
-   const reveal=()=>{
-    locationSettings.open=true;
-    locationSettings.scrollIntoView({block:'nearest'});
-    locationSettings.querySelector('summary').focus({preventScroll:true});
-   };
-   if(location.hash==='#downloads')reveal();
-   else{
-    addEventListener('hashchange',reveal,{once:true});
-    location.hash='#downloads';
-   }
-   return;
+   return revealInView('#downloads',locationSettings,locationSettings.querySelector('summary'));
   }
   case 'check-app-update':
   case 'uninstall-app':
@@ -2025,6 +2042,16 @@ document.addEventListener('click',event=>{
   case 'remove-server': return removeSrv(id,event);
   case 'add-server': return addSrv(id,event);
   case 'add-mod': return addMod(id,button);
+  case 'show-queued-mod':
+  case 'show-installed-mod': {
+   const queued=action==='show-queued-mod';
+   const filter=document.getElementById(queued?'fq':'fr');
+   if(inspection.open)inspection.close();
+   return revealInView(queued?'#downloads':'#library',filter.closest('details'),filter,()=>{
+    filter.value=id;
+    filter.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+  }
   case 'remove-queued': return removeQueuedMod(button);
   case 'requeue-partial': return requeuePartial(button);
  }
@@ -2042,12 +2069,14 @@ document.addEventListener('input',event=>{
 });
 for(const [kind,list] of Object.entries(directoryLists)){
  list.form.addEventListener('reset',()=>setTimeout(()=>{
-  if(kind==='servers')populateRegions(true);
+  if(kind==='servers'&&!Object.keys(measuredRegions).length){
+   sortServerPing.disabled=true;
+   maxRegionPing.disabled=true;
+  }
   loadDirectoryList(kind);
  }));
  list.form.addEventListener('submit',event=>{event.preventDefault();loadDirectoryList(kind);});
  list.form.addEventListener('change',event=>{
-  if(event.target===maxRegionPing)populateRegions();
   if(event.target.matches('select,input[name="population"]'))loadDirectoryList(kind);
  });
 }

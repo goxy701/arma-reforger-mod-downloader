@@ -1287,41 +1287,55 @@ function Get-ServerPopulation($Server) {
   if ($Server.players * 3 -le $Server.maxPlayers * 2) { return 'medium' }
   'high'
 }
-function Get-PopulationPage([string]$Resource, [string[]]$Bands, [int]$Page, [switch]$Refresh) {
-  $key = $Resource + ':' + ($Bands -join ',')
-  $scan = $script:populationBrowse
+function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
+    [string[]]$RegionsFirst, [string[]]$EligibleRegions, [switch]$LimitLatency, [switch]$Refresh) {
+  $key = "$Resource|$($Bands -join ',')|$($RegionsFirst -join ',')|$($EligibleRegions -join ',')|$LimitLatency"
+  $scan = $script:filteredBrowse
   if ($Refresh -or !$scan -or $scan.key -ne $key -or $scan.expires -lt [datetime]::UtcNow) {
+    $groups = @($RegionsFirst | Where-Object { $_ })
+    if (!$LimitLatency -or !$groups.Count) { $groups += '' }
     $scan = @{ key = $key; rows = [Collections.Generic.List[object]]::new(); seen = @{}
-               next = 1; last = 1; dataset = $null; refresh = [bool]$Refresh }
-    $script:populationBrowse = $scan
+               groups = $groups; group = 0; next = 1; last = 1; requests = 0
+               dataset = $null; refresh = [bool]$Refresh }
+    $script:filteredBrowse = $scan
   }
   $scan.expires = [datetime]::UtcNow.AddSeconds(60)
-  # Keep each request short so the desktop action worker can serve other commands between batches.
+  # Read measured regions in latency order. The final group retains the directory order for unmeasured servers.
   $wanted = $Page * 24 + 1
-  for ($step = 0; $step -lt 5 -and $scan.next -le $scan.last -and $scan.rows.Count -lt $wanted; $step++) {
-    $batchResource = "$Resource&perPage=100&page=$($scan.next)"
+  for ($step = 0; $step -lt 5 -and $scan.group -lt $scan.groups.Count -and $scan.rows.Count -lt $wanted; $step++) {
+    $region = $scan.groups[$scan.group]
+    $query = if ($region) { "$Resource&region=$region" } else { $Resource }
+    $batchResource = "$query&perPage=100&page=$($scan.next)"
     $cached = $script:directoryCache[$batchResource]
-    # Large searches can exceed the directory's burst allowance.
-    if ($scan.next -gt 15 -and ($scan.refresh -or !$cached -or $cached.expires -le [datetime]::UtcNow)) {
+    if ($scan.requests -ge 15 -and ($scan.refresh -or !$cached -or $cached.expires -le [datetime]::UtcNow)) {
       Start-Sleep -Milliseconds 1050
     }
     $batch = Get-DirectoryResponse $batchResource 60 -Refresh:$scan.refresh
+    $scan.requests++
     if ($scan.next -eq 1) {
       $scan.last = [int]$batch.meta.totalPages
-      $scan.dataset = $batch.dataset
+      if (!$scan.dataset) { $scan.dataset = $batch.dataset }
     }
     foreach ($server in $batch.data) {
       if (!(Test-DirectoryServerId $server.id) -or $scan.seen.ContainsKey($server.id)) { continue }
+      if ($LimitLatency -and $server.region -notin $EligibleRegions) { continue }
+      if ($region -and $server.region -ne $region) { continue }
+      if (!$region -and $server.region -in $RegionsFirst) { continue }
+      if ($Bands.Count -and (Get-ServerPopulation $server) -notin $Bands) { continue }
       $scan.seen[$server.id] = $true
-      if ((Get-ServerPopulation $server) -in $Bands) { $scan.rows.Add($server) }
+      $scan.rows.Add($server)
     }
-    if ($Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and
+    if ($Bands.Count -and $Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and
         @($batch.data | Where-Object { $null -ne $_.players -and $_.players -eq 0 }).Count) {
       $scan.last = $scan.next
     }
     $scan.next++
+    if ($scan.next -gt $scan.last) {
+      $scan.group++
+      $scan.next = $scan.last = 1
+    }
   }
-  $complete = $scan.next -gt $scan.last
+  $complete = $scan.group -ge $scan.groups.Count
   if (!$complete -and $scan.rows.Count -lt $wanted) { return @{ pending = $true } }
   $pages = if ($complete) { [int][Math]::Ceiling($scan.rows.Count / 24.0) } else { $null }
   if ($complete) { $Page = [Math]::Min($Page,[Math]::Max(1,$pages)) }
@@ -1331,6 +1345,7 @@ function Get-PopulationPage([string]$Resource, [string[]]$Bands, [int]$Page, [sw
 function Get-Browse($Query) {
   $page = Get-DirectoryPage $Query
   $sort = [string]$Query['sort']
+  $sortLatency = $sort -eq 'ping'
   if ($sort -notin 'players','name','newest','lastSeen') { $sort = 'players' }
   $bands = @(([string]$Query['population'] -split ',') | Where-Object { $_ -in 'none','low','medium','high','full' } | Sort-Object -Unique)
   $resource = "servers?sort=$sort"
@@ -1342,15 +1357,29 @@ function Get-Browse($Query) {
   $search = ([string]$Query['q']).Trim()
   if ($search) { $resource += "&search=$([uri]::EscapeDataString($search.Substring(0, [Math]::Min($search.Length, 120))))" }
   $region = [string]$Query['region']
-  if ($region -match '^[a-z0-9_-]{1,32}$') { $resource += "&region=$region" }
+  if ($region -notmatch '^[a-z0-9_-]{1,32}$') { $region = '' }
+  if ($region) { $resource += "&region=$region" }
   $platform = [string]$Query['platform']
   if ($platform -in 'pc','xbox','psn') { $resource += "&platform=$platform" }
   foreach ($filter in 'official','hasMods','battleye','locked') {
     if ($Query[$filter] -in 'true','false') { $resource += "&$filter=$($Query[$filter].ToLowerInvariant())" }
   }
+  $ceiling = 0
+  $limitLatency = [int]::TryParse($Query['maxPing'], [ref]$ceiling) -and $ceiling -in 50,100,150,200
+  $measurements = $script:regionLatency.response.regions
+  $eligible = @(if ($limitLatency) {
+    $measurements.Keys | Where-Object { $measurements[$_] -le $ceiling } | Sort-Object
+  })
+  if ($limitLatency -and (!$eligible.Count -or ($region -and $region -notin $eligible))) {
+    return @{ servers = @(); total = 0; pages = 0; page = 1 }
+  }
+  $regionsFirst = @(if ($sortLatency -and !$region -and $measurements) {
+    $measurements.GetEnumerator() | Where-Object { !$limitLatency -or $_.Key -in $eligible } |
+      Sort-Object Value, Key | ForEach-Object { $_.Key }
+  })
   $refresh = $Query['refresh'] -eq '1'
-  if ($bands.Count) {
-    $r = Get-PopulationPage $resource $bands $page -Refresh:$refresh
+  if ($bands.Count -or $regionsFirst.Count -or ($limitLatency -and !$region)) {
+    $r = Get-FilteredServerPage $resource $bands $page $regionsFirst $eligible -LimitLatency:$limitLatency -Refresh:$refresh
     if ($r.pending) { return $r }
   } else {
     $r = Get-DirectoryResponse "$resource&perPage=24&page=$page" -Refresh:$refresh

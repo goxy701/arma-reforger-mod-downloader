@@ -28,11 +28,11 @@ If two servers ask for different versions of the same mod, use **Track & queue**
 
 Select one or more **Population** options to filter online servers. **None** means empty and **Full** means at capacity. **Low**, **Medium**, and **High** divide the space between into thirds.
 
-Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. The browser automatically measures latency to the directory's regional ping sites. The number beside a server is its regional measurement.
+Select **Join** in Servers or Library to open the server's Steam invite. Arma Reforger must be installed to play. The browser automatically measures latency to the directory's regional ping sites. The number beside a server is its regional measurement. Sort by lowest regional latency or set a maximum under **More filters**.
 
 Use the star in **Servers** to save a favorite. **Library** shows favorites and recent Steam joins started from the app.
 
-**Workshop** searches by name, author, tag, or mod ID. Open an item for screenshots, dependencies, version history, and release notes. You can copy mod-list JSON from Workshop and server details.
+**Workshop** searches by name, author, tag, or mod ID. Open an item for screenshots, dependencies, version history, and release notes. You can copy mod-list JSON from Workshop and server details. Select **Queued** or **Installed** on a Workshop item to find it in Downloads or Library.
 
 The small menu button in the dashboard opens **App settings** for updates, the download location, and uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
