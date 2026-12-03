@@ -36,6 +36,10 @@ Use the star in **Servers** to save a favorite. **Library** shows favorites and 
 
 The small menu button in the dashboard opens **App settings** for updates, the download location, and uninstall options. At startup, the app offers **Update** or **Skip** when a new release is available. On Linux, **Update** opens the release page for the new package.
 
+In **App settings**, select **Report an issue** to copy diagnostic counts and open a new GitHub issue. Paste the report, review it, and add what you expected and how to reproduce the problem. The report uses app and platform versions, aggregate queue and inventory state, and counts of known errors.
+
+If a download gets stuck, pause it and run **Verify**. For a confirmed truncated package, **Back up & requeue** moves the incomplete files into `incomplete-addons` beside the active `addons` folder. Select **Start** to try a fresh download. Close the game before repairing a package.
+
 In **Library**, expand a saved server to see its current scenario, region, platforms, and player count. **Lock mod list** freezes that saved list and protects its addon files from deletion by the app. **Delete mod list** removes the tracked server and its unprotected mods from the current download location. Close the game and pause downloads first. Use **Remove** to untrack a server and keep its files. The on-disk count includes complete local mods, with version differences called out separately. Open **Player history & live mods** for the full report.
 
 On Linux, the desktop app finds the game's Steam Proton profile. Its default is `steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger` inside the Steam library. Set `RFMM_GAME_PROFILE` for a custom profile, `RFMM_HOME` for the engine folder, or `RFMM_DATA` for the queue and log folder.

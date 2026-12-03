@@ -337,13 +337,15 @@ sys.exit(3)
                       BR = [{id, name, players:0, maxPlayers:1, modCount:1}];
                       renderBrowse();
                       SRV = {servers:[{id, name, haveCount:0, mods:[{id, name}]}]};
-                      renderSrv({[id]:1}, {}, {});
-                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('1 / 1 installed');
+                      renderSrv({}, {});
+                      probe.liveServerCount = document.querySelector('#srv summary').textContent.includes('0 / 1 installed');
+                      renderSrv({}, {[id]:1});
+                      probe.liveServerCount &&= document.querySelector('#srv summary').textContent.includes('1 / 1 installed');
                       SRV.servers[0].mods[0].version = '99.0.0';
-                      renderSrv({}, {}, {[id]:1});
+                      renderSrv({}, {[id]:1});
                       probe.liveServerCount &&= document.querySelector('#srv summary').textContent.includes('1 / 1 installed') &&
                           !!document.querySelector('#srv li [aria-label="Installed"]');
-                      renderSrv({}, {}, {});
+                      renderSrv({}, {});
                       MRES = {mods:[{id, name, author:name, size:1}], page:1, pages:1, total:1};
                       renderMods();
                       probe.mediaOrigins =
@@ -402,6 +404,7 @@ sys.exit(3)
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
                         (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
+                        await waitFor('#appSettings[open] [data-action="report-issue"]', 'Report an issue');
                         await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
                         (await waitFor('#appSettings[open] [data-action="check-app-update"]')).click();
                         for (const action of ['uninstall-app', 'uninstall-app-and-engine']) {

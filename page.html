@@ -497,6 +497,12 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <p class="dim">Version __VERSION__</p>
  <ul>
   <li><button data-action="check-app-update">Check for app updates</button></li>
+  <li>
+   <button data-action="report-issue" aria-describedby="reportIssueHelp">Report an issue</button>
+   <p id="reportIssueHelp" class="dim">Copies diagnostic counts and opens GitHub. You choose what to post.</p>
+   <p id="reportIssueStatus" role="status" class="dim" hidden></p>
+   <a id="reportIssueLink" href="https://github.com/__REPO__/issues" target="_blank" rel="noopener noreferrer" hidden>Open GitHub Issues</a>
+  </li>
   <li><button data-action="settings-download-location">Download location</button></li>
   <li class="packaged-only" hidden><button class="bad" data-action="uninstall-app">Uninstall downloader…</button></li>
   <li class="packaged-only" hidden><button class="bad" data-action="uninstall-app-and-engine">Uninstall downloader and engine…</button></li>
@@ -705,7 +711,7 @@ async function loadSrv(){
   if(requestedAt===SRVAt&&!SRV)document.getElementById('srv').innerHTML='Could not load tracked servers. <button class="mini" data-action="reload-library">Try again</button>';
  }
 }
-function renderSrv(D,A,B){
+function renderSrv(A,B){
  if(!SRV)return;
  document.getElementById('srvcount').textContent='('+SRV.servers.length+')';
  if(!SRV.servers.length){
@@ -715,8 +721,7 @@ function renderSrv(D,A,B){
  const expanded=new Set(Array.from(document.querySelectorAll('#srv details[open]'),d=>d.dataset.server));
  const visible=SRV.servers.filter(server=>match(server.name,FILTER.srv));
  if(!visible.length){document.getElementById('srv').textContent='No tracked servers match this filter.';return;}
- const onDisk=mod=>!!D[mod.id]||Object.hasOwn(B,mod.id)||
-  Object.hasOwn(LAST?.installedVersions||{},mod.id)||(LAST?.inventoryPending&&(mod.onDisk||mod.have));
+ const onDisk=mod=>Object.hasOwn(B,mod.id)||(LAST?.inventoryPending&&(mod.onDisk||mod.have));
  document.getElementById('srv').innerHTML=visible.map(v=>{
   const done=v.mods.filter(onDisk).length;
   const scenario=libraryPreviews.get(v.id)?.details?.scenarioName;
@@ -1330,11 +1335,12 @@ async function refreshStatus(){
   const needsEngine=hasQueue&&s.engineInstalled===false;
   const status=finishing?'Finishing':transferring?'Downloading':s.active.some(a=>a.age>=4)?'Waiting for Workshop':
     preparing?'Starting mod':s.active.length?'Downloading':
-    !hasQueue?'Idle':needsEngine?'Engine required':s.paused?'Paused':s.running?'Waiting for next mod':'Ready to start';
+    !hasQueue?'Idle':needsEngine?'Engine required':s.queueBlocked?'Paused: queued mods could not be verified':
+    s.paused?'Paused':s.engineRegistered?'Checking queued mods':s.running?'Waiting for next mod':'Ready to start';
   document.getElementById('engineHelp').hidden=!needsEngine;
    const statusLabel=document.getElementById('st');
    if(statusLabel.textContent!==status)statusLabel.textContent=status;
-   statusLabel.className=s.active.length?'ok':needsEngine?'warn':'dim';
+   statusLabel.className=s.active.length?'ok':needsEngine||s.queueBlocked?'warn':'dim';
   statusLabel.closest('.transfer').dataset.running=String(!!s.running);
   const totalKnown=s.totalB>0&&!s.unknownSizes&&!s.inventoryPending;
   const totalLabel=(s.estimatedSizes?'~':'')+sz(s.totalB);
@@ -1366,7 +1372,7 @@ async function refreshStatus(){
    lastKey=key;
    renderQueue(LAST.queue,A);
    renderRec(LAST.recent);
-   renderSrv(D,A,B);
+   renderSrv(A,B);
    syncWorkshopActions();
    if(location.hash==='#presets'&&selectedPreset)updatePresetModStatuses();
   }
@@ -1379,10 +1385,11 @@ async function refreshStatus(){
    verifyAt=x.id||x.at;
    document.getElementById('vresNotice').hidden=false;
    let t='<b>Verify '+esc(x.at)+'</b> - <span class="ok">'+esc(x.ok)+' ok</span>, '+esc(x.partial)+' partial, '+esc(x.pending)+' pending';
-   if(x.suspects&&x.suspects.length){t+='<br><span class="bad">Incomplete downloads you can put back in the queue</span><ul>'+
-     x.suspects.map(z=>'<li>'+esc(z.name)+' · '+sz(z.actB)+' on disk'+
-       (z.expB?' · about '+sz(z.expB)+' total':'')+
-       ' <button class="mini" data-id="'+escAttr(z.id)+'" data-action="requeue-partial">Put back in queue</button></li>').join('')+'</ul>';}
+   if(x.suspects&&x.suspects.length){t+='<br><span class="bad">Incomplete downloads</span><ul>'+
+     x.suspects.map(z=>'<li>'+esc(z.name)+(z.truncated
+       ?' · Package file is '+sz(z.truncated.actual)+' of '+sz(z.truncated.expected)+
+        ' <button class="mini" data-id="'+escAttr(z.id)+'" data-action="requeue-partial" data-repair="1">Back up &amp; requeue</button>'
+       :' <button class="mini" data-id="'+escAttr(z.id)+'" data-action="requeue-partial">Put back in queue</button>')+'</li>').join('')+'</ul>';}
    else t+='<br><span class="ok">No unqueued partial downloads.</span>';
     v.innerHTML=t;}
   document.getElementById('downloadRefreshError').hidden=true;
@@ -1475,7 +1482,7 @@ async function refreshSrv(ev){
  if(j.state==='done')say(j.msg||'refresh done',true);
  else say('refresh failed: '+(j.error||'unknown'),false);
  libraryPreviews.clear(); SRVAt=0; await loadSrv();
- if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
+ if(LAST)renderSrv(LAST.A,LAST.B);
  await tick();
 }
 async function refreshOne(id,ev){
@@ -1489,7 +1496,7 @@ async function refreshOne(id,ev){
  if(j.state==='done')say(j.msg||'refresh done',true);
  else say('refresh failed: '+(j.error||'unknown'),false);
  libraryPreviews.delete(id); SRVAt=0; await loadSrv();
- if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
+ if(LAST)renderSrv(LAST.A,LAST.B);
  await tick();
 }
 async function changeServerModList(action,id,button){
@@ -1506,7 +1513,7 @@ async function changeServerModList(action,id,button){
    SRVAt=0;
    await loadSrv();
    refreshTrackedRows();
-   if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
+   if(LAST)renderSrv(LAST.A,LAST.B);
    if(deleting)document.getElementById('fs').focus();
    else document.querySelector('#srv [data-action="lock-server-mod-list"][data-id="'+CSS.escape(id)+'"]')?.focus();
   }
@@ -1520,12 +1527,16 @@ async function removeSrv(id,ev){
  if(!result||result.error){b.disabled=false;b.textContent='Remove';return;}
  libraryPreviews.delete(id);
  SRV=null; SRVAt=0; await loadSrv();
- if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);
+ if(LAST)renderSrv(LAST.A,LAST.B);
  refreshTrackedRows();
 }
 async function requeuePartial(button){
+ const repair=button.dataset.repair==='1';
+ if(repair&&!await confirmAction('Back up incomplete package?',
+  'The incomplete files move to the incomplete-addons folder beside addons. The mod stays queued so Start can fetch a fresh copy.',
+  'Back up & requeue'))return;
  button.disabled=true;
- try{await post('requeue-partial-mod?id='+encodeURIComponent(button.dataset.id));}
+ try{await post('requeue-partial-mod?id='+encodeURIComponent(button.dataset.id)+(repair?'&repair=1':''));}
  finally{button.disabled=false;}
 }
 async function removeQueuedMod(button){
@@ -1967,6 +1978,20 @@ document.addEventListener('click',event=>{
     .then(async result=>{detailMessage(button,result);if(result&&!result.error)await loadServerCollection();})
     .finally(()=>{button.disabled=false;});
   case 'app-settings': return document.getElementById('appSettings').showModal();
+  case 'report-issue': {
+   const status=document.getElementById('reportIssueStatus');
+   const link=document.getElementById('reportIssueLink');
+   button.disabled=true;
+   status.hidden=false;
+   link.hidden=true;
+   status.textContent='Collecting diagnostics…';
+   return post(action,{quiet:true}).then(result=>{
+    if(!result?.ok)throw new Error('Could not copy diagnostics.');
+    status.textContent=result.msg;
+   }).catch(()=>{
+    status.textContent='Could not copy diagnostics. You can still report the issue on GitHub.';
+   }).finally(()=>{button.disabled=false;link.hidden=false;});
+  }
   case 'settings-download-location': {
    document.getElementById('appSettings').close();
    const locationSettings=document.getElementById('downloadLocation');
@@ -2005,7 +2030,7 @@ document.addEventListener('input',event=>{
  const {filter}=event.target.dataset;
  if(filter){
   FILTER[filter]=event.target.value;
-  if(filter==='srv'){if(LAST)renderSrv(LAST.D,LAST.A,LAST.B);}
+  if(filter==='srv'){if(LAST)renderSrv(LAST.A,LAST.B);}
   else renderAll();
  }
  if(event.target.id==='serverModFilter'){

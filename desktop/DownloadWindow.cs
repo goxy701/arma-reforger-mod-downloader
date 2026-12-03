@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -375,7 +376,7 @@ internal sealed class DownloadWindow : Form
             core.NewWindowRequested += (sender, args) =>
             {
                 args.Handled = true;
-                if (args.IsUserInitiated && (args.Uri == ProjectPage || args.Uri == DonationPage))
+                if (args.IsUserInitiated && (args.Uri == ProjectPage || args.Uri == ProjectPage + "/issues" || args.Uri == DonationPage))
                     Process.Start(new ProcessStartInfo(args.Uri) { UseShellExecute = true });
             };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
@@ -439,6 +440,21 @@ internal sealed class DownloadWindow : Form
                     if (reply.status == 200 && args.Request.Method == "POST")
                     {
                         if (uri.AbsolutePath == "/check-app-update") CheckForAppUpdates(true);
+                        if (uri.AbsolutePath == "/report-issue")
+                        {
+                            var payload = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(reply.body);
+                            Clipboard.SetText(payload["report"]);
+                            reply.body = "{\"ok\":true,\"msg\":\"Diagnostics copied. Paste them into your GitHub issue.\"}";
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo(ProjectPage + "/issues/new") { UseShellExecute = true });
+                            }
+                            catch (Exception error)
+                            {
+                                PowerShellHost.Log("Could not open GitHub Issues: " + error.Message);
+                                reply.body = "{\"ok\":true,\"msg\":\"Diagnostics copied. Open GitHub Issues using the link below.\"}";
+                            }
+                        }
                         if (uri.AbsolutePath == "/uninstall-app" || uri.AbsolutePath == "/uninstall-app-and-engine")
                             BeginInvoke((Action)(() => ConfirmUninstall(uri.AbsolutePath == "/uninstall-app-and-engine")));
                     }

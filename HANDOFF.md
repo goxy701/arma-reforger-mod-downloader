@@ -1,8 +1,16 @@
 # Local Windows handoff
 
-Start with `main`. The last app release is [v1.5.15](https://github.com/goxy701/arma-reforger-mod-downloader/releases/tag/v1.5.15), commit `bc52ca8`. [CI passed](https://github.com/goxy701/arma-reforger-mod-downloader/actions/runs/47141909172), including Windows and Linux fixture tests. The user's real Workshop library, stalled downloads, and WCS game launch still need local reproduction.
+The original reports cover [v1.5.15](https://github.com/goxy701/arma-reforger-mod-downloader/releases/tag/v1.5.15), commit `bc52ca8`. [CI for that release](https://github.com/goxy701/arma-reforger-mod-downloader/actions/runs/47141909172) covered Windows and Linux fixtures.
 
-## Reproduce these first
+## Investigation results
+
+- A read-only scan of the Windows profile found that the current Library totals matched the complete on-disk packages by ID. A short `data.pak` in WCS_NATO accounted for one missing package on three locked lists. Several other installed WCS packages had different versions from the tracked server requirements.
+- Verify now uses the Library's complete-copy rules, including alternate revisions and complete copies in the default game directory. Exact server readiness still checks the selected revision in the active folder.
+- During the stall, the dedicated server reported that the addons were ready and registered without starting a transfer. The watchdog now pauses that engine when disk verification still fails after trimming the queue. Verify offers an explicit backup and requeue action for a confirmed truncated package, including a mod protected by locked lists. Automatic recovery respects the locks.
+- The dedicated server log confirms the original WCS compile failure while loading both WCS_LoadoutEditor generations. The saved server list and the local versions had changed by the time of inspection. Reproducing the original combination in the game client still requires the historical versions and a matching server mod list.
+- App settings now includes **Report an issue**. It copies allowlisted diagnostic fields and opens the repository's new-issue page.
+
+## Original reports and replay checks
 
 1. **Installed counts are still wrong.** Compare **Library → Installed mods** and each tracked server's installed count with the real addons folders, using mod IDs and each local package's metadata. The user saw counts fall for ArmaDudes 1 (124/132), ArmaDudes 2 (87/94), and W.C.S. Serhiivka NA1 (66/78) even though they had played on those servers. A complete local copy counts as installed regardless of version. Keep exact-version readiness in server details, the download queue, and presets. Test older and newer copies, duplicate IDs, incomplete files, leftover temporary files, custom and default addons folders, refresh, and reopen. v1.5.15 removed the 400-row display limit, so check the inventory behind the UI too.
 2. **Eight mods were queued with no active download.** The app showed **Waiting for next mod**, 0 B of ~936.1 MiB, and a 40.251 GiB addons folder. The queue contained COALITION Squad Interface, WCS_Armaments, WCS_Attachments, WCS_Weapons, WCS_Clothing, WCS_RHS_Scopes, WCS_RHS_Sounds, and WCS_RHS_Weapons. The user confirmed the files were still on disk. Compare each queued version with its installed version and the requested server version. Capture the engine log before restarting and identify whether it is starting, waiting on Workshop, retrying, or stuck. The screenshot does not establish the cause. v1.5.15 removed the standalone Workshop mod updater. Test that an upgrade clears only the queue entries recorded by the old updater and preserves addon files and unrelated queue entries. App self-updates should still work.
