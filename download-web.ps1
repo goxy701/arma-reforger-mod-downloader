@@ -331,7 +331,7 @@ function Invoke-DashboardRequest($ctx) {
       '/browse-server' {
         $s = Get-Detail $ctx.Request.QueryString['id'] -AllowEmpty
         $onDisk = Get-UiHaveIds
-        $have = Get-HaveIds
+        $have = Get-HaveIds -Fresh
         $rows = @(foreach ($mod in $s.mods) {
           $id = Test-ModId $mod.id
           if (!$id) { continue }

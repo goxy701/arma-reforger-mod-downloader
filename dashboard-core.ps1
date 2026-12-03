@@ -1030,9 +1030,9 @@ function Get-IssueReport {
   }
   ($lines + '~~~') -join [Environment]::NewLine
 }
-function Get-HaveIds {
+function Get-HaveIds([switch]$Fresh) {
   # Keep all validated copies in the active download folder for exact version checks.
-  if (((Get-Date) - $script:haveAt).TotalSeconds -lt 3) { return $script:haveCache }
+  if (!$Fresh -and ((Get-Date) - $script:haveAt).TotalSeconds -lt 3) { return $script:haveCache }
   $have = @{}
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
     if ($d.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
