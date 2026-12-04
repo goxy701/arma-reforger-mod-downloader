@@ -67,6 +67,11 @@ if ($IsLinux) {
   & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stub" $source
 }
 if ($LASTEXITCODE -ne 0) { throw 'Could not build the stub engine.' }
+foreach ($file in 'addons/core/core.gproj', 'addons/data/ArmaReforger.gproj', 'addons/data/data.pak') {
+  $asset = Join-Path $engineDir $file
+  [void][IO.Directory]::CreateDirectory((Split-Path $asset -Parent))
+  [IO.File]::WriteAllText($asset, 'fixture')
+}
 
 # --- mock Workshop API -------------------------------------------------------------
 $fixture = @{

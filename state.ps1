@@ -86,27 +86,39 @@ function Initialize-EngineAddonsDirectory([string]$Path) {
   }
   [void][IO.Directory]::CreateDirectory($Path)
 }
+function Test-EngineInstallation([string]$Executable) {
+  if (![IO.File]::Exists($Executable)) { return $false }
+  $folder = [IO.Path]::GetDirectoryName($Executable)
+  try {
+    return ([IO.FileInfo]::new($Executable).Length -gt 0 -and
+      [IO.FileInfo]::new([IO.Path]::Combine($folder, 'addons', 'core', 'core.gproj')).Length -gt 0 -and
+      [IO.FileInfo]::new([IO.Path]::Combine($folder, 'addons', 'data', 'ArmaReforger.gproj')).Length -gt 0 -and
+      [IO.FileInfo]::new([IO.Path]::Combine($folder, 'addons', 'data', 'data.pak')).Length -gt 0)
+  } catch [IO.IOException], [UnauthorizedAccessException] { return $false }
+}
 function Get-EngineExecutable([string]$InstallRoot) {
   $name = if ($IsLinux) { 'ArmaReforgerServer' } else { 'ArmaReforgerServer.exe' }
-  if ([IO.File]::Exists($env:RFMM_ENGINE_EXE)) { return $env:RFMM_ENGINE_EXE }
+  if (Test-EngineInstallation $env:RFMM_ENGINE_EXE) { return $env:RFMM_ENGINE_EXE }
   $managed = Join-Path (Join-Path $InstallRoot 'armar-server') $name
-  if ([IO.File]::Exists($managed)) { return $managed }
+  if (Test-EngineInstallation $managed) { return $managed }
+  $direct = Join-Path $InstallRoot $name
+  if (Test-EngineInstallation $direct) { return $direct }
   if ($Data) {
     try {
       $saved = [IO.File]::ReadAllText((Join-Path $Data 'engine-location.txt')).Trim()
-      if ([IO.Path]::IsPathRooted($saved) -and [IO.Path]::GetFileName($saved) -eq $name -and [IO.File]::Exists($saved)) {
+      if ([IO.Path]::IsPathRooted($saved) -and [IO.Path]::GetFileName($saved) -eq $name -and (Test-EngineInstallation $saved)) {
         return $saved
       }
     } catch [IO.IOException], [UnauthorizedAccessException], [ArgumentException] { }
   }
-  $managed
 }
 function Get-CurrentEngineExecutable {
-  if (!$Root -or [IO.File]::Exists($Exe)) { return $Exe }
-  Get-EngineExecutable $Root
+  if (Test-EngineInstallation $Exe) { return $Exe }
+  if ($Root) { Get-EngineExecutable $Root }
 }
 function Start-DownloadEngine {
   $engine = Get-CurrentEngineExecutable
+  if (!$engine) { throw 'The download engine is missing. Open engine setup to continue.' }
   $downloadRoot = Split-Path -Parent (Get-ClientAddons $DsProfile)
   if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
   $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}"' -f $Cfg,$DsProfile,$downloadRoot

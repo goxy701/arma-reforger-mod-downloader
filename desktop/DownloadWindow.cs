@@ -192,15 +192,15 @@ internal sealed class DownloadWindow : Form
         {
             string saved = File.ReadAllText(Path.Combine(DownloadData(), "engine-location.txt")).Trim();
             if (Path.IsPathRooted(saved) && String.Equals(Path.GetFileName(saved), "ArmaReforgerServer.exe", StringComparison.OrdinalIgnoreCase) &&
-                File.Exists(saved)) return saved;
+                SteamEngineDiscovery.IsInstalled(saved)) return saved;
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         catch (ArgumentException) { }
-        return File.Exists(steamEngine) ? steamEngine : null;
+        return SteamEngineDiscovery.IsInstalled(steamEngine) ? steamEngine : null;
     }
 
-    private bool EngineInstalled() { return File.Exists(ExistingEngine()); }
+    private bool EngineInstalled() { return ExistingEngine() != null; }
 
     private string DownloadData()
     {
@@ -217,7 +217,7 @@ internal sealed class DownloadWindow : Form
 
     private async void SearchForEngine()
     {
-        if (searchingForEngine || EngineInstalled() || File.Exists(detectedEngine)) return;
+        if (searchingForEngine || EngineInstalled() || SteamEngineDiscovery.IsInstalled(detectedEngine)) return;
         searchingForEngine = true;
         RefreshSetupLocation();
         try
@@ -324,7 +324,7 @@ internal sealed class DownloadWindow : Form
                     string selectedEngine = SteamEngineDiscovery.FindInFolder(dialog.SelectedPath);
                     if (selectedEngine == null)
                     {
-                        ShowSetupError("Choose the folder containing ArmaReforgerServer.exe.");
+                        ShowSetupError("Choose the installed Arma Reforger Server folder. It must contain the server executable and its addons.");
                         return;
                     }
                     try { RememberEngine(selectedEngine); await OpenDashboardAsync(); }
@@ -333,8 +333,8 @@ internal sealed class DownloadWindow : Form
                 }
                 root = dialog.SelectedPath;
                 var selected = new DirectoryInfo(root);
-                if (selected.Parent != null && String.Equals(selected.Name, "armar-server", StringComparison.OrdinalIgnoreCase) &&
-                    File.Exists(Path.Combine(root, "ArmaReforgerServer.exe"))) root = selected.Parent.FullName;
+                if (selected.Parent != null && String.Equals(selected.Name, "armar-server", StringComparison.OrdinalIgnoreCase))
+                    root = selected.Parent.FullName;
             }
             RefreshSetupLocation();
             if (EngineInstalled()) await OpenDashboardAsync();
@@ -344,7 +344,7 @@ internal sealed class DownloadWindow : Form
             try
             {
                 if (!EngineInstalled()) steamEngine = SteamEngineDiscovery.Find();
-                string engine = ExistingEngine() ?? (File.Exists(detectedEngine) ? detectedEngine : null);
+                string engine = ExistingEngine() ?? (SteamEngineDiscovery.IsInstalled(detectedEngine) ? detectedEngine : null);
                 if (engine != null)
                 {
                     RememberEngine(engine);
@@ -362,10 +362,10 @@ internal sealed class DownloadWindow : Form
         location.Text = engine != null && engine == steamEngine
             ? "Downloader data: " + root + Environment.NewLine + "Steam dedicated server found: " + Path.GetDirectoryName(engine)
             : root;
-        bool found = engine == null && File.Exists(detectedEngine);
+        bool found = engine == null && SteamEngineDiscovery.IsInstalled(detectedEngine);
         if (found) location.Text += Environment.NewLine + "Dedicated server found: " + Path.GetDirectoryName(detectedEngine);
         else if (engine == null && searchingForEngine) location.Text += Environment.NewLine + "Looking for an existing engine…";
-        bool engineInstalled = EngineInstalled();
+        bool engineInstalled = engine != null;
         if (!installing) install.Text = engineInstalled ? "Open downloader" : found ? "Use detected engine" : "Install engine";
         continueWithoutEngine.Text = view == null ? "Continue without engine" : "Back to downloader";
         continueWithoutEngine.Visible = view != null || !engineInstalled;

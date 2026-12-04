@@ -114,12 +114,16 @@ attempt = int(attempts.read_text()) + 1 if attempts.exists() else 1
 attempts.write_text(str(attempt))
 if "+app_info_update" not in args or os.readlink("/proc/self/fd/0") != "/dev/null":
     sys.exit(2)
+engine = target / "ArmaReforgerServer"
+engine.write_text("fixture")
+engine.chmod(0o755)
 if attempt == 1:
     print("Missing configuration")
     sys.exit(3)
-engine = target / "ArmaReforgerServer"
-engine.touch()
-engine.chmod(0o755)
+for relative in ("addons/core/core.gproj", "addons/data/ArmaReforger.gproj", "addons/data/data.pak"):
+    asset = target / relative
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    asset.write_text("fixture")
 sys.exit(3)
 """, encoding="utf-8")
     steamcmd.chmod(0o755)
@@ -138,10 +142,19 @@ sys.exit(3)
     other = Path(fixture) / "Steam Library"
     native = other / "steamapps/common/Reforger Server/ArmaReforgerServer"
     native.parent.mkdir(parents=True)
-    native.touch(mode=0o755)
+    native.write_text("fixture")
+    native.chmod(0o755)
     (apps / "libraryfolders.vdf").write_text(f'"path" "{other}"')
     (other / "steamapps/appmanifest_1874900.acf").write_text('"installdir" "Reforger Server"')
+    def populate_server_assets(folder):
+        for relative in ("addons/core/core.gproj", "addons/data/ArmaReforger.gproj", "addons/data/data.pak"):
+            asset = folder / relative
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_text("fixture")
+
     with patch.dict(os.environ, {"HOME": str(profile)}), patch.object(app, "ENGINE", Path(fixture) / "uninstalled"):
+        assert app.find_engine() is None
+        populate_server_assets(native.parent)
         if app.find_engine() != native:
             raise SystemExit("Could not detect the native engine in a Steam library.")
         (other / "steamapps/appmanifest_1874900.acf").unlink()
@@ -156,7 +169,12 @@ sys.exit(3)
         standalone = Path(fixture) / "Custom Tools" / "Dedicated Server"
         standalone.mkdir(parents=True)
         binary = standalone / "ArmaReforgerServer"
-        binary.touch(mode=0o755)
+        binary.write_text("fixture")
+        binary.chmod(0o755)
+        assert app.find_custom_engine(app.Event(), (standalone.parent,)) is None
+        populate_server_assets(standalone)
+        with patch.object(app.tempfile, "gettempdir", return_value=str(standalone)):
+            assert app.find_custom_engine(app.Event(), (standalone.parent,)) is None
         assert app.find_custom_engine(app.Event(), (standalone.parent,)) == binary
         proton = "steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger"
         assert app.find_game_profile() == profile / ".local/share/Steam" / proton

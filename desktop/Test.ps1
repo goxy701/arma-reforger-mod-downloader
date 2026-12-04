@@ -78,9 +78,20 @@ try {
   }
   $customEngine = Join-Path $fixture 'Standalone Server\ArmaReforgerServer.exe'
   [void][IO.Directory]::CreateDirectory((Split-Path $customEngine -Parent))
-  [IO.File]::WriteAllBytes($customEngine, [byte[]]@())
+  [IO.File]::WriteAllText($customEngine, 'fixture')
   $engineLocation = Join-Path $data 'engine-location.txt'
   [IO.File]::WriteAllText($engineLocation, $customEngine)
+  $missing = (Send-Request '/status').body | ConvertFrom-Json
+  $start = Send-Request "/start?t=$($before.tok)" 'POST'
+  if ($missing.engineInstalled -or $missing.running -or $missing.queue.Count -ne 1 -or
+      $start.status -ne 500 -or $start.body -notmatch 'Choose Install engine in Downloads') {
+    throw 'A bare server executable must leave the queue waiting for engine setup.'
+  }
+  foreach ($file in 'addons\core\core.gproj', 'addons\data\ArmaReforger.gproj', 'addons\data\data.pak') {
+    $asset = Join-Path (Split-Path $customEngine -Parent) $file
+    [void][IO.Directory]::CreateDirectory((Split-Path $asset -Parent))
+    [IO.File]::WriteAllText($asset, 'fixture')
+  }
   $engineStatus = (Send-Request '/status').body | ConvertFrom-Json
   if (!$engineStatus.engineInstalled) {
     throw "The open dashboard did not detect the selected standalone engine. $($engineStatus.error)"
@@ -224,8 +235,9 @@ try {
 } finally {
   foreach ($child in $guard,$owner,$owned,$other) {
     if ($child) {
-      if (!$child.HasExited) { $child.Kill() }
+      if (!$child.HasExited) { $child.Kill(); [void]$child.WaitForExit(5000) }
       $child.Dispose()
     }
   }
+  Remove-Item -LiteralPath $mockExe -ErrorAction SilentlyContinue
 }

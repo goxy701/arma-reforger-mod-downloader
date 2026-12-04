@@ -7,12 +7,28 @@ using Microsoft.Win32;
 
 internal static class SteamEngineDiscovery
 {
+    internal static bool IsInstalled(string executable)
+    {
+        if (!File.Exists(executable)) return false;
+        string folder = Path.GetDirectoryName(executable);
+        try
+        {
+            return new FileInfo(executable).Length > 0 &&
+                new FileInfo(Path.Combine(folder, "addons", "core", "core.gproj")).Length > 0 &&
+                new FileInfo(Path.Combine(folder, "addons", "data", "ArmaReforger.gproj")).Length > 0 &&
+                new FileInfo(Path.Combine(folder, "addons", "data", "data.pak")).Length > 0;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (System.Security.SecurityException) { return false; }
+    }
+
     internal static string FindInFolder(string folder)
     {
         string managed = Path.Combine(folder, "armar-server", "ArmaReforgerServer.exe");
-        if (File.Exists(managed)) return managed;
+        if (IsInstalled(managed)) return managed;
         string direct = Path.Combine(folder, "ArmaReforgerServer.exe");
-        return File.Exists(direct) ? direct : null;
+        return IsInstalled(direct) ? direct : null;
     }
 
     internal static string Find()
@@ -50,12 +66,12 @@ internal static class SteamEngineDiscovery
                 folder != "." && folder != ".." && folder.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
             {
                 string executable = Path.Combine(steamapps, "common", folder, "ArmaReforgerServer.exe");
-                if (File.Exists(executable)) return executable;
+                if (IsInstalled(executable)) return executable;
             }
             foreach (string name in new[] { "Arma Reforger Server", "Arma Reforger Dedicated Server" })
             {
                 string executable = Path.Combine(steamapps, "common", name, "ArmaReforgerServer.exe");
-                if (File.Exists(executable)) return executable;
+                if (IsInstalled(executable)) return executable;
             }
         }
         return null;
@@ -75,14 +91,19 @@ internal static class SteamEngineDiscovery
     internal static string FindInFolders(IEnumerable<string> roots, CancellationToken cancellation)
     {
         var pending = new Stack<string>(roots);
-        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp"),
+            Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+        };
         while (pending.Count > 0 && !cancellation.IsCancellationRequested)
         {
             string folder = pending.Pop();
             try
             {
                 var attributes = File.GetAttributes(folder);
-                if ((attributes & FileAttributes.ReparsePoint) != 0 || String.Equals(folder, windows, StringComparison.OrdinalIgnoreCase))
+                if ((attributes & FileAttributes.ReparsePoint) != 0 || excluded.Contains(folder))
                     continue;
                 string engine = FindInFolder(folder);
                 if (engine != null) return engine;

@@ -13,7 +13,7 @@ $Exe    = Join-Path $Engine 'ArmaReforgerServer.exe'
 $AppId  = '1874900'   # Arma Reforger dedicated server
 $SteamCmdDigest = 'sha256:7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13'
 
-if (Test-Path $Exe) {
+if (Test-EngineInstallation $Exe) {
   Write-Host 'The download engine is already installed. Nothing to do.' -ForegroundColor Green
   exit 0
 }
@@ -53,7 +53,7 @@ Push-Location -LiteralPath $Steam
 try {
   & $steamCmd @scArgs
   $code = $LASTEXITCODE
-  if (!(Test-Path -LiteralPath $Exe) -and
+  if (!(Test-EngineInstallation $Exe) -and
       (Get-Content -LiteralPath $steamLog -Tail 12 -ErrorAction SilentlyContinue |
         Select-String -SimpleMatch "Failed to install app '$AppId' (Missing configuration)")) {
     Write-Host 'Steam has not loaded the server configuration yet. Retrying once...'
@@ -64,7 +64,7 @@ try {
   Pop-Location
 }
 Write-Host ''
-if (Test-Path $Exe) {
+if (Test-EngineInstallation $Exe) {
   Write-Host 'Download engine installed.' -ForegroundColor Green
   exit 0
 }

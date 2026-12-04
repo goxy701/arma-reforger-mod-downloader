@@ -203,6 +203,10 @@ def run(lib, root):
     source.write_text("#include <unistd.h>\nint main(void) { for (;;) pause(); }\n", encoding="utf-8")
     binary = root / "ArmaReforgerServer"
     subprocess.run(["cc", "-o", binary, source], check=True)
+    for relative in ("addons/core/core.gproj", "addons/data/ArmaReforger.gproj", "addons/data/data.pak"):
+        asset = binary.parent / relative
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_text("fixture", encoding="utf-8")
     game_profile = root / "not yet installed"
     env = dict(os.environ, RFMM_HOME=str(root), RFMM_DATA=str(data),
                RFMM_ENGINE_EXE=str(binary), RFMM_GAME_PROFILE=str(game_profile))

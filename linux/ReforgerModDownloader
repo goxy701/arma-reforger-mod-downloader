@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from threading import Event, Lock, Thread
 import time
 from urllib.parse import quote, urlsplit
@@ -176,13 +177,26 @@ def find_game_profile():
     return next((library for library in libraries if (library / "steamapps").is_dir()), libraries[0]) / proton
 
 
+def engine_is_installed(engine):
+    if engine is None or not os.access(engine, os.X_OK):
+        return False
+    try:
+        # SteamCMD can leave the executable behind when setup is interrupted.
+        return all(path.is_file() and path.stat().st_size > 0 for path in (
+            engine, engine.parent / "addons/core/core.gproj", engine.parent / "addons/data/ArmaReforger.gproj",
+            engine.parent / "addons/data/data.pak",
+        ))
+    except OSError:
+        return False
+
+
 def find_engine():
     for engine in (ENGINE, HOME / "ArmaReforgerServer"):
-        if engine.is_file() and os.access(engine, os.X_OK):
+        if engine_is_installed(engine):
             return engine
     try:
         saved = Path((DATA / "engine-location.txt").read_text(encoding="utf-8").strip())
-        if saved.is_absolute() and saved.name == "ArmaReforgerServer" and saved.is_file() and os.access(saved, os.X_OK):
+        if saved.is_absolute() and saved.name == "ArmaReforgerServer" and engine_is_installed(saved):
             return saved
     except (OSError, UnicodeError):
         pass
@@ -198,22 +212,27 @@ def find_engine():
             folders.insert(0, folder[1])
         for name in folders:
             engine = apps / "common" / name / "ArmaReforgerServer"
-            if engine.is_file() and os.access(engine, os.X_OK):
+            if engine_is_installed(engine):
                 return engine
     return None
 
 
 def find_custom_engine(cancel, roots=(Path("/"), Path("/run/media"))):
+    temporary = {Path("/tmp"), Path("/var/tmp"), Path(tempfile.gettempdir())}
     for root in roots:
         for folder, children, files in os.walk(root):
             if cancel.is_set():
                 return None
+            parent = Path(folder)
+            if parent in temporary:
+                children.clear()
+                continue
             if folder == "/":
                 children[:] = [name for name in children if name not in ("dev", "proc", "run", "sys")]
                 children.sort(key=lambda name: name not in ("home", "media", "mnt", "opt", "srv"))
             if "ArmaReforgerServer" in files:
-                engine = Path(folder) / "ArmaReforgerServer"
-                if engine.is_file() and os.access(engine, os.X_OK):
+                engine = parent / "ArmaReforgerServer"
+                if engine_is_installed(engine):
                     return engine
     return None
 
@@ -501,7 +520,7 @@ class Downloader(Gtk.Application):
         self.window.add(panel)
         self.window.show_all()
         self.refresh_engine_search()
-        if not self.searching_for_engine and not self.detected_engine and not find_engine():
+        if not self.searching_for_engine and not engine_is_installed(self.detected_engine) and not find_engine():
             self.searching_for_engine = True
             self.refresh_engine_search()
 
@@ -515,7 +534,7 @@ class Downloader(Gtk.Application):
         if self.closing or self.installing or self.window.get_child() is self.view:
             return
         engine = find_engine() or self.detected_engine
-        if engine and engine.is_file():
+        if engine_is_installed(engine):
             self.install.set_label("Use detected engine")
             self.progress.set_text(f"Engine found in {engine.parent}")
         else:
@@ -556,14 +575,14 @@ class Downloader(Gtk.Application):
             return
         folder = Path(chosen)
         for engine in (folder / "ArmaReforgerServer", folder / "armar-server" / "ArmaReforgerServer"):
-            if engine.is_file() and os.access(engine, os.X_OK):
+            if engine_is_installed(engine):
                 self.use_engine(engine)
                 return
-        self.setup_error("Choose the folder containing an executable ArmaReforgerServer.")
+        self.setup_error("Choose the installed Arma Reforger Server folder with its executable and addons.")
 
     def start_setup(self, _button):
         engine = find_engine() or self.detected_engine
-        if engine and engine.is_file() and os.access(engine, os.X_OK):
+        if engine_is_installed(engine):
             self.use_engine(engine)
             return
         steamcmd = shutil.which("steamcmd")
@@ -622,7 +641,7 @@ class Downloader(Gtk.Application):
                 finally:
                     with self.setup_lock:
                         self.setup_process = None
-                if self.setup_cancelled.is_set() or (ENGINE.is_file() and os.access(ENGINE, os.X_OK)):
+                if self.setup_cancelled.is_set() or engine_is_installed(ENGINE):
                     return
                 log.warning("SteamCMD attempt %s exited %s; engine not installed.", attempt, code)
                 if attempt < 3:

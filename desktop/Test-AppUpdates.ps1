@@ -49,10 +49,18 @@ $steamapps = Join-Path $library 'steamapps'
 $engineDir = Join-Path $steamapps 'common\Arma Reforger Server'
 [void][IO.Directory]::CreateDirectory($engineDir)
 $engine = Join-Path $engineDir 'ArmaReforgerServer.exe'
-[IO.File]::WriteAllBytes($engine, [byte[]]@())
+[IO.File]::WriteAllText($engine, 'fixture')
 $libraries = [object[]]::new(1)
 $libraries[0] = [string[]]@($library)
 $findInLibraries = $discover.GetMethod('FindInLibraries', $flags)
+if ($findInLibraries.Invoke($null, $libraries) -or $discover.GetMethod('FindInFolder', $flags).Invoke($null, @($engineDir.PSObject.BaseObject))) {
+  throw 'A directory with only a server executable was accepted.'
+}
+foreach ($file in 'addons\core\core.gproj', 'addons\data\ArmaReforger.gproj', 'addons\data\data.pak') {
+  $asset = Join-Path $engineDir $file
+  [void][IO.Directory]::CreateDirectory((Split-Path $asset -Parent))
+  [IO.File]::WriteAllText($asset, 'fixture')
+}
 if ($findInLibraries.Invoke($null, $libraries) -ne $engine) {
   throw 'A Steam dedicated server in the default folder was missed without an app manifest.'
 }
@@ -67,7 +75,7 @@ if ($discover.GetMethod('FindInFolder', $flags).Invoke($null, @($custom.PSObject
   throw 'A selected folder containing the dedicated server was missed.'
 }
 $scanArgs = [object[]]::new(2)
-$scanArgs[0] = [string[]]@($library)
+$scanArgs[0] = [string[]]@($library, [IO.Path]::GetTempPath().TrimEnd('\'))
 $scanArgs[1] = [Threading.CancellationToken]::None
 if ($discover.GetMethod('FindInFolders', $flags).Invoke($null, $scanArgs) -ne $engine) {
   throw 'A nested dedicated server was missed by the drive scan.'

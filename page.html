@@ -182,13 +182,15 @@ details.card:not([open]){padding-bottom:0}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
 .result-head{justify-content:space-between;margin-bottom:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .browser-empty{margin:0;padding:20px 14px;color:var(--muted);overflow-wrap:anywhere}
-.server-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 112px 184px;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
+.server-row{display:grid;grid-template-columns:minmax(0,1fr) 88px 108px 156px;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
 .server-row:last-child{border-bottom:0}
-.server-labels{background:var(--wash);color:var(--muted);font-size:12px;font-weight:700;border-radius:var(--radius) var(--radius) 0 0}
+.server-labels{padding-block:9px;background:var(--wash);color:var(--muted);font-size:12px;font-weight:700;border-radius:var(--radius) var(--radius) 0 0}
 .server-row:not(.server-labels):hover,.server-row:not(.server-labels):focus-within{background:var(--hover)}
-.server-name{display:flex;align-items:center;gap:9px;min-width:0}
-.server-name .cover{width:68px;height:44px;flex:none;border-radius:var(--radius)}
+.server-name{display:flex;align-items:center;gap:12px;min-width:0}
+.server-name .cover{width:84px;height:52px;flex:none;border-radius:var(--radius)}
 .server-name>div{min-width:0}
+.server-name .text-button{font-size:16px;line-height:1.3}
+.server-name .subline{margin-top:3px;font-size:13px}
 .server-latency{font-variant-numeric:tabular-nums}
 .mobile-player-label{display:none}
 .text-button{padding:0;border:0;background:none;min-height:0;text-align:left;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
@@ -203,7 +205,10 @@ details.card:not([open]){padding-bottom:0}
 .server-actions .primary,.mod-foot .primary{color:var(--ink);background:var(--surface);border-color:var(--control)}
 .server-actions .primary:hover:enabled,.mod-foot .primary:hover:enabled{color:var(--accent);background:var(--wash);border-color:var(--accent)}
 .server-track{max-width:100%;white-space:normal}
-@media(min-width:1160px){.server-row{grid-template-columns:minmax(0,1fr) 112px 144px 248px}}
+@media(min-width:1050px){
+ .server-row{grid-template-columns:minmax(0,1fr) 100px 124px 236px;gap:16px}
+ .server-name .cover{width:104px;height:64px}
+}
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--wash);color:var(--accent);font-weight:700;font-size:16px}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:16px}
@@ -342,7 +347,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <a id="browserVersion" href="https://github.com/__REPO__/releases/latest" target="_blank" rel="noopener noreferrer" title="Latest app release">v__VERSION__</a>
   <button class="settings-button desktop-only" data-action="app-settings" title="App settings" aria-label="App settings" hidden></button>
  </div>
-</div></header><main><div class="notice" id="sayNotice" hidden><span role="status" id="say" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="say">Dismiss</button></div><div class="notice" id="finishedNotice" hidden><span role="status" id="finished" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="finished">Dismiss</button></div><section class="view" id="downloads" aria-labelledby="downloadsTitle">
+</div></header><main><div class="notice" id="sayNotice" hidden><div><span role="status" id="say" class="dim"></span> <a id="queueEngineLink" href="#downloads" hidden>Open Downloads</a></div><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="say">Dismiss</button></div><div class="notice" id="finishedNotice" hidden><span role="status" id="finished" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="finished">Dismiss</button></div><section class="view" id="downloads" aria-labelledby="downloadsTitle">
  <div class="view-head">
   <h2 id="downloadsTitle">Downloads</h2>
  </div>
@@ -359,7 +364,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <button id="bpause" data-action="queue-control" data-command="pause">Pause</button>
    <div class="view-links"><a href="#servers">Browse servers</a><a href="#discover">Browse Workshop</a></div>
   </div>
-  <p id="engineHelp" class="warn engine-help" hidden>The download engine is required to start queued mods.</p>
+  <p id="engineHelp" class="warn engine-help" hidden>Mods will wait in the queue until you install or select a download engine.</p>
   <div id="failedNotice" class="notice" hidden><span id="failed" class="bad" role="status"></span><button class="mini" type="button" data-action="dismiss" data-notice="failed">Dismiss</button></div>
  <div class="download-tools">
   <section aria-labelledby="queueToolsTitle">
@@ -1052,7 +1057,7 @@ function renderBrowse(){
    regionLatencyLabel(v.region)+'</div>'+
    '<div class="server-actions">'+favoriteButton(v.id)+joinButton(v)+
    (!v.locked&&(v.modCount>0||v.online&&v.modCount===0)
-    ?actionButton(v.modCount?'Track & queue mod list':'Track server','add-server',v.id,'mini server-track'):'')+'</div></article>';
+    ?actionButton(v.modCount?'Track & queue mods':'Track server','add-server',v.id,'mini server-track'):'')+'</div></article>';
  }).join('');
  el.insertAdjacentHTML('afterbegin',labels);
 }
@@ -1079,9 +1084,10 @@ function dismissNotice(id){
  notice.hidden=true;
  notice.classList.remove('fading');
 }
-function say(t,ok){
+function say(t,ok,showDownloads=false){
  const text=document.getElementById('say');
  text.className=ok===false?'bad':ok===true?'ok':'dim';
+ document.getElementById('queueEngineLink').hidden=!showDownloads;
  noticeTexts.delete('say');
  showNotice('say',t||'');
 }
@@ -1439,7 +1445,11 @@ async function post(w,{quiet=false}={}){
   if(!quiet){
    if(res.j.error)say(String(res.j.error).split(/\r?\n/)[0],false);
    else if(res.j.msg)say(String(res.j.msg),true);
-   await tick(true);
+   const status=await tick(true);
+   if(desktopTransport&&res.j.msg&&status?.engineInstalled===false&&status.queue.length&&
+      /^(add-mod|add-server|queue-server|requeue-partial-mod)(\?|$)/.test(w)){
+    say(String(res.j.msg),undefined,true);
+   }
   }
   return res.j;
  }catch(e){if(!quiet)say("Could not reach the downloader.",false);return null;}
