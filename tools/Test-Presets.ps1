@@ -104,6 +104,12 @@ GameUserSettings {
   $launchFixture = $preset.mods | ForEach-Object { [pscustomobject]@{ id = $_.id; installed = $true } }
   . (Join-Path $Source 'state.ps1')
   . (Join-Path $Source 'preset-manager.ps1')
+  $pinned = @([pscustomobject]@{ id = $root; name = 'Pinned pack'; version = '2.0.0'; source = 'server' })
+  $wrongVersion = @{}
+  $wrongVersion[$root] = @{ known = $true; version = '1.0.0'; dependencies = @($left) }
+  $pinnedGraph = Get-PresetGraph $pinned $wrongVersion @()
+  Assert ($pinnedGraph.rows.Count -eq 1 -and $pinnedGraph.rows[0].requiredVersion -eq '2.0.0' -and
+    @((Get-PresetMissingMods $pinnedGraph)).Count -eq 1) 'A pinned mod never inherits dependencies from the wrong installed version'
   $launchInventory = @{}; foreach ($mod in $launchFixture) { $launchInventory[$mod.id] = @{ directory = Join-Path $extra $mod.id } }
   $DsProfile = $addons
   $launch = @(Get-PresetLaunchArguments @{ rows = @($launchFixture) } $launchInventory)

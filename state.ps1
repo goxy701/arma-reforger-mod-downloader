@@ -121,7 +121,7 @@ function Start-DownloadEngine {
   if (!$engine) { throw 'The download engine is missing. Open engine setup to continue.' }
   $downloadRoot = Split-Path -Parent (Get-ClientAddons $DsProfile)
   if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
-  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}"' -f $Cfg,$DsProfile,$downloadRoot
+  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}" -maxFPS 60' -f $Cfg,$DsProfile,$downloadRoot
   if ($IsLinux) {
     Start-Process -FilePath $engine -ArgumentList $arguments -WorkingDirectory (Split-Path $engine -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')
   } else {
@@ -375,10 +375,11 @@ function Get-Queued([string]$ConfigPath) {
   if (-not $raw) { return $null }
   $j = $null
   try { $j = $raw | ConvertFrom-Json } catch { return $null }
-  if ($null -eq $j -or $null -eq $j.game) { return $null }
+  if ($j -isnot [pscustomobject] -or $j.game -isnot [pscustomobject]) { return $null }
   $m = $j.game.mods
   # the DS writes "mods": null on shutdown: a real, empty queue
   if ($null -eq $m) { return ,@() }
+  if ($m -isnot [array]) { return $null }
   return ,@($m)
 }
 

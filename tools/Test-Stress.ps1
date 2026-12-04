@@ -479,7 +479,33 @@ if ($gameNow) {
 } else {
   Check 'cancel downloads clears the queue' (@(QueueIds).Count -eq 0) "queue=$(@(QueueIds).Count) status=$($cd.status) body=$($cd.body)"
   Check 'cancel removes the tracked partial and keeps installed mods' ((-not (Test-Path $partial)) -and (Test-Path $keep)) "status=$($cd.status) body=$($cd.body)"
-Check 'cancelling downloads clears the previous verification report' (-not (Ask $read '/status').json.verify)
+  Check 'cancelling downloads clears the previous verification report' (-not (Ask $read '/status').json.verify)
+
+  $null = Ask $main "/verify?t=$tok" 'POST'
+  $beforeVersion = (Ask $read '/status').json.verify
+  Update-Cfg {
+    param($config)
+    $config.game.mods = @([pscustomobject]@{ modId = 'AAAAAAAAAAAAAAA2'; name = 'Beta'; version = '2.0.0' })
+  } $configFile | Out-Null
+  $null = Ask $main "/verify?t=$tok" 'POST'
+  $afterVersion = (Ask $read '/status').json.verify
+  Check 'Verify keeps a queued exact version pending while an older copy is installed' (
+    $afterVersion.ok -eq ($beforeVersion.ok - 1) -and $afterVersion.pending -eq ($beforeVersion.pending + 1) -and
+    $afterVersion.partial -eq $beforeVersion.partial)
+  $null = Ask $main "/clear-queue?t=$tok" 'POST'
+
+  [void][IO.Directory]::CreateDirectory($partial)
+  [IO.File]::WriteAllText((Join-Path $partial 'addon.gproj'), 'marker')
+  [IO.File]::WriteAllText((Join-Path $partial 'data.pak'), 'half')
+  [IO.File]::WriteAllText((Join-Path $partial 'meta'), '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":10}]}}]}}')
+  $repair = Ask $main "/requeue-partial-mod?repair=1&id=$partialId&t=$tok" 'POST'
+  $backupRoot = Join-Path (Split-Path -Parent $gameAddons) 'incomplete-addons'
+  $backup = Get-ChildItem -LiteralPath $backupRoot -Directory -Filter "Gamma_$partialId-*" -ErrorAction SilentlyContinue | Select-Object -First 1
+  $repairStatus = (Ask $read '/status').json
+  Check 'repair of an unqueued partial backs up the payload and leaves the download paused' (
+    $repair.status -eq 200 -and $repairStatus.paused -and !$repairStatus.running -and $partialId -in (QueueIds) -and
+    !$([IO.Directory]::Exists($partial)) -and $backup -and
+    [IO.File]::ReadAllText((Join-Path $backup.FullName 'data.pak')) -eq 'half') $repair.body
 }
 
 "== transport robustness"

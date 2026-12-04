@@ -567,6 +567,10 @@ $gotNull = Get-Queued $q1
 Check 'mods null is an empty array, not a failure' ($null -ne $gotNull -and @($gotNull).Count -eq 0)
 'not json at all' | Set-Content $q1
 Check 'malformed json returns null' ($null -eq (Get-Queued $q1))
+'{"game":{"mods":{"modId":"ABCDEF0123456789"}}}' | Set-Content $q1
+Check 'a mod object cannot be mistaken for a readable mod list' ($null -eq (Get-Queued $q1))
+'{"game":[]}' | Set-Content $q1
+Check 'an invalid game section cannot be mistaken for an empty queue' ($null -eq (Get-Queued $q1))
 $q2 = Join-Path $tmp 'queue-locked.json'
 '{"game":{"name":"n","scenarioId":"s","mods":[]}}' | Set-Content $q2
 $qh = [IO.File]::Open($q2, 'Open', 'Read', 'None')
@@ -1048,18 +1052,28 @@ if ($IsLinux) {
   '  SKIP (windows only) the addon mirror of that folder is stopped'
   '  SKIP (windows only) an unrelated process is left alone'
 } else {
-  $sr = Join-Path $tmp 'stoplab'
-  New-Item -ItemType Directory -Force $sr | Out-Null
-  $p1 = Start-Process powershell -ArgumentList '-NoProfile', '-Command', "Start-Sleep 30 # $(Join-Path $sr 'watchdog.ps1')" -PassThru -WindowStyle Hidden
-  $p2 = Start-Process powershell -ArgumentList '-NoProfile', '-Command', "Start-Sleep 30 # $(Join-Path $sr 'sync-addons.ps1')" -PassThru -WindowStyle Hidden
-  $p3 = Start-Process powershell -ArgumentList '-NoProfile', '-Command', "Start-Sleep 30 # $(Join-Path $sr 'other.ps1')" -PassThru -WindowStyle Hidden
-  Start-Sleep 2
-  $stopOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'stop.ps1') -Root $sr 2>&1
-  Start-Sleep 1
-  Check 'the watchdog of that folder is stopped' (-not (Get-Process -Id $p1.Id -ErrorAction SilentlyContinue))
-  Check 'the addon mirror of that folder is stopped' (-not (Get-Process -Id $p2.Id -ErrorAction SilentlyContinue))
-  Check 'an unrelated process is left alone' ([bool](Get-Process -Id $p3.Id -ErrorAction SilentlyContinue))
-  foreach ($pp in @($p1, $p2, $p3)) { Stop-Process -Id $pp.Id -Force -ErrorAction SilentlyContinue }
+  $sr = Join-Path $tmp 'stop lab'
+  $neighbor = Join-Path $tmp 'stop lab backup'
+  New-Item -ItemType Directory -Force $sr,$neighbor | Out-Null
+  $helpers = (Join-Path $sr 'watchdog.ps1'), (Join-Path $sr 'sync-addons.ps1'), (Join-Path $neighbor 'watchdog.ps1')
+  $processes = @()
+  try {
+    foreach ($file in $helpers) {
+      Set-Content -LiteralPath $file -Value 'Start-Sleep -Seconds 30'
+      $processes += Start-Process powershell -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $file) -PassThru -WindowStyle Hidden
+    }
+    $processes += Start-Process powershell -ArgumentList '-NoProfile', '-Command', "Start-Sleep 30 # $($helpers[0])" -PassThru -WindowStyle Hidden
+    $stopOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'stop.ps1') -Root $sr 2>&1
+    Check 'the watchdog of that folder is stopped' ($processes[0].WaitForExit(3000))
+    Check 'the addon mirror of that folder is stopped' ($processes[1].WaitForExit(3000))
+    Check 'a similarly named checkout keeps its watchdog' (!$processes[2].HasExited)
+    Check 'an unrelated process that mentions the helper is left alone' (!$processes[3].HasExited)
+  } finally {
+    foreach ($process in $processes) {
+      if (!$process.HasExited) { $process.Kill(); [void]$process.WaitForExit(3000) }
+      $process.Dispose()
+    }
+  }
 }
 
 Write-Host 'engine lock (a held lock is never stolen)'
@@ -1199,6 +1213,15 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
 $Addons = $savedAddons
 Write-Host 'server browser latency'
 & {
+  $ping = [Threading.Tasks.TaskCompletionSource[object]]::new()
+  $script:regionLatency = $null
+  $script:regionProbes = @{ timer = [Diagnostics.Stopwatch]::StartNew()
+    pending = @{ london = @{ probe = [Net.NetworkInformation.Ping]::new(); task = $ping.Task } } }
+  $waiting = Measure-ServerRegions
+  Check 'an unfinished regional ping returns control to the dashboard' ($waiting.pending -eq $true -and !$ping.Task.IsCompleted)
+  $ping.SetResult([pscustomobject]@{ Status = 'Success'; RoundtripTime = 20 })
+  $measured = Measure-ServerRegions
+  Check 'the next request collects the same completed ping' ($measured.regions.london -eq 20 -and !$script:regionProbes)
   $script:regionLatency = @{ response = @{ regions = @{ london = 20; frankfurt = 45; tokyo = 180 } } }
   $script:directoryCache = @{}
   $script:browserServers = @{}

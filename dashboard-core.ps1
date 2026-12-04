@@ -890,6 +890,7 @@ function Invoke-Verify {
     $id = Test-ModId $mod.modId
     if ($id) { $queued[$id] = $mod }
   }
+  $exactCopies = if ($queued.Values | Where-Object version | Select-Object -First 1) { Get-HaveIds -Fresh } else { @{} }
   $engine = Get-DS -Fresh | Select-Object -First 1
   if ($engine -and $engine.StartTime) {
     $now = Get-Date
@@ -902,9 +903,14 @@ function Invoke-Verify {
   foreach ($id in $sizeMap.Keys) {
     $sm = $sizeMap[$id]; $exp = [double]$sm.bytes
     $d = $inventory.dirs[$id]
-    if ($installed.ContainsKey($id)) { $ok++; continue }
+    $wantedVersion = $queued[$id].version
+    if ($installed.ContainsKey($id) -and
+        (!$wantedVersion -or (Test-InstalledServerMod @{ id = $id; version = $wantedVersion } $exactCopies))) {
+      $ok++
+      continue
+    }
     if (!$d) { $pending++; continue }
-    $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path $queued[$id].version }
+    $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path $wantedVersion }
     if ($queued.ContainsKey($id) -and !$truncated) { $pending++; continue }
     $partial++
     $suspects += @{ id = $id; name = $d.name; expB = $exp; actB = [double]$d.bytes; truncated = $truncated }
@@ -922,7 +928,7 @@ function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
   $script:dirCacheAt = $script:clCacheAt = [datetime]::MinValue
   $inventory = Read-StatusInventory
   $dir = $inventory.dirs[$Id]
-  if (!$dir -or $Id -in $inventory.recent.id) {
+  if (!$dir -or (!$Repair -and $Id -in $inventory.recent.id)) {
     throw 'This mod no longer has an incomplete download.'
   }
   if ($Repair) {
@@ -935,9 +941,12 @@ function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
       }
       Assert-ReforgerClientClosed
       $entry = (Get-Cfg).game.mods | Where-Object modId -eq $Id | Select-Object -First 1
-      if (!(Get-TruncatedAddonPayload $dir.path $entry.version)) { throw 'This package is no longer eligible for repair.' }
+      $complete = if ($entry.version) {
+        Test-InstalledServerMod @{ id = $Id; version = $entry.version } (Get-HaveIds -Fresh)
+      } else { $Id -in $inventory.recent.id }
+      if ($complete -or !(Get-TruncatedAddonPayload $dir.path $entry.version)) { throw 'This package is no longer eligible for repair.' }
       New-Item -ItemType File -Force (Join-Path $Data 'paused.flag') | Out-Null
-      if (!$entry) { Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name }) | Out-Null }
+      if (!$entry) { Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name }) -KeepPaused | Out-Null }
       $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId $Id
       if ($LASTEXITCODE -ne 0 -or !($trim -match '^quarantined truncated package:')) {
         throw 'The incomplete package could not be backed up. Its queue entry is still available.'
@@ -1182,8 +1191,11 @@ function Get-DirectoryResponse([string]$Resource, [int]$Ttl = 30, [switch]$Refre
   if (!$Refresh -and $entry -and $entry.expires -gt $now) { return $entry.response }
   $response = Invoke-WorkshopApi -Uri "$ApiBase/$Resource" -Headers $ApiH -TimeoutSec 10
   if ($response.status -and $response.status -ne 'success') { throw 'The directory could not complete this request.' }
-  if ($script:directoryCache.Count -ge 64) { $script:directoryCache.Clear() }
-  $script:directoryCache[$Resource] = @{ expires = $now.AddSeconds($Ttl); response = $response }
+  if (!$entry -and $script:directoryCache.Count -ge 64) {
+    $oldest = $script:directoryCache.GetEnumerator() | Sort-Object { $_.Value.expires } | Select-Object -First 1
+    $null = $script:directoryCache.Remove($oldest.Key)
+  }
+  $script:directoryCache[$Resource] = @{ expires = [DateTime]::UtcNow.AddSeconds($Ttl); response = $response }
   $response
 }
 function Get-DirectoryPage($Query) {
@@ -1253,7 +1265,7 @@ function Get-WorkshopVersions([string]$Id, [string]$Version) {
 }
 function Get-ModDeps([string]$Id) {
   # Include dependencies in the queue and size estimate.
-  try { @((Invoke-WorkshopApi -Uri "$ApiBase/mods/$Id/dependencies" -Headers $ApiH -TimeoutSec 10).data.dependencies) }
+  try { @((Get-DirectoryResponse "mods/$Id/dependencies" 90).data.dependencies) }
   catch { @() }
 }
 function Get-StartNote {
@@ -1262,7 +1274,8 @@ function Get-StartNote {
   try { " ($(Start-DS))" } catch { " (could not start: $($_.Exception.Message))" }
 }
 
-function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision) {
+function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision,
+    [switch]$KeepPaused) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try adding the mods again.' }
   try {
@@ -1314,7 +1327,7 @@ function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$Repl
       if ($replaced) { Reset-QueueRevision }
       $changed
     } $Cfg
-    $note = if ($count -gt 0 -or $wasRunning) { Get-StartNote } else { '' }
+    $note = if (!$KeepPaused -and ($count -gt 0 -or $wasRunning)) { Get-StartNote } else { '' }
     @{ count = $count; note = $note }
   } finally { $ctl.ReleaseMutex() }
 }
@@ -1514,34 +1527,39 @@ function Get-ServerHistory([string]$Id, [string]$Range) {
 function Measure-ServerRegions {
   $now = [DateTime]::UtcNow
   if ($script:regionLatency -and $script:regionLatency.expires -gt $now) { return $script:regionLatency.response }
-  # These are the directory's regional ping sites. Server-list addresses never participate.
-  $sites = @{
-    frankfurt = 'de'; london = 'ukln'; los_angeles = 'usla'; miami = 'usmi'
-    new_york = 'usny'; singapore = 'sg'; sydney = 'ausy'; tokyo = 'jpto'
-  }
-  $pending = @{}
-  $results = @{}
-  $timer = [Diagnostics.Stopwatch]::StartNew()
-  try {
+  if (!$script:regionProbes) {
+    # Only the directory's regional ping sites are probed.
+    $sites = @{
+      frankfurt = 'de'; london = 'ukln'; los_angeles = 'usla'; miami = 'usmi'
+      new_york = 'usny'; singapore = 'sg'; sydney = 'ausy'; tokyo = 'jpto'
+    }
+    $script:regionProbes = @{ pending = @{}; timer = [Diagnostics.Stopwatch]::StartNew() }
     foreach ($site in $sites.GetEnumerator()) {
       $probe = [Net.NetworkInformation.Ping]::new()
       try {
-        $pending[$site.Key] = @{ probe = $probe; task = $probe.SendPingAsync("ping-location-$($site.Value).nitrado.net", 1400) }
+        $script:regionProbes.pending[$site.Key] = @{ probe = $probe; task = $probe.SendPingAsync("ping-location-$($site.Value).nitrado.net", 1400) }
       } catch {
         Write-Host "Ping could not start for $($site.Key): $($_.Exception.Message)"
         $probe.Dispose()
       }
     }
+  }
+  $pending = $script:regionProbes.pending
+  if ($script:regionProbes.timer.ElapsedMilliseconds -lt 2300 -and
+      ($pending.Values | Where-Object { !$_.task.IsCompleted } | Select-Object -First 1)) {
+    return @{ pending = $true }
+  }
+  $results = @{}
+  try {
     foreach ($entry in $pending.GetEnumerator()) {
-      $remaining = [int][Math]::Max(0, 2300 - $timer.ElapsedMilliseconds)
-      try {
-        if ($entry.Value.task.Wait($remaining) -and $entry.Value.task.Result.Status -eq 'Success') {
-          $results[$entry.Key] = [long]$entry.Value.task.Result.RoundtripTime
-        }
-      } catch { Write-Host "Ping unavailable for $($entry.Key): $($_.Exception.Message)" }
+      $task = $entry.Value.task
+      if ($task.Status -eq 'RanToCompletion' -and $task.Result.Status -eq 'Success') {
+        $results[$entry.Key] = [long]$task.Result.RoundtripTime
+      }
     }
   } finally {
     foreach ($entry in $pending.Values) { $entry.probe.Dispose() }
+    $script:regionProbes = $null
   }
   $response = @{ regions = $results }
   $script:regionLatency = @{ expires = $now.AddSeconds(45); response = $response }

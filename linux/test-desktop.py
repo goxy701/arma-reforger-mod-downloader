@@ -245,7 +245,9 @@ sys.exit(3)
 
         def do_activate(self):
             super().do_activate()
+            search = self.engine_search_stop
             self.continue_without_engine.clicked()
+            assert search and search.is_set() and self.engine_search_stop is None
 
         def open_dashboard(self):
             first = self.view is None

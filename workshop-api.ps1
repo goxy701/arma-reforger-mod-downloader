@@ -31,11 +31,14 @@ function Invoke-WorkshopApi {
     [ValidateRange(1, 300)][int]$TimeoutSec = 30
   )
   $target = Get-WorkshopUri $Uri
-  Add-Type -AssemblyName System.Net.Http
-  $handler = [Net.Http.HttpClientHandler]::new()
-  $handler.AllowAutoRedirect = $false
-  $handler.AutomaticDecompression = [Net.DecompressionMethods]'GZip,Deflate'
-  $client = [Net.Http.HttpClient]::new($handler)
+  if (!$script:workshopHttp) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.UseCookies = $false
+    $handler.AutomaticDecompression = [Net.DecompressionMethods]'GZip,Deflate'
+    $script:workshopHttp = [Net.Http.HttpClient]::new($handler)
+  }
   $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSec))
   $limit = 8MB
   try {
@@ -48,7 +51,7 @@ function Invoke-WorkshopApi {
         if ($PSBoundParameters.ContainsKey('Body')) {
           $request.Content = [Net.Http.StringContent]::new($Body, [Text.Encoding]::UTF8, $ContentType)
         }
-        $response = $client.SendAsync($request, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $timeout.Token).GetAwaiter().GetResult()
+        $response = $script:workshopHttp.SendAsync($request, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $timeout.Token).GetAwaiter().GetResult()
         $status = [int]$response.StatusCode
         if ($status -in 301,302,303,307,308 -and $response.Headers.Location) {
           if ($redirect -eq 2 -or ($Method -ne 'GET' -and $status -notin 307,308)) { throw 'Unexpected Workshop API redirect.' }
@@ -68,6 +71,5 @@ function Invoke-WorkshopApi {
     }
   } finally {
     $timeout.Dispose()
-    $client.Dispose()
   }
 }

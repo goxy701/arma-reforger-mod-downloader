@@ -68,13 +68,14 @@ function Get-PresetGraph($Roots, [hashtable]$Inventory, $Workshop) {
     $addon = $Inventory[$Id]
     $entry = $entries[$Id]
     $root = $explicit[$Id]
-    $deps = if ($addon.known) { $addon.dependencies } else { $entry.dependencies }
-    $dependencies = @($deps | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin $script:presetGameAddons } | Select-Object -Unique)
+    $details = if ($addon.known -and (!$root.version -or $addon.version -eq $root.version)) { $addon }
+      elseif (!$root.version -or $entry.version -eq $root.version) { $entry }
+    $dependencies = @($details.dependencies | ForEach-Object { Test-ModId $_ } | Where-Object { $_ -and $_ -notin $script:presetGameAddons } | Select-Object -Unique)
     foreach ($dep in $dependencies) { Visit-PresetAddon $dep }
     $name = if ($root.name) { $root.name } elseif ($entry.name) { $entry.name } elseif ($addon.name) { $addon.name } else { $Id }
     $author = if ($entry.author) { [string]$entry.author } else { [string]$addon.author }
     $node = [pscustomobject]@{ id = $Id; name = $name; author = $author; installed = [bool]$addon; explicit = [bool]$root
-      known = [bool]($addon.known -or $entry.known); dependencies = $dependencies
+      known = [bool]$details.known; dependencies = $dependencies
       version = [string]$addon.version; requiredVersion = [string]$root.version; source = [string]$root.source
       queueable = [bool]($entry.workshop -or $root.source -eq 'server') }
     $graph.nodes[$Id] = $node

@@ -342,9 +342,8 @@ class Downloader(Gtk.Application):
         self.status_worker = None
         self.desktop_log = None
         self.installing = False
-        self.searching_for_engine = False
         self.detected_engine = None
-        self.engine_search_stop = Event()
+        self.engine_search_stop = None
         self.setup_palette = None
         self.setup_cancelled = Event()
         self.setup_lock = Lock()
@@ -520,13 +519,13 @@ class Downloader(Gtk.Application):
         self.window.add(panel)
         self.window.show_all()
         self.refresh_engine_search()
-        if not self.searching_for_engine and not engine_is_installed(self.detected_engine) and not find_engine():
-            self.searching_for_engine = True
+        if self.engine_search_stop is None and not engine_is_installed(self.detected_engine) and not find_engine():
+            stop = self.engine_search_stop = Event()
             self.refresh_engine_search()
 
             def search():
-                engine = find_custom_engine(self.engine_search_stop)
-                GLib.idle_add(self.engine_search_finished, engine)
+                engine = find_custom_engine(stop)
+                GLib.idle_add(self.engine_search_finished, stop, engine)
 
             Thread(target=search, daemon=True).start()
 
@@ -539,13 +538,20 @@ class Downloader(Gtk.Application):
             self.progress.set_text(f"Engine found in {engine.parent}")
         else:
             self.install.set_label("Install engine")
-            self.progress.set_text("Looking for an existing engine…" if self.searching_for_engine else "Ready to install")
+            self.progress.set_text("Looking for an existing engine…" if self.engine_search_stop is not None else "Ready to install")
 
-    def engine_search_finished(self, engine):
-        self.searching_for_engine = False
+    def engine_search_finished(self, stop, engine):
+        if stop is not self.engine_search_stop:
+            return False
+        self.engine_search_stop = None
         self.detected_engine = engine
         self.refresh_engine_search()
         return False
+
+    def cancel_engine_search(self):
+        if self.engine_search_stop is not None:
+            self.engine_search_stop.set()
+            self.engine_search_stop = None
 
     def continue_setup(self, _button):
         if self.view is None:
@@ -591,6 +597,7 @@ class Downloader(Gtk.Application):
         if not steamcmd:
             self.setup_error("Install SteamCMD from your Linux distribution, then try again.")
             return
+        self.cancel_engine_search()
         self.installing = True
         self.setup_cancelled.clear()
         self.progress.set_text("Connecting to Steam…")
@@ -691,6 +698,7 @@ class Downloader(Gtk.Application):
         self.window.show_all()
 
     def open_dashboard(self):
+        self.cancel_engine_search()
         if self.window.get_child() is self.view and self.view is not None:
             return
         for child in self.window.get_children():
@@ -854,7 +862,7 @@ class Downloader(Gtk.Application):
 
     def do_shutdown(self):
         self.closing = True
-        self.engine_search_stop.set()
+        self.cancel_engine_search()
         if self.installing:
             self.cancel_install()
         for worker in (self.worker, self.status_worker):

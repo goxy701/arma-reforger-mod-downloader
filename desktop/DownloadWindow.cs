@@ -34,8 +34,7 @@ internal sealed class DownloadWindow : Form
     private string root;
     private string steamEngine;
     private string detectedEngine;
-    private bool searchingForEngine;
-    private readonly System.Threading.CancellationTokenSource engineSearch = new System.Threading.CancellationTokenSource();
+    private System.Threading.CancellationTokenSource engineSearch;
     private bool installing;
     private bool stoppingDownloads;
     private bool downloadsStopped;
@@ -217,19 +216,32 @@ internal sealed class DownloadWindow : Form
 
     private async void SearchForEngine()
     {
-        if (searchingForEngine || EngineInstalled() || SteamEngineDiscovery.IsInstalled(detectedEngine)) return;
-        searchingForEngine = true;
+        if (engineSearch != null || EngineInstalled() || SteamEngineDiscovery.IsInstalled(detectedEngine)) return;
+        var scan = new System.Threading.CancellationTokenSource();
+        engineSearch = scan;
         RefreshSetupLocation();
         try
         {
-            detectedEngine = await Task.Run(() => SteamEngineDiscovery.FindCustom(engineSearch.Token));
+            string engine = await Task.Run(() => SteamEngineDiscovery.FindCustom(scan.Token));
+            if (!scan.IsCancellationRequested) detectedEngine = engine;
         }
         catch (Exception error) { PowerShellHost.Log("Engine discovery: " + error.Message); }
         finally
         {
-            searchingForEngine = false;
-            if (!IsDisposed) RefreshSetupLocation();
+            if (engineSearch == scan)
+            {
+                engineSearch = null;
+                if (!IsDisposed) RefreshSetupLocation();
+            }
+            scan.Dispose();
         }
+    }
+
+    private void StopEngineSearch()
+    {
+        if (engineSearch == null) return;
+        engineSearch.Cancel();
+        engineSearch = null;
     }
 
     private void OpenEngineSetup()
@@ -364,7 +376,7 @@ internal sealed class DownloadWindow : Form
             : root;
         bool found = engine == null && SteamEngineDiscovery.IsInstalled(detectedEngine);
         if (found) location.Text += Environment.NewLine + "Dedicated server found: " + Path.GetDirectoryName(detectedEngine);
-        else if (engine == null && searchingForEngine) location.Text += Environment.NewLine + "Looking for an existing engine…";
+        else if (engine == null && engineSearch != null) location.Text += Environment.NewLine + "Looking for an existing engine…";
         bool engineInstalled = engine != null;
         if (!installing) install.Text = engineInstalled ? "Open downloader" : found ? "Use detected engine" : "Install engine";
         continueWithoutEngine.Text = view == null ? "Continue without engine" : "Back to downloader";
@@ -373,6 +385,7 @@ internal sealed class DownloadWindow : Form
 
     private async Task InstallEngineAsync()
     {
+        StopEngineSearch();
         installing = true;
         install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = false;
         install.Text = "Installing…";
@@ -462,6 +475,7 @@ internal sealed class DownloadWindow : Form
     }
     private async Task OpenDashboardAsync()
     {
+        StopEngineSearch();
         if (view != null)
         {
             setup.Hide();
@@ -736,7 +750,7 @@ internal sealed class DownloadWindow : Form
 
     protected override void OnFormClosed(FormClosedEventArgs args)
     {
-        engineSearch.Cancel();
+        StopEngineSearch();
         if (backendRead != null) backendRead.Dispose();
         if (backend != null) backend.Dispose();
         base.OnFormClosed(args);

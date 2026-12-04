@@ -848,9 +848,16 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
  status.textContent=kind==='servers'?'Loading servers…':'Loading Workshop mods…';
  if(fromPager)status.focus();
  try{
+  // The desktop worker serves one request at a time. Drop superseded form edits before sending them.
+  if(list.request){
+   try{await list.request;}catch{}
+   if(revision!==list.revision)return;
+  }
   let r;
   do{
-   r=await directoryGet(list.route,params);
+   const request=list.request=directoryGet(list.route,params);
+   try{r=await request;}
+   finally{if(list.request===request)list.request=null;}
    if(revision!==list.revision)return;
    params.delete('refresh');
    if(r.pending){
@@ -914,7 +921,11 @@ async function measureRegions(force=false){
  measuringRegions=true;
  status.textContent='Measuring regional latency…';
  try{
-  const response=await post('measure-ping',{quiet:true});
+  let response=await post('measure-ping',{quiet:true});
+  for(let attempt=0;response?.pending&&attempt<10;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,300));
+   response=await post('measure-ping',{quiet:true});
+  }
   if(!response?.regions)throw new Error(response?.error||'Could not measure regional latency.');
   const list=directoryLists.servers;
   const previousOrder=regionOrder(measuredRegions,list.params);
@@ -2119,7 +2130,7 @@ showView();
  const start=performance.now();
  await tick();
  const showingDownloads=!location.hash||location.hash==='#downloads';
- const interval=document.hidden?4000:(LAST?.running&&showingDownloads?500:1200);
+ const interval=document.hidden?4000:(showingDownloads?(LAST?.running?500:1200):3000);
  setTimeout(loop,Math.max(0,interval-(performance.now()-start)));
 })();
 </script></body></html>
