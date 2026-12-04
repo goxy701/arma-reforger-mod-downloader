@@ -320,8 +320,8 @@ sys.exit(3)
                     self.observed += "\nApp settings did not route both uninstall confirmations."
                     self.window.close()
                     return
-                if self.manual_app_update_checks != 1:
-                    self.observed += "\nApp settings did not start a manual app update check."
+                if self.manual_app_update_checks != 2:
+                    self.observed += "\nThe footer version and App settings must each start a manual app update check."
                     self.window.close()
                     return
                 if self.in_app_setup != 1 or not (app.DATA / "skip-engine-setup.flag").is_file():
@@ -454,6 +454,11 @@ sys.exit(3)
                         await waitFor('#reportIssueStatus:not([hidden])', 'GitHub draft opened');
                         await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
                         (await waitFor('#appSettings[open] [data-action="check-app-update"]')).click();
+                        const version = await waitFor('.shell-footer .support-link ~ #appVersion:not([hidden])');
+                        if (version.textContent !== document.querySelector('#appSettings header + p').textContent.replace('Version ', 'v')) {
+                          throw new Error('The footer must show the installed version.');
+                        }
+                        version.click();
                         for (const action of ['uninstall-app', 'uninstall-app-and-engine']) {
                           document.querySelector('[data-action="app-settings"]').click();
                           (await waitFor('#appSettings[open] [data-action="'+action+'"]')).click();

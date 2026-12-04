@@ -37,6 +37,8 @@ html{scroll-padding-top:100px}
 .shell nav a:focus-visible{outline-offset:-4px}
 .shell-footer{display:flex;align-items:center;gap:10px;margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 .shell-footer a{color:var(--accent)}
+.version-button{min-height:32px;padding:4px;border:0;background:none;color:var(--accent);font-variant-numeric:tabular-nums;text-decoration:underline;text-underline-offset:3px}
+.version-button:hover:enabled{color:var(--accent-hover);background:var(--hover)}
 .settings-button{color:var(--muted);background:none;border:0;padding:0;width:36px;min-height:36px}
 .settings-button::before{content:"";display:block;width:3px;height:3px;margin:auto;border-radius:50%;background:currentColor;box-shadow:-5px 0 currentColor,5px 0 currentColor}
 .settings-button:hover:enabled{color:var(--ink);background:var(--hover)}
@@ -297,7 +299,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .shell nav a[aria-current="page"]{border-inline-start-color:var(--accent)}
  .shell-footer{margin:auto 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
 }
-@media(max-width:740px){
+@media(max-width:840px){
  .shell-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding-top:10px}
  .shell nav{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:3px}
  .shell nav a{justify-content:center;min-height:44px;padding-inline:2px;font-size:13px}
@@ -324,6 +326,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .transfer .view-links{margin-inline-start:0}
  .inspection-summary{grid-template-columns:1fr}.inspection-summary .cover{max-width:224px}
 }
+@media(max-width:360px){.wordmark h1{white-space:normal}}
 @media(max-width:340px){.shell nav a{font-size:11px;padding-inline:0}}
 @media(min-width:390px) and (max-width:500px){.workshop-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.mod-body{padding:8px}}
 @media(prefers-reduced-motion:reduce){.bar>div{transition:none}}
@@ -343,6 +346,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <path fill="currentColor" d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/>
    </svg>
   </a>
+  <button class="version-button desktop-only" id="appVersion" type="button" data-action="check-app-update" title="Check for app updates" aria-label="v__VERSION__. Check for app updates" hidden>v__VERSION__</button>
   <a class="header-icon support-link" href="https://ko-fi.com/goranbalsic" target="_blank" rel="noopener noreferrer" title="Support on Ko-fi" aria-label="Support on Ko-fi"><img alt="" width="20" height="16" src="data:image/png;base64,__KOFI_PNG__"></a>
   <a id="browserVersion" href="https://github.com/__REPO__/releases/latest" target="_blank" rel="noopener noreferrer" title="Latest app release">v__VERSION__</a>
   <button class="settings-button desktop-only" data-action="app-settings" title="App settings" aria-label="App settings" hidden></button>
@@ -2042,7 +2046,7 @@ document.addEventListener('click',event=>{
   case 'check-app-update':
   case 'uninstall-app':
   case 'uninstall-app-and-engine':
-   document.getElementById('appSettings').close();
+   button.closest('dialog')?.close();
    return post(action);
   case 'queue-server': return queueSrv(id,event);
   case 'preset': return presetSrv(id,event);
