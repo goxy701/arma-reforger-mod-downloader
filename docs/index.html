@@ -6,14 +6,14 @@
   <title>Arma Reforger Mod Downloader for Windows and Linux</title>
   <meta name="description" content="Download Arma Reforger Workshop mods before joining a multiplayer server. Queue a server's mod list, resume downloads, and save presets on Windows or Linux.">
   <link rel="canonical" href="https://goxy701.github.io/arma-reforger-mod-downloader/">
-  <meta name="theme-color" content="#111b19">
+  <meta name="theme-color" content="#151917">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Arma Reforger Mod Downloader for Windows and Linux">
   <meta property="og:description" content="Queue a multiplayer server's Workshop mods before joining, track downloads, and save presets.">
   <meta property="og:url" content="https://goxy701.github.io/arma-reforger-mod-downloader/">
   <meta property="og:image" content="https://goxy701.github.io/arma-reforger-mod-downloader/screenshots/servers.png">
-  <meta property="og:image:width" content="1056">
-  <meta property="og:image:height" content="750">
+  <meta property="og:image:width" content="1320">
+  <meta property="og:image:height" content="825">
   <meta property="og:image:alt" content="Server browser showing player counts, regional latency, and favorites.">
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">
@@ -34,11 +34,12 @@
   <style>
     :root {
       color-scheme: dark;
-      --background: #111b19;
-      --text: #f1f5f3;
-      --muted: #bacac4;
-      --line: #3d514a;
-      --accent: #a5ead2;
+      --background: #151917;
+      --panel: #242925;
+      --text: #f0efe9;
+      --muted: #b2bbb1;
+      --line: #39413b;
+      --accent: #edae6b;
       font-family: "Segoe UI", system-ui, sans-serif;
       line-height: 1.6;
       color: var(--text);
@@ -64,17 +65,19 @@
     nav a, footer a { font-size: .95rem; }
     .hero {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-      gap: clamp(1.8rem, 5vw, 4.75rem);
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr);
+      gap: clamp(1.5rem, 4vw, 3.5rem);
       align-items: center;
       padding-block: clamp(2.7rem, 7vw, 6rem);
     }
     h1 {
-      max-width: 13ch;
-      font-size: clamp(2.55rem, 5.3vw, 5.15rem);
-      letter-spacing: -.06em;
+      font-size: clamp(2.45rem, 4.8vw, 4.4rem);
+      letter-spacing: -.04em;
+      font-family: "Bahnschrift", "DejaVu Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+      font-weight: 600;
       line-height: 1.03;
     }
+    h1 span { display: block; }
     .lead {
       margin-block: 1.35rem 1.65rem;
       max-width: 44ch;
@@ -97,10 +100,13 @@
     .preview {
       padding: .6rem;
       border: 1px solid var(--line);
-      border-radius: .7rem;
-      background: #1a2925;
+      border-radius: .35rem;
+      background: var(--panel);
     }
     .preview img { display: block; width: 100%; height: auto; border-radius: .33rem; }
+    .preview figcaption { padding: .6rem .3rem .1rem; color: var(--muted); font-size: .95rem; }
+    .screenshots { border-top: 1px solid var(--line); padding-block: 2rem 2.5rem; }
+    .screenshot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
     .guide {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -114,8 +120,7 @@
     .guide ol { margin: 0 0 .7rem; padding-inline-start: 1.3rem; }
     .guide li + li { margin-top: .25rem; }
     @media (max-width: 46rem) {
-      .hero, .guide { grid-template-columns: minmax(0, 1fr); }
-      h1 { max-width: 15ch; }
+      .hero, .guide, .screenshot-grid { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -123,6 +128,7 @@
   <header>
     <nav class="container" aria-label="Project links">
       <a href="https://github.com/goxy701/arma-reforger-mod-downloader">GitHub repository</a>
+      <a href="#screenshots">Screenshots</a>
       <a href="#install">Installation</a>
       <a href="#server-mods">Server mod lists</a>
     </nav>
@@ -130,7 +136,7 @@
   <main class="container">
     <section class="hero" aria-labelledby="title">
       <div>
-        <h1 id="title">Arma Reforger Mod Downloader</h1>
+        <h1 id="title"><span>Arma Reforger</span> Mod Downloader</h1>
         <p class="lead">Download a server's Arma Reforger Workshop mods before you join. Search for individual mods and resume paused downloads on Windows or Linux.</p>
         <div class="downloads">
           <a class="download" href="https://github.com/goxy701/arma-reforger-mod-downloader/releases/latest/download/ReforgerModDownloader.exe">Download for Windows x64</a>
@@ -139,8 +145,29 @@
         <p class="release"><a href="https://github.com/goxy701/arma-reforger-mod-downloader/releases/latest">Release notes and checksums</a></p>
       </div>
       <figure class="preview">
-        <img src="screenshots/servers.png" width="1024" height="740" alt="Server browser showing player counts, regional latency, and favorites.">
+        <img src="screenshots/servers.png" width="1320" height="825" alt="Live Arma Reforger server browser with scenario artwork, player counts, and regional latency">
       </figure>
+    </section>
+    <section class="screenshots" id="screenshots" aria-labelledby="screenshots-title">
+      <h2 id="screenshots-title">Server and Workshop previews</h2>
+      <div class="screenshot-grid">
+        <figure class="preview">
+          <img src="screenshots/server-details.png" width="1320" height="825" alt="Public server details with server artwork, a player history chart, and its mod list">
+          <figcaption>Server details show player history and the mods you need to join.</figcaption>
+        </figure>
+        <figure class="preview">
+          <img src="screenshots/discover.png" width="1320" height="825" alt="Public Workshop listings with mod cover art, authors, versions, and sizes">
+          <figcaption>Browse real Workshop listings and open a mod for its screenshots and dependencies.</figcaption>
+        </figure>
+        <figure class="preview">
+          <img src="screenshots/mod-details.png" width="1320" height="825" loading="lazy" alt="Workshop mod details showing artwork and version information">
+          <figcaption>Inspect a Workshop mod before adding it to the queue.</figcaption>
+        </figure>
+        <figure class="preview">
+          <img src="screenshots/downloads.png" width="1320" height="825" loading="lazy" alt="Downloads with real Workshop mods queued for a public server">
+          <figcaption>Track a server to queue its mods and see download progress.</figcaption>
+        </figure>
+      </div>
     </section>
     <div class="guide">
       <section id="install">
@@ -149,6 +176,7 @@
         <p>Run the EXE. The app looks for an existing dedicated server. If you need one, choose <strong>Install engine</strong> to set it up through SteamCMD.</p>
         <h3>Linux</h3>
         <p>Extract the archive and run <code>./ReforgerModDownloader</code>. Install PowerShell 7, SteamCMD, and the GTK 3 and WebKitGTK 4.1 Python bindings. <a href="https://github.com/goxy701/arma-reforger-mod-downloader#install-on-windows-or-linux">Read the setup instructions</a>.</p>
+        <p>Start with <strong>Continue without engine</strong> if you want to browse first. You can install or locate the engine later from <strong>Downloads</strong> or <strong>App settings</strong>.</p>
       </section>
       <section id="server-mods">
         <h2>Download a server's mod list</h2>

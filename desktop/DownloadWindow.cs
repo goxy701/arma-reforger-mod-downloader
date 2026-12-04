@@ -33,6 +33,9 @@ internal sealed class DownloadWindow : Form
     private PowerShellHost backendRead;
     private string root;
     private string steamEngine;
+    private string detectedEngine;
+    private bool searchingForEngine;
+    private readonly System.Threading.CancellationTokenSource engineSearch = new System.Threading.CancellationTokenSource();
     private bool installing;
     private bool stoppingDownloads;
     private bool downloadsStopped;
@@ -48,7 +51,7 @@ internal sealed class DownloadWindow : Form
         runtime = runtimePath;
         root = FindDownloadFolder();
         steamEngine = SteamEngineDiscovery.Find();
-        bool engineInstalled = EngineInstalled();
+        bool openDashboard = EngineInstalled() || File.Exists(Path.Combine(DownloadData(), "skip-engine-setup.flag"));
         Text = Program.Title;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10);
@@ -57,12 +60,14 @@ internal sealed class DownloadWindow : Form
         ClientSize = new Size(1024, 740);
         Controls.Add(content);
         ShowSetup();
-        if (engineInstalled) setup.Hide();
+        if (openDashboard) setup.Hide();
         Shown += async (sender, args) =>
         {
             CheckForAppUpdates(false);
-            if (engineInstalled)
+            if (openDashboard)
                 await OpenDashboardAsync();
+            else
+                SearchForEngine();
         };
     }
 
@@ -181,10 +186,63 @@ internal sealed class DownloadWindow : Form
 
     private string ExistingEngine()
     {
-        return SteamEngineDiscovery.FindInFolder(root) ?? steamEngine;
+        string engine = SteamEngineDiscovery.FindInFolder(root);
+        if (engine != null) return engine;
+        try
+        {
+            string saved = File.ReadAllText(Path.Combine(DownloadData(), "engine-location.txt")).Trim();
+            if (Path.IsPathRooted(saved) && String.Equals(Path.GetFileName(saved), "ArmaReforgerServer.exe", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(saved)) return saved;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+        return File.Exists(steamEngine) ? steamEngine : null;
     }
 
     private bool EngineInstalled() { return File.Exists(ExistingEngine()); }
+
+    private string DownloadData()
+    {
+        string configured = Environment.GetEnvironmentVariable("RFMM_DATA");
+        return String.IsNullOrWhiteSpace(configured) ? Path.Combine(root, "data") : configured;
+    }
+
+    private void RememberEngine(string engine)
+    {
+        string data = DownloadData();
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, "engine-location.txt"), engine);
+    }
+
+    private async void SearchForEngine()
+    {
+        if (searchingForEngine || EngineInstalled() || File.Exists(detectedEngine)) return;
+        searchingForEngine = true;
+        RefreshSetupLocation();
+        try
+        {
+            detectedEngine = await Task.Run(() => SteamEngineDiscovery.FindCustom(engineSearch.Token));
+        }
+        catch (Exception error) { PowerShellHost.Log("Engine discovery: " + error.Message); }
+        finally
+        {
+            searchingForEngine = false;
+            if (!IsDisposed) RefreshSetupLocation();
+        }
+    }
+
+    private void OpenEngineSetup()
+    {
+        if (installing || stoppingDownloads || view == null || IsDisposed) return;
+        if (!EngineInstalled()) steamEngine = SteamEngineDiscovery.Find();
+        install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = true;
+        view.Hide();
+        setup.Show();
+        setup.BringToFront();
+        RefreshSetupLocation();
+        SearchForEngine();
+    }
 
     private void ShowSetup()
     {
@@ -193,7 +251,8 @@ internal sealed class DownloadWindow : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(30),
             ColumnCount = 1,
-            BackColor = Color.FromArgb(246, 247, 247)
+            BackColor = Color.FromArgb(28, 32, 30),
+            ForeColor = Color.FromArgb(240, 239, 233)
         };
         setup.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         setup.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -211,13 +270,37 @@ internal sealed class DownloadWindow : Form
         location.Margin = new Padding(3, 4, 3, 12);
         setup.Controls.Add(location);
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
+        foreach (Button button in new[] { install, browse, continueWithoutEngine })
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.BackColor = Color.FromArgb(36, 41, 37);
+            button.ForeColor = setup.ForeColor;
+            button.FlatAppearance.BorderColor = Color.FromArgb(100, 113, 104);
+            button.Padding = new Padding(8, 4, 8, 4);
+        }
+        install.BackColor = Color.FromArgb(237, 174, 107);
+        install.ForeColor = Color.FromArgb(37, 26, 18);
         buttons.Controls.Add(install);
         buttons.Controls.Add(browse);
         buttons.Controls.Add(continueWithoutEngine);
-        continueWithoutEngine.Click += async (sender, args) => await OpenDashboardAsync();
+        continueWithoutEngine.Click += async (sender, args) =>
+        {
+            try
+            {
+                if (view == null)
+                {
+                    string data = DownloadData();
+                    Directory.CreateDirectory(data);
+                    File.WriteAllText(Path.Combine(data, "skip-engine-setup.flag"), "");
+                }
+                await OpenDashboardAsync();
+            }
+            catch (Exception error) { ShowSetupError(error.Message); }
+        };
         setup.Controls.Add(buttons);
         var progressPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         progressPanel.Controls.Add(setupStatus);
+        setupDetails.LinkColor = Color.FromArgb(237, 174, 107);
         setupDetails.LinkClicked += (sender, args) =>
         {
             string log = Path.Combine(Program.LocalFolder, "desktop.log");
@@ -236,6 +319,18 @@ internal sealed class DownloadWindow : Form
             {
                 if (Directory.Exists(root)) dialog.SelectedPath = root;
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                if (view != null)
+                {
+                    string selectedEngine = SteamEngineDiscovery.FindInFolder(dialog.SelectedPath);
+                    if (selectedEngine == null)
+                    {
+                        ShowSetupError("Choose the folder containing ArmaReforgerServer.exe.");
+                        return;
+                    }
+                    try { RememberEngine(selectedEngine); await OpenDashboardAsync(); }
+                    catch (Exception error) { ShowSetupError(error.Message); }
+                    return;
+                }
                 root = dialog.SelectedPath;
                 var selected = new DirectoryInfo(root);
                 if (selected.Parent != null && String.Equals(selected.Name, "armar-server", StringComparison.OrdinalIgnoreCase) &&
@@ -246,10 +341,18 @@ internal sealed class DownloadWindow : Form
         };
         install.Click += async (sender, args) =>
         {
-            if (!EngineInstalled()) steamEngine = SteamEngineDiscovery.Find();
-            RefreshSetupLocation();
-            if (EngineInstalled()) await OpenDashboardAsync();
-            else await InstallEngineAsync();
+            try
+            {
+                if (!EngineInstalled()) steamEngine = SteamEngineDiscovery.Find();
+                string engine = ExistingEngine() ?? (File.Exists(detectedEngine) ? detectedEngine : null);
+                if (engine != null)
+                {
+                    RememberEngine(engine);
+                    await OpenDashboardAsync();
+                }
+                else await InstallEngineAsync();
+            }
+            catch (Exception error) { ShowSetupError(error.Message); }
         };
     }
 
@@ -259,9 +362,13 @@ internal sealed class DownloadWindow : Form
         location.Text = engine != null && engine == steamEngine
             ? "Downloader data: " + root + Environment.NewLine + "Steam dedicated server found: " + Path.GetDirectoryName(engine)
             : root;
+        bool found = engine == null && File.Exists(detectedEngine);
+        if (found) location.Text += Environment.NewLine + "Dedicated server found: " + Path.GetDirectoryName(detectedEngine);
+        else if (engine == null && searchingForEngine) location.Text += Environment.NewLine + "Looking for an existing engine…";
         bool engineInstalled = EngineInstalled();
-        install.Text = engineInstalled ? "Open downloader" : "Install engine";
-        continueWithoutEngine.Visible = !engineInstalled;
+        if (!installing) install.Text = engineInstalled ? "Open downloader" : found ? "Use detected engine" : "Install engine";
+        continueWithoutEngine.Text = view == null ? "Continue without engine" : "Back to downloader";
+        continueWithoutEngine.Visible = view != null || !engineInstalled;
     }
 
     private async Task InstallEngineAsync()
@@ -355,6 +462,13 @@ internal sealed class DownloadWindow : Form
     }
     private async Task OpenDashboardAsync()
     {
+        if (view != null)
+        {
+            setup.Hide();
+            view.Show();
+            view.BringToFront();
+            return;
+        }
         install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = false;
         setup.Hide();
         view = new WebView2 { Dock = DockStyle.Fill };
@@ -394,6 +508,7 @@ internal sealed class DownloadWindow : Form
             if (IsDisposed) return;
             PowerShellHost.Log(error.ToString());
             view.Dispose();
+            view = null;
             setup.Show();
             install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = true;
             string guidance = error is WebView2RuntimeNotFoundException
@@ -440,6 +555,7 @@ internal sealed class DownloadWindow : Form
                     if (reply.status == 200 && args.Request.Method == "POST")
                     {
                         if (uri.AbsolutePath == "/check-app-update") CheckForAppUpdates(true);
+                        if (uri.AbsolutePath == "/install-engine") BeginInvoke((Action)OpenEngineSetup);
                         if (uri.AbsolutePath == "/report-issue")
                         {
                             var json = new JavaScriptSerializer();
@@ -620,6 +736,7 @@ internal sealed class DownloadWindow : Form
 
     protected override void OnFormClosed(FormClosedEventArgs args)
     {
+        engineSearch.Cancel();
         if (backendRead != null) backendRead.Dispose();
         if (backend != null) backend.Dispose();
         base.OnFormClosed(args);

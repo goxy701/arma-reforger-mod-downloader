@@ -828,7 +828,7 @@ function Get-Status {
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
      installedVersions = $inventory.versions; engineRegistered = [bool]$transfer.registered
      queueBlocked = [bool]($queueList.Count -and [IO.File]::Exists((Join-Path $Data 'queue-blocked.flag')))
-     engineInstalled = [IO.File]::Exists($Exe)
+     engineInstalled = [IO.File]::Exists((Get-CurrentEngineExecutable))
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }
 function Start-DS {
@@ -836,8 +836,8 @@ function Start-DS {
   if (-not $ctl) { return 'another start/stop is in progress - try again' }
   try {
     if (!@((Get-Cfg).game.mods).Count) { return 'nothing to download - the queue is empty' }
-    if (![IO.File]::Exists($Exe)) {
-      if ($Desktop) { throw 'Reopen the downloader and choose Install engine to start downloads.' }
+    if (![IO.File]::Exists((Get-CurrentEngineExecutable))) {
+      if ($Desktop) { throw 'Choose Install engine in Downloads to start the queue.' }
       throw 'Run setup to install the download engine before starting downloads.'
     }
     $mine = Get-DS -Fresh
@@ -968,7 +968,7 @@ function Get-IssueReport {
     '### What happened?', '', '### Steps to reproduce', '', '### What did you expect?', '',
     '### Downloader diagnostics', '', '~~~text',
     "App $version | $platform $([Environment]::OSVersion.Version) | PowerShell $($PSVersionTable.PSVersion)",
-    "Engine installed: $([IO.File]::Exists($Exe)); process running: $([bool]$engine)",
+    "Engine installed: $([IO.File]::Exists((Get-CurrentEngineExecutable))); process running: $([bool]$engine)",
     "Queue: $queueState; entries: $($queue.Count); exact versions requested: $(@($queue | Where-Object version).Count)",
     "Addons: directory available $([IO.Directory]::Exists($Addons)); custom location $([bool]$env:RFMM_DOWNLOAD_ROOT)",
     "Library: validated mods $($inventory.recent.Count); scan pending $([bool]$inventory.pending); tracked servers $($serverList.Count)",

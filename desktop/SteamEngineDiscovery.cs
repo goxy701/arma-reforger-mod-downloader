@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.Win32;
 
 internal static class SteamEngineDiscovery
@@ -56,6 +57,40 @@ internal static class SteamEngineDiscovery
                 string executable = Path.Combine(steamapps, "common", name, "ArmaReforgerServer.exe");
                 if (File.Exists(executable)) return executable;
             }
+        }
+        return null;
+    }
+
+    internal static string FindCustom(CancellationToken cancellation)
+    {
+        var roots = new List<string>();
+        foreach (DriveInfo drive in DriveInfo.GetDrives())
+        {
+            if ((drive.DriveType == DriveType.Fixed || drive.DriveType == DriveType.Removable) && drive.IsReady)
+                roots.Add(drive.RootDirectory.FullName);
+        }
+        return FindInFolders(roots, cancellation);
+    }
+
+    internal static string FindInFolders(IEnumerable<string> roots, CancellationToken cancellation)
+    {
+        var pending = new Stack<string>(roots);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        while (pending.Count > 0 && !cancellation.IsCancellationRequested)
+        {
+            string folder = pending.Pop();
+            try
+            {
+                var attributes = File.GetAttributes(folder);
+                if ((attributes & FileAttributes.ReparsePoint) != 0 || String.Equals(folder, windows, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string engine = FindInFolder(folder);
+                if (engine != null) return engine;
+                foreach (string child in Directory.GetDirectories(folder)) pending.Push(child);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
         }
         return null;
     }

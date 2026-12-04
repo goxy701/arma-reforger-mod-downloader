@@ -87,18 +87,33 @@ function Initialize-EngineAddonsDirectory([string]$Path) {
   [void][IO.Directory]::CreateDirectory($Path)
 }
 function Get-EngineExecutable([string]$InstallRoot) {
-  if ($env:RFMM_ENGINE_EXE) { return $env:RFMM_ENGINE_EXE }
   $name = if ($IsLinux) { 'ArmaReforgerServer' } else { 'ArmaReforgerServer.exe' }
-  Join-Path (Join-Path $InstallRoot 'armar-server') $name
+  if ([IO.File]::Exists($env:RFMM_ENGINE_EXE)) { return $env:RFMM_ENGINE_EXE }
+  $managed = Join-Path (Join-Path $InstallRoot 'armar-server') $name
+  if ([IO.File]::Exists($managed)) { return $managed }
+  if ($Data) {
+    try {
+      $saved = [IO.File]::ReadAllText((Join-Path $Data 'engine-location.txt')).Trim()
+      if ([IO.Path]::IsPathRooted($saved) -and [IO.Path]::GetFileName($saved) -eq $name -and [IO.File]::Exists($saved)) {
+        return $saved
+      }
+    } catch [IO.IOException], [UnauthorizedAccessException], [ArgumentException] { }
+  }
+  $managed
+}
+function Get-CurrentEngineExecutable {
+  if (!$Root -or [IO.File]::Exists($Exe)) { return $Exe }
+  Get-EngineExecutable $Root
 }
 function Start-DownloadEngine {
+  $engine = Get-CurrentEngineExecutable
   $downloadRoot = Split-Path -Parent (Get-ClientAddons $DsProfile)
   if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
   $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}"' -f $Cfg,$DsProfile,$downloadRoot
   if ($IsLinux) {
-    Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory (Split-Path $Exe -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')
+    Start-Process -FilePath $engine -ArgumentList $arguments -WorkingDirectory (Split-Path $engine -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')
   } else {
-    Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory (Split-Path $Exe -Parent) -WindowStyle Hidden
+    Start-Process -FilePath $engine -ArgumentList $arguments -WorkingDirectory (Split-Path $engine -Parent) -WindowStyle Hidden
   }
 }
 function Get-EngineProcesses {

@@ -2,11 +2,12 @@
 <style>
 /* Workspace */
 :root{
-  --paper:#22251d;--surface:#2c3025;--ink:#f2efe4;--muted:#bcbcac;--line:#484e3e;
-  --wash:#353a2d;--hover:#383e30;--accent:#dfbc80;--accent-hover:#efd09a;
-  --selected:#414432;--focus:#f3ce8b;--control:#80856d;--track:#4c5241;
-  --accent-ink:#241d11;--radius:5px;--green:#b5d18e;--warning:#f1cc86;--danger:#ffac97;
+  --shell:#151917;--paper:#1c201e;--surface:#242925;--ink:#f0efe9;--muted:#b2bbb1;--line:#39413b;
+  --wash:#2e352f;--hover:#303933;--accent:#edae6b;--accent-hover:#f6bf87;
+  --selected:#343b33;--focus:#ffce95;--control:#647168;--track:#475248;
+  --accent-ink:#251a12;--radius:4px;--green:#add2a6;--warning:#f3c281;--danger:#ffac97;
   --heading:"Bahnschrift","DejaVu Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --figures:"Cascadia Mono","DejaVu Sans Mono",ui-monospace,monospace;
   font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--paper);color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -16,27 +17,27 @@ body{margin:0;min-width:280px}
 a{color:var(--accent);text-underline-offset:3px}
 h1,h2,h3,p{margin:0}
 h1,h2{font-family:var(--heading)}
-h2{font-size:21px;font-weight:700;line-height:1.25}
-h3{font-size:15px;font-weight:650}
+h2{font-size:22px;font-weight:600;line-height:1.25}
+h3{font-size:16px;font-weight:600}
 .dim{color:var(--muted)}.ok{color:var(--green)}.warn{color:var(--warning)}.bad{color:var(--danger)}
-.shell{position:sticky;top:0;z-index:3;background:#191c16;border-bottom:1px solid var(--line)}
+.shell{position:sticky;top:0;z-index:3;background:var(--shell);border-bottom:1px solid var(--line)}
 html{scroll-padding-top:100px}
 .shell-inner{max-width:1480px;margin-inline:auto;display:flex;align-items:center;gap:clamp(16px,3vw,40px);padding-inline:clamp(16px,3vw,40px)}
-.wordmark{display:flex;align-items:center;gap:10px}
-.wordmark h1{font-size:15px;line-height:1.17;font-weight:750;white-space:nowrap}
-.wordmark h1 small{display:block;color:var(--muted);font-size:12px;font-weight:550;margin-top:2px}
+.wordmark{display:flex;align-items:center;gap:12px}
+.wordmark h1{font-size:16px;line-height:1.2;font-weight:600;white-space:nowrap}
+.wordmark h1 small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:4px}
 .wordmark-mark{position:relative;flex:none;width:32px;height:32px;background:var(--accent);color:var(--accent-ink);border-radius:3px}
 .wordmark-mark::before,.wordmark-mark::after{content:"";position:absolute}
 .wordmark-mark::before{inset:8px 11px auto;height:10px;background:currentColor;clip-path:polygon(40% 0,60% 0,60% 48%,100% 48%,50% 100%,0 48%,40% 48%)}
 .wordmark-mark::after{inset:auto 8px 7px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px;border-radius:0 0 2px 2px}
 .shell nav{display:flex;align-items:stretch;gap:clamp(0px,1vw,12px)}
-.shell nav a{display:flex;align-items:center;min-height:62px;padding:0 11px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}
+.shell nav a{display:flex;align-items:center;min-height:60px;padding:0 12px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;font-weight:600;white-space:nowrap}
 .shell nav a:hover{background:var(--hover);color:var(--ink)}
 .shell nav a[aria-current="page"]{border-color:var(--accent);color:var(--accent);background:var(--surface)}
 .shell nav a:focus-visible{outline-offset:-4px}
 .shell-footer{display:flex;align-items:center;gap:10px;margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 .shell-footer a{color:var(--accent)}
-.settings-button{color:var(--muted);background:none;border:0;padding:0;width:32px;min-height:32px}
+.settings-button{color:var(--muted);background:none;border:0;padding:0;width:36px;min-height:36px}
 .settings-button::before{content:"";display:block;width:3px;height:3px;margin:auto;border-radius:50%;background:currentColor;box-shadow:-5px 0 currentColor,5px 0 currentColor}
 .settings-button:hover:enabled{color:var(--ink);background:var(--hover)}
 .app-settings header{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -46,16 +47,16 @@ html{scroll-padding-top:100px}
 .shell-footer .header-icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px}
 .shell-footer .github-link{color:var(--ink)}
 .shell-footer .header-icon:hover{background:var(--hover)}
-main{min-width:0;width:100%;max-width:1480px;margin-inline:auto;padding:26px clamp(16px,3vw,40px) 44px}
-.view{display:grid;gap:16px;min-width:0}
-.view-head{display:flex;gap:10px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.view-head h2{font-size:clamp(28px,3.1vw,38px);font-weight:750;letter-spacing:-.038em}
+main{min-width:0;width:100%;max-width:1520px;margin-inline:auto;padding:24px clamp(16px,3vw,40px) 48px}
+.view{display:grid;gap:20px;min-width:0}
+.view-head{display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.view-head h2{font-size:clamp(28px,3.4vw,40px);font-weight:600;letter-spacing:-.025em}
 .view-links{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
 .view-links a{font-weight:600}
 
 /* Controls and feedback */
-button,input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:7px 10px;min-height:36px}
-button{font-weight:650;cursor:pointer}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--control);border-radius:var(--radius);padding:8px 12px;min-height:36px}
+button{font-weight:600;cursor:pointer}
 button:hover:enabled{background:var(--wash)}
 button:disabled{opacity:.52;cursor:default}
 .primary,.search button{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
@@ -68,7 +69,7 @@ input::placeholder{color:var(--muted);opacity:1}
 .search input{flex:1}
 .search input,.search button{min-height:42px}
 .f{width:min(100%,280px);margin-block:8px;font-size:13px}
-.notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-inline-start:3px solid var(--accent);background:var(--selected);margin-bottom:8px;overflow-wrap:anywhere}
+.notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-inline-start:2px solid var(--accent);background:var(--selected);margin-bottom:8px;overflow-wrap:anywhere}
 .notice button{margin:0}
 .notice.fading{opacity:0;transition:opacity .2s ease}
 @media(prefers-reduced-motion:reduce){.notice.fading{transition:none}}
@@ -85,33 +86,35 @@ li:last-child{border-bottom:0}
 .panel,.card,.transfer,.download-tools,.server-list,.mod-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 
 /* Downloads */
-.transfer{position:relative;isolation:isolate;padding:clamp(16px,3vw,28px);min-width:0;border-top:2px solid var(--accent)}
-.transfer::before{content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;
- background:linear-gradient(#b5bd9c18 1px,transparent 1px),linear-gradient(90deg,#b5bd9c18 1px,transparent 1px);
- background-size:24px 24px;mask-image:linear-gradient(90deg,transparent 30%,#000)}
+.transfer{padding:clamp(16px,3vw,28px);min-width:0}
 .transfer .view-links{margin-inline-start:auto}
 .transfer .engine-help{margin-top:12px;max-width:54ch}
 .transfer-head,.transfer-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
-.transfer-head h3{font-size:16px;font-weight:700}
-#st{font-size:13px;font-weight:650}
-#st:not(:empty){padding:3px 8px;border-radius:4px;background:var(--wash)}
-.transfer[data-running="true"] #st{background:var(--selected);color:var(--green)}
-.transfer-total{margin:7px 0 9px}
-.big{font:650 clamp(24px,4vw,42px)/1.16 var(--heading);font-variant-numeric:tabular-nums;letter-spacing:-.035em;overflow-wrap:anywhere}
+.transfer-head h3{font-size:16px;font-weight:600}
+#st{font-size:13px;font-weight:600}
+#st:not(:empty)::before{content:"";display:inline-block;width:6px;height:6px;margin-inline-end:8px;background:currentColor}
+.transfer[data-running="true"] #st{color:var(--green)}
+.transfer-total{margin:8px 0 12px}
+.big{font:500 clamp(20px,3vw,34px)/1.24 var(--figures);font-variant-numeric:tabular-nums;letter-spacing:-.025em;overflow-wrap:anywhere}
 .bar{height:5px;overflow:hidden;border-radius:4px;background:var(--track)}
-.transfer .bar{height:9px}
+.transfer .bar{height:8px;border-radius:2px}
 .bar>div{height:100%;width:100%;background:var(--accent);transform-origin:left;transform:scaleX(var(--progress,0));transition:transform .22s ease-out}
-.transfer-meta{margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.transfer-meta{margin-top:8px;font:12px/1.5 var(--figures);font-variant-numeric:tabular-nums}
 .transfer-controls{margin-top:16px}
 .transfer #bstart:enabled,.transfer[data-running="true"] #bpause:enabled{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
 .transfer #bstart:hover:enabled,.transfer[data-running="true"] #bpause:hover:enabled{background:var(--accent-hover);border-color:var(--accent-hover)}
 .transfer .notice{margin-top:12px;margin-bottom:0}
+#vresNotice{align-items:start}
+#vres{min-width:0}
+#vres ul{max-height:min(220px,36vh);overflow:auto}
 #boot,#downloadRefreshError{margin-block:10px}
 .download-tools{display:flex;align-items:start;flex-wrap:wrap;gap:4px 16px;padding:8px 14px}
 .download-tools{margin-top:16px;padding:12px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
-.download-tools>section{flex-basis:100%}
+.download-tools>section,.download-tools>details{flex-basis:100%}
 .download-tools .controls{margin-top:8px}
 .location-settings{min-width:0}
+.location-settings summary{width:fit-content;font-weight:600;padding-block:4px}
+.location-settings[open] summary{margin-bottom:8px}
 .location-settings output{display:block;overflow-wrap:anywhere}
 .location-settings input{width:min(100%,620px)}
 #steamDownloadOption{margin-top:10px}
@@ -145,7 +148,7 @@ details.card:not([open]){padding-bottom:0}
 }
 
 /* Server and Workshop directories */
-.panel{padding:14px}
+.panel{padding:16px}
 .server-toolbar{display:grid;gap:12px}
 .server-scope [aria-pressed="true"]{background:var(--selected);border-color:var(--accent);color:var(--accent)}
 .server-search{display:grid;grid-template-columns:minmax(0,1fr) minmax(128px,.25fr) minmax(128px,.25fr);gap:8px;align-items:end}
@@ -179,16 +182,16 @@ details.card:not([open]){padding-bottom:0}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
 .result-head{justify-content:space-between;margin-bottom:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .browser-empty{margin:0;padding:20px 14px;color:var(--muted);overflow-wrap:anywhere}
-.server-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,.32fr) minmax(110px,.36fr) minmax(90px,auto);align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);min-width:0}
+.server-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 112px 184px;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
 .server-row:last-child{border-bottom:0}
 .server-labels{background:var(--wash);color:var(--muted);font-size:12px;font-weight:700;border-radius:var(--radius) var(--radius) 0 0}
 .server-row:not(.server-labels):hover,.server-row:not(.server-labels):focus-within{background:var(--hover)}
 .server-name{display:flex;align-items:center;gap:9px;min-width:0}
-.server-name .cover{width:46px;height:38px;flex:none;border-radius:4px}
+.server-name .cover{width:68px;height:44px;flex:none;border-radius:var(--radius)}
 .server-name>div{min-width:0}
 .server-latency{font-variant-numeric:tabular-nums}
 .mobile-player-label{display:none}
-.text-button{padding:0;border:0;background:none;min-height:0;text-align:left;color:var(--ink);font-weight:700;overflow-wrap:anywhere}
+.text-button{padding:0;border:0;background:none;min-height:0;text-align:left;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .text-button:hover:enabled{background:none;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .subline{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .server-pop,.fact-list{font-variant-numeric:tabular-nums}
@@ -197,14 +200,16 @@ details.card:not([open]){padding-bottom:0}
 .population::-webkit-progress-value{background:var(--accent);border-radius:4px}
 .population::-moz-progress-bar{background:var(--accent);border-radius:4px}
 .server-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.server-actions .primary,.mod-foot .primary{color:var(--ink);background:var(--surface);border-color:var(--control)}
+.server-actions .primary:hover:enabled,.mod-foot .primary:hover:enabled{color:var(--accent);background:var(--wash);border-color:var(--accent)}
 .server-track{max-width:100%;white-space:normal}
-@media(min-width:900px){.server-actions{min-width:218px}}
+@media(min-width:1160px){.server-row{grid-template-columns:minmax(0,1fr) 112px 144px 248px}}
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--wash);color:var(--accent);font-weight:700;font-size:16px}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px}
+.workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:16px}
 .mod-card{min-width:0;display:flex;flex-direction:column}
-.mod-card .cover{aspect-ratio:16/8.5;border-radius:var(--radius) var(--radius) 0 0}
-.mod-body{padding:11px;display:flex;flex:1;flex-direction:column;gap:5px}
+.mod-card .cover{aspect-ratio:16/9;border-radius:var(--radius) var(--radius) 0 0}
+.mod-body{padding:12px;display:flex;flex:1;flex-direction:column;gap:4px}
 .mod-body h3{font-size:16px;line-height:1.25}
 .mod-body p{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .mod-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:8px;font-size:12px}
@@ -221,7 +226,7 @@ button.tag:hover:enabled{text-decoration:underline}
 .library-preview h3{margin-bottom:4px}
 .library-row[open] [data-library-scenario],[data-library-scenario]:empty{display:none}
 dialog{width:min(500px,calc(100% - 24px));border:1px solid var(--line);border-radius:var(--radius);padding:20px;background:var(--surface);color:var(--ink)}
-dialog::backdrop{background:#11150dc4}
+dialog::backdrop{background:#101411c4}
 dialog p{margin:8px 0 16px}
 dialog form{display:flex;justify-content:flex-end;gap:8px}
 .inspection{width:min(880px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;overflow:auto;scroll-padding-top:64px}
@@ -277,6 +282,16 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 #presetAddList:not(:empty){border-block:1px solid var(--line)}
 #presetFolder{overflow-wrap:anywhere}
 #confirmCopy{white-space:pre-line;max-height:45vh;overflow:auto;overflow-wrap:anywhere}
+@media(min-width:960px){
+ body{display:grid;grid-template-columns:196px minmax(0,1fr)}
+ html{scroll-padding-top:24px}
+ .shell{height:100vh;height:100dvh;align-self:start;border-bottom:0;border-inline-end:1px solid var(--line)}
+ .shell-inner{height:100%;flex-direction:column;align-items:stretch;gap:24px;padding:24px 16px}
+ .shell nav{flex-direction:column;gap:4px}
+ .shell nav a{min-height:36px;border-bottom:0;border-inline-start:2px solid transparent}
+ .shell nav a[aria-current="page"]{border-inline-start-color:var(--accent)}
+ .shell-footer{margin:auto 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
+}
 @media(max-width:740px){
  .shell-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding-top:10px}
  .shell nav{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:3px}
@@ -340,10 +355,11 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <div class="transfer-meta"><span id="cnt" class="dim"></span><span id="spd" class="dim"></span><span id="etabox" class="dim"></span></div>
   <div class="controls transfer-controls">
    <button id="bstart" data-action="queue-control" data-command="start">Start / Resume</button>
+   <button id="installEngine" class="primary" data-action="install-engine" hidden>Install engine</button>
    <button id="bpause" data-action="queue-control" data-command="pause">Pause</button>
    <div class="view-links"><a href="#servers">Browse servers</a><a href="#discover">Browse Workshop</a></div>
   </div>
-  <p id="engineHelp" class="warn engine-help" hidden></p>
+  <p id="engineHelp" class="warn engine-help" hidden>The download engine is required to start queued mods.</p>
   <div id="failedNotice" class="notice" hidden><span id="failed" class="bad" role="status"></span><button class="mini" type="button" data-action="dismiss" data-notice="failed">Dismiss</button></div>
  <div class="download-tools">
   <section aria-labelledby="queueToolsTitle">
@@ -355,9 +371,10 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <button id="bclear" data-action="queue-control" data-command="clear-queue">Clear queue</button>
     <button id="bcancel" data-action="queue-control" data-command="cancel-downloads">Cancel downloads</button>
    </div>
+   <div id="vresNotice" class="notice" hidden><div id="vres" role="status"></div><button class="mini" type="button" data-action="dismiss" data-notice="vres">Dismiss</button></div>
   </section>
-  <section class="desktop-only location-settings" id="downloadLocation" aria-labelledby="downloadLocationTitle" hidden>
-   <h3 id="downloadLocationTitle" tabindex="-1">Download location</h3>
+  <details class="desktop-only location-settings" id="downloadLocation" aria-labelledby="downloadLocationTitle" hidden>
+   <summary id="downloadLocationTitle">Download location</summary>
    <output id="currentDownloadFolder" class="dim">Loading download location…</output>
    <div id="nextDownloadFolder" role="status" hidden></div>
    <div class="controls">
@@ -369,7 +386,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <input id="steamDownloadArgument" aria-label="Steam launch option" readonly>
     <button class="mini" data-action="copy-download-option">Copy</button>
    </div>
-  </section>
+  </details>
   <div class="dim" id="addonsline"></div>
  </div>
  </section>
@@ -383,7 +400,6 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <div id="queue"></div>
   </details>
  </div>
- <div id="vresNotice" class="notice" hidden><div id="vres" role="status"></div><button class="mini" type="button" data-action="dismiss" data-notice="vres">Dismiss</button></div>
 </section>
 <section class="view" id="servers" aria-labelledby="serversTitle" hidden>
  <div class="view-head">
@@ -497,6 +513,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <p class="dim">Version __VERSION__</p>
  <ul>
   <li><button data-action="check-app-update">Check for app updates</button></li>
+  <li id="settingsInstallEngine" hidden><button data-action="install-engine">Install engine</button></li>
   <li>
    <button data-action="report-issue" aria-describedby="reportIssueHelp">Report an issue</button>
    <p id="reportIssueHelp" class="dim">Opens a GitHub draft with shareable diagnostics for you to review.</p>
@@ -573,9 +590,7 @@ function revealInView(hash,element,focus,prepare){
 let T='__T__';   // refreshed from /status so an open page survives dashboard restarts
 const desktopTransport = __DESKTOP__;
 document.getElementById('openAddons').hidden=!desktopTransport;
-document.getElementById('engineHelp').textContent=desktopTransport
- ? 'Reopen the downloader and choose Install engine to download your queued mods.'
- : 'Run setup to install the engine before starting downloads.';
+if(!desktopTransport)document.getElementById('engineHelp').textContent='Run setup to install the engine before starting downloads.';
 function esc(x){return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function escAttr(x){return esc(x).replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function sz(b){return b>=1073741824?(b/1073741824).toFixed(b>=107374182400?2:3)+' GiB':b>=1048576?(b/1048576).toFixed(1)+' MiB':b>=1024?(b/1024).toFixed(1)+' KiB':Math.round(b)+' B'}
@@ -1332,7 +1347,12 @@ async function refreshStatus(){
   const transferring=speed>0||s.active.some(a=>a.cacheGrowing);
   const preparing=s.active.some(a=>!Number.isFinite(a.b)||a.b===0);
   const finishing=s.active.length&&s.active.every(a=>a.expB>0&&a.b>=a.expB);
-  const needsEngine=hasQueue&&s.engineInstalled===false;
+  const missingEngine=s.engineInstalled===false;
+  const needsEngine=hasQueue&&missingEngine;
+  const showInstall=desktopTransport&&missingEngine;
+  document.getElementById('bstart').hidden=showInstall;
+  document.getElementById('installEngine').hidden=!showInstall;
+  document.getElementById('settingsInstallEngine').hidden=!showInstall;
   const status=finishing?'Finishing':transferring?'Downloading':s.active.some(a=>a.age>=4)?'Waiting for Workshop':
     preparing?'Starting mod':s.active.length?'Downloading':
     !hasQueue?'Idle':needsEngine?'Engine required':s.queueBlocked?'Paused: queued mods could not be verified':
@@ -1384,7 +1404,7 @@ async function refreshStatus(){
   if(s.verify&&verifyAt!==(s.verify.id||s.verify.at)){const x=s.verify;
    verifyAt=x.id||x.at;
    document.getElementById('vresNotice').hidden=false;
-   let t='<b>Verify '+esc(x.at)+'</b> - <span class="ok">'+esc(x.ok)+' ok</span>, '+esc(x.partial)+' partial, '+esc(x.pending)+' pending';
+   let t='<div id="verifySummary"><b>Verify '+esc(x.at)+'</b> · <span class="ok">'+esc(x.ok)+' complete</span> · '+esc(x.partial)+' partial · '+esc(x.pending)+' pending</div>';
    if(x.suspects&&x.suspects.length){t+='<br><span class="bad">Incomplete downloads</span><ul>'+
      x.suspects.map(z=>'<li>'+esc(z.name)+(z.truncated
        ?' · Package file is '+sz(z.truncated.actual)+' of '+sz(z.truncated.expected)+
@@ -1916,7 +1936,8 @@ async function act(w){
  busyAction=true;
  queueControls(queueStatus);
  say(actionLabels[w]);
- await post(w);
+ const result=await post(w);
+ if(w==='verify'&&result?.ok)document.getElementById('verifySummary')?.scrollIntoView({block:'nearest'});
  busyAction=false;
  queueControls(queueStatus);
 }
@@ -1978,6 +1999,13 @@ document.addEventListener('click',event=>{
     .then(async result=>{detailMessage(button,result);if(result&&!result.error)await loadServerCollection();})
     .finally(()=>{button.disabled=false;});
   case 'app-settings': return document.getElementById('appSettings').showModal();
+  case 'install-engine': {
+   document.getElementById('appSettings').close();
+   button.disabled=true;
+   return post(action,{quiet:true}).then(result=>{
+    if(!result?.ok)say(result?.error||'Could not open engine setup.',false);
+   }).finally(()=>{button.disabled=false;});
+  }
   case 'report-issue': {
    const status=document.getElementById('reportIssueStatus');
    const link=document.getElementById('reportIssueLink');
@@ -1999,7 +2027,7 @@ document.addEventListener('click',event=>{
   case 'settings-download-location': {
    document.getElementById('appSettings').close();
    const locationSettings=document.getElementById('downloadLocation');
-   return revealInView('#downloads',locationSettings,document.getElementById('downloadLocationTitle'));
+   return revealInView('#downloads',locationSettings,document.getElementById('downloadLocationTitle'),()=>{locationSettings.open=true;});
   }
   case 'check-app-update':
   case 'uninstall-app':

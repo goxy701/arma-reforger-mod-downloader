@@ -147,7 +147,7 @@ if ($Check) {
 }
 
 $mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
-$mutating += '/report-issue'
+$mutating += '/report-issue','/install-engine'
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
 
@@ -228,6 +228,10 @@ function Invoke-DashboardRequest($ctx) {
       }
     }
     switch ($path) {
+      '/install-engine' {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to install the engine.'; return }
+        $msg = 'Engine setup opened.'
+      }
       '/report-issue' {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
         $report = Get-IssueReport

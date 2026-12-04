@@ -153,6 +153,11 @@ sys.exit(3)
         native.chmod(0o644)
         if app.find_engine() is not None:
             raise SystemExit("An engine without execute permissions was accepted.")
+        standalone = Path(fixture) / "Custom Tools" / "Dedicated Server"
+        standalone.mkdir(parents=True)
+        binary = standalone / "ArmaReforgerServer"
+        binary.touch(mode=0o755)
+        assert app.find_custom_engine(app.Event(), (standalone.parent,)) == binary
         proton = "steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger"
         assert app.find_game_profile() == profile / ".local/share/Steam" / proton
         (other / "steamapps/appmanifest_1874880.acf").touch()
@@ -216,6 +221,7 @@ sys.exit(3)
         screenshots_started = False
         screenshots_done = False
         manual_app_update_checks = 0
+        in_app_setup = 0
         uninstall_prompts = []
         observed = "The WebView has not evaluated a document yet."
 
@@ -224,12 +230,21 @@ sys.exit(3)
             self.continue_without_engine.clicked()
 
         def open_dashboard(self):
+            first = self.view is None
             super().open_dashboard()
             if self.window.get_child() is not self.view or not self.view.get_visible():
                 self.observed = "The downloader did not replace engine setup."
                 self.quit()
                 return
-            app.GLib.timeout_add(500, self.check_queue)
+            if first:
+                app.GLib.timeout_add(500, self.check_queue)
+
+        def show_setup(self):
+            super().show_setup()
+            if self.view is not None:
+                assert self.continue_without_engine.get_label() == "Back to downloader"
+                self.in_app_setup += 1
+                self.continue_without_engine.clicked()
 
         def handle_request(self, manager, message):
             request = json.loads(message.get_js_value().to_json(0))
@@ -289,6 +304,10 @@ sys.exit(3)
                     return
                 if self.manual_app_update_checks != 1:
                     self.observed += "\nApp settings did not start a manual app update check."
+                    self.window.close()
+                    return
+                if self.in_app_setup != 1 or not (app.DATA / "skip-engine-setup.flag").is_file():
+                    self.observed += "\nEngine setup did not return to the dashboard or remember the initial skip."
                     self.window.close()
                     return
                 if self.screenshots_done:
@@ -390,17 +409,26 @@ sys.exit(3)
                         throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
-                        await waitFor('#engineHelp:not([hidden])', 'Install engine');
+                        const setupButton = await waitFor('#installEngine:not([hidden])', 'Install engine');
+                        setupButton.click();
+                        await waitFor('#installEngine:not([hidden]):not(:disabled)');
                         if (document.getElementById('st').textContent !== 'Engine required') {
                           throw new Error('The queued download must show its missing engine requirement.');
                         }
                         const start = await post('start');
-                        if (!start?.error?.includes('choose Install engine') || !LAST.queue.some(mod => mod.id === 'ABCDEF0123456789')) {
+                        if (!start?.error?.includes('Choose Install engine in Downloads') || !LAST.queue.some(mod => mod.id === 'ABCDEF0123456789')) {
                           throw new Error('Starting without an engine must warn and preserve the queue.');
                         }
                         const notice = await waitFor('#sayNotice:not([hidden])', 'Install engine');
                         notice.querySelector('button').click();
                         if (!notice.hidden) throw new Error('Dismiss did not hide the warning.');
+                        (await waitFor('#bverify')).click();
+                        const verification = await waitFor('#vresNotice:not([hidden]) #verifySummary', 'complete');
+                        if (!(verification.compareDocumentPosition(document.getElementById('queue')) & Node.DOCUMENT_POSITION_FOLLOWING) ||
+                            verification.getBoundingClientRect().bottom > innerHeight) {
+                          throw new Error('Verify results should be visible beside the queue tools.');
+                        }
+                        document.querySelector('#vresNotice button').click();
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
                         (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
@@ -669,7 +697,7 @@ sys.exit(3)
             pixbuf.savev(str(path), "png", [], [])
 
     test = SmokeTest()
-    app.GLib.timeout_add_seconds(65, lambda: (test.quit(), False)[1])
+    app.GLib.timeout_add_seconds(75, lambda: (test.quit(), False)[1])
     destination = Path(fixture) / "Other drive"
     destination.mkdir()
     picker = Mock()
@@ -677,6 +705,7 @@ sys.exit(3)
     picker.get_filename.return_value = str(destination)
     with patch.object(app, "find_app_update", return_value=None), \
          patch.object(app, "find_engine", return_value=None), \
+         patch.object(app, "find_custom_engine", return_value=None), \
          patch.object(app.Gtk.FileChooserNative, "new", return_value=picker), \
          patch.object(app.Gio.AppInfo, "launch_default_for_uri", return_value=True) as launch:
         test.run([sys.argv[0]])

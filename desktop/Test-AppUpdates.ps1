@@ -66,6 +66,12 @@ if ($findInLibraries.Invoke($null, $libraries) -ne $engine) {
 if ($discover.GetMethod('FindInFolder', $flags).Invoke($null, @($custom.PSObject.BaseObject)) -ne $engine) {
   throw 'A selected folder containing the dedicated server was missed.'
 }
+$scanArgs = [object[]]::new(2)
+$scanArgs[0] = [string[]]@($library)
+$scanArgs[1] = [Threading.CancellationToken]::None
+if ($discover.GetMethod('FindInFolders', $flags).Invoke($null, $scanArgs) -ne $engine) {
+  throw 'A nested dedicated server was missed by the drive scan.'
+}
 'Existing server discovery checks passed.'
 $installPayload = $assembly.GetType('Program', $true).GetMethod('InstallPayload', $flags)
 $testLocation = Join-Path $fixture 'extracted-package'

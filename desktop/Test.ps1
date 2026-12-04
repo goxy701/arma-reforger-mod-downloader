@@ -67,10 +67,25 @@ try {
   if (!$page.body.Contains(('Connecting to the downloader' + [char]0x2026))) {
     throw 'The desktop worker did not preserve the dashboard punctuation.'
   }
-  foreach ($id in 'failedNotice','vresNotice') {
+  foreach ($id in 'failedNotice','vresNotice','installEngine') {
     if (!$page.body.Contains(('id="{0}"' -f $id))) { throw "The dashboard is missing $id." }
   }
   $before = (Send-Request '/status').body | ConvertFrom-Json
+  if ($page.body.IndexOf('id="vresNotice"') -gt $page.body.IndexOf('id="queue"') -or
+      (Send-Request '/install-engine' 'POST').status -ne 403 -or
+      (Send-Request "/install-engine?t=$($before.tok)" 'POST').status -ne 200) {
+    throw 'Engine setup must be available inside Downloads and Verify results must appear before the queue.'
+  }
+  $customEngine = Join-Path $fixture 'Standalone Server\ArmaReforgerServer.exe'
+  [void][IO.Directory]::CreateDirectory((Split-Path $customEngine -Parent))
+  [IO.File]::WriteAllBytes($customEngine, [byte[]]@())
+  $engineLocation = Join-Path $data 'engine-location.txt'
+  [IO.File]::WriteAllText($engineLocation, $customEngine)
+  $engineStatus = (Send-Request '/status').body | ConvertFrom-Json
+  if (!$engineStatus.engineInstalled) {
+    throw "The open dashboard did not detect the selected standalone engine. $($engineStatus.error)"
+  }
+  Remove-Item -LiteralPath $engineLocation
   $retiredBatch = Get-Content -LiteralPath $legacyBatch -Raw | ConvertFrom-Json
   if ($before.queue.Count -ne 1 -or $before.queue[0].version -ne '1.0.0' -or $before.totalB -ne 1048576 -or $before.running -or
       !$before.queueRevision -or !$retiredBatch.retired -or

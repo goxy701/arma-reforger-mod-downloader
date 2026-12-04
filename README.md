@@ -12,11 +12,13 @@ To use a custom folder in the game, copy the Steam launch option shown under **D
 
 ## Install on Windows or Linux
 
-**Windows.** Run the EXE. The app looks for the dedicated server in your Steam libraries and downloader folders. For a standalone installation, choose its folder. To install the server, select **Install engine**. You'll need about 20 GB, plus room for mods. [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+**Windows.** Run the EXE. To install the server, select **Install engine**. You'll need about 20 GB, plus room for mods. [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 **Linux.** Extract the archive and run `./ReforgerModDownloader`. Install PowerShell 7, SteamCMD, and the GTK 3 and WebKitGTK 4.1 Python bindings. On Ubuntu or Debian, install `python3-gi`, `gir1.2-gtk-3.0`, and `gir1.2-webkit2-4.1`. The app reuses a native dedicated server if it finds one.
 
-On either platform, select **Continue without engine** to browse servers and Workshop mods, manage presets, or queue mods. To download mods, reopen the app and select **Install engine**.
+The app checks Steam libraries, including libraries on other drives. Engine setup also searches accessible local folders for a standalone install and offers to use it. You can select the engine's folder yourself.
+
+Select **Continue without engine** to open the dashboard. The app remembers that choice. When you're ready to download mods, select **Install engine** in **Downloads** or **App settings**.
 
 ## Download a server's mod list
 
@@ -38,7 +40,7 @@ The small menu button in the dashboard opens **App settings** for updates, the d
 
 In **App settings**, select **Report an issue** to open GitHub's new issue form with the diagnostics filled in. Review the draft, describe what happened, and add steps to reproduce it before submitting. The app also copies a backup to the clipboard. The report uses app and platform versions, aggregate queue and inventory state, and counts of known errors.
 
-If a download gets stuck, pause it and run **Verify**. For a confirmed truncated package, **Back up & requeue** moves the incomplete files into `incomplete-addons` beside the active `addons` folder. Select **Start** to try a fresh download. Close the game before repairing a package.
+If a download gets stuck, pause it and run **Verify mods**. Results appear under **Queue tools**. For a confirmed truncated package, **Back up & requeue** moves the incomplete files into `incomplete-addons` beside the active `addons` folder. Select **Start** to try a fresh download. Close the game before repairing a package.
 
 In **Library**, expand a saved server to see its current scenario, region, platforms, and player count. **Lock mod list** freezes that saved list and protects its addon files from deletion by the app. **Delete mod list** removes the tracked server and its unprotected mods from the current download location. Close the game and pause downloads first. Use **Remove** to untrack a server and keep its files. The on-disk count includes complete local mods, with version differences called out separately. Open **Player history & live mods** for the full report.
 
@@ -48,12 +50,16 @@ On Linux, the desktop app finds the game's Steam Proton profile. Its default is 
 
 ## Screenshots
 
-The dashboard with sample data.
+The downloader with public servers and Workshop mods. Player counts and mod versions reflect the listings at the time of capture.
 
 ![Downloads dashboard showing batch progress and the mod queue](docs/screenshots/downloads.png)
 
 ![Server browser with regional latency, player counts, and favorites](docs/screenshots/servers.png)
 
+![Public server artwork, player history, and its mod list](docs/screenshots/server-details.png)
+
 ![Workshop search with category and tag filters](docs/screenshots/discover.png)
+
+![Workshop mod artwork and details](docs/screenshots/mod-details.png)
 
 ![Library showing live details for a saved server](docs/screenshots/library.png)
