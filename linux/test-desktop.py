@@ -485,7 +485,7 @@ sys.exit(3)
                         }
                         serverFilters.reset();
                         await waitFor('#bstatus span','5 servers');
-                        await waitFor('#bs .server-actions [data-action="add-server"]', 'Track & queue mod list');
+                        await waitFor('#bs .server-actions [data-action="add-server"]', 'Track & queue mods');
                         document.getElementById('serverFilterOptions').open = true;
                         const counts = [...document.querySelectorAll('#bs .server-pop')].map(cell => cell.textContent);
                         if (!counts[0].includes('7 in queue') || !counts[1].includes('0 in queue') ||
