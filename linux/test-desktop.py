@@ -394,14 +394,27 @@ sys.exit(3)
                         cdnImage('https://user@ar-gcp-cdn.bistudio.com/image/test/file.jpg') === '';
                       const mapCover = document.createElement('div');
                       const ownCover = 'https://ar-gcp-cdn.bistudio.com/image/test/file.jpg';
-                      mapCover.innerHTML = serverCover({scenarioName:'Conflict - Everon', image:ownCover});
+                      mapCover.hidden = true;
+                      mapCover.innerHTML = serverCover({scenarioName:'Conflict - Everon', image:ownCover}) +
+                                           serverCover({scenarioName:'Unidentified terrain'});
+                      document.body.append(mapCover);
                       const mapImage = mapCover.querySelector('img');
+                      const bundledCover = element => getComputedStyle(element).backgroundImage
+                        .startsWith('url("data:image/webp;base64,UklGR');
+                      const unknownCover = mapCover.lastElementChild;
                       probe.mediaOrigins &&= mapImage?.src === ownCover && mapImage.dataset.fallback === terrainArt.everon &&
                         serverCover({scenarioId:'{ECC61978EDCC2B5A}Missions/23_Campaign.conf'}).includes(terrainArt.everon) &&
                         serverCover({scenarioId:'Missions/BelleauWood.conf'}).includes(terrainArt['belleau wood']) &&
+                        terrainImage({scenarioName:'Orlivka-AAS'}) === terrainArt.orlivka &&
+                        terrainImage({scenarioId:'{A312AC798E06A5AF}Missions/Orlvika-AAS.conf'}) === terrainArt.orlivka &&
                         terrainImage({scenarioName:'New Everon'}) === terrainArt['new everon'] &&
                         terrainImage({scenarioName:'Everon and Arland'}) === '' &&
-                        !serverCover({scenarioName:'Unidentified terrain'}).includes('<img');
+                        bundledCover(unknownCover) && !unknownCover.childElementCount;
+                      mapImage.dispatchEvent(new Event('error'));
+                      probe.mediaOrigins &&= mapImage.src === terrainArt.everon && !mapImage.dataset.fallback && !mapImage.hidden;
+                      mapImage.dispatchEvent(new Event('error'));
+                      probe.mediaOrigins &&= mapImage.hidden && bundledCover(mapImage.parentElement);
+                      mapCover.remove();
                       probe.textOnly = ['#act','#queue','#rec','#bs','#srv','#mres'].every(inText);
                       probe.updateControlsRemoved = !document.querySelector('#checkModUpdates, #availableUpdates, [data-action="update"]');
                       probe.noInlineHandlers = ![...document.querySelectorAll('*')].some(element =>

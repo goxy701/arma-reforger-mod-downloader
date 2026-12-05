@@ -212,6 +212,7 @@ details.card:not([open]){padding-bottom:0}
  .server-name .cover{width:104px;height:64px}
 }
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;background:var(--wash);color:var(--accent);font-weight:700;font-size:16px}
+.server-cover{background-image:url("data:image/webp;base64,__TERRAIN_COVER__");background-position:center;background-size:cover}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .workshop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:16px}
 .mod-card{min-width:0;display:flex;flex-direction:column}
@@ -959,11 +960,11 @@ function cdnImage(value){
  }catch{}
  return '';
 }
-function cover(url,name,alt='',eager=false,fallback=''){
+function cover(url,name,alt='',eager=false,fallback='',server=false){
  const image=cdnImage(url)||fallback;
  const retry=image!==fallback&&fallback?' data-fallback="'+escAttr(fallback)+'"':'';
- const initials=String(name||'').trim().split(/\s+/).slice(0,2).map(word=>word.match(/[\p{L}\p{N}]/u)?.[0]||'').join('').toUpperCase();
- return '<div class="cover">'+(alt?'':'<span aria-hidden="true">'+esc(initials)+'</span>')+
+ const initials=alt||server?'':String(name||'').trim().split(/\s+/).slice(0,2).map(word=>word.match(/[\p{L}\p{N}]/u)?.[0]||'').join('').toUpperCase();
+ return '<div class="cover'+(server?' server-cover':'')+'">'+(initials?'<span aria-hidden="true">'+esc(initials)+'</span>':'')+
   (image?'<img src="'+escAttr(image)+'" alt="'+escAttr(alt)+'" loading="'+(eager?'eager':'lazy')+'" decoding="async" referrerpolicy="no-referrer"'+retry+'>':'')+'</div>';
 }
 const gameTerrainArt='https://reforger.armaplatform.com/_next/static/media/';
@@ -974,6 +975,7 @@ const terrainArt={
  'kolguyev':gameTerrainArt+'kolguyev_postcard.aa69d0a8.webp',
  'new everon':workshopTerrainArt+'c279/cf38027200483d39159af650e4114cb2f6d7c36dd62ab5941d71258c8cc4/108172.jpg',
  'ruha':workshopTerrainArt+'aa9c/a4622db8a7b583aea65616e17c95b4cf01d550f4a9fd1d171f0056739710/383489.jpg',
+ 'orlivka':workshopTerrainArt+'6633/d0428d615a6cd0c4cc481a1be0aadba17bdef2322c006e88e5c548a2f9b4/62172.jpg',
  'chernarus':workshopTerrainArt+'d9a0/678ea00681a4fde32291c7f4f56a4bfb7a67912131646510ab47402e4c4f/427524.jpg',
  'west zagoria':workshopTerrainArt+'87cb/b1f4bf7798c33ba4cb333ef0eac6786b831419d9b4bc3b828e52460dd220/203030.jpg',
  'serhiivka':workshopTerrainArt+'46c9/d61daedffaabc7d5e602d8d43ef0cf69b94a9ce4ed9ea1ce125e792fc1fc/97467.jpg',
@@ -986,15 +988,15 @@ const terrainArt={
 function terrainImage(server){
  for(const scenario of [server.scenarioName,server.scenarioId]){
   const words=String(scenario||'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[^a-z0-9]+/g,' ')
-   .replace(/\bkolgujev\b/g,'kolguyev').replace(/\bbelleauwood\b/g,'belleau wood');
-  const maps=new Set(words.match(/\b(?:new everon|everon ii|everon|arland|kolguyev|ruha|chernarus|west zagoria|serhiivka|belleau wood|bakhmut front|bakhmut city|bakhmut|mala tokmachka|avdiivka)\b/g)||[]);
+   .replace(/\bkolgujev\b/g,'kolguyev').replace(/\bbelleauwood\b/g,'belleau wood').replace(/\borlvika\b/g,'orlivka');
+  const maps=new Set(words.match(/\b(?:new everon|everon ii|everon|arland|kolguyev|ruha|orlivka|chernarus|west zagoria|serhiivka|belleau wood|bakhmut front|bakhmut city|bakhmut|mala tokmachka|avdiivka)\b/g)||[]);
   if(maps.size)return maps.size===1?terrainArt[[...maps][0]]||'':'';
  }
  // The stock Conflict mission on Everon uses a filename without the map name.
  return /^\{ECC61978EDCC2B5A\}Missions\/23_Campaign\.conf$/i.test(server.scenarioId||'')?terrainArt.everon:'';
 }
 function serverCover(server,eager=false){
- return cover(server.image,server.scenarioName||server.name,'',eager,terrainImage(server));
+ return cover(server.image,'','',eager,terrainImage(server),true);
 }
 function actionButton(label,action,id,classes='mini',extra=''){
  return '<button class="'+classes+'" data-action="'+action+'" data-id="'+escAttr(id)+'" '+extra+'>'+esc(label)+'</button>';
@@ -1021,10 +1023,10 @@ function showServerCollection(next){
 function renderSavedServers(id,scope){
  const rows=serverCollection[scope];
  const empty=scope==='favorites'?'No favorites yet. Star a server to save it here.':'Servers appear here after you join through the app.';
- document.getElementById(id).innerHTML=rows.length?rows.map(server=>'<li class="collection-row"><div>'+
+ document.getElementById(id).innerHTML=rows.length?rows.map(server=>'<li class="collection-row"><div class="server-name">'+serverCover(server)+'<div>'+
   actionButton(server.name||'Unnamed server','server-details',server.id,'text-button')+
   '<span class="subline">'+esc([server.scenarioName,server.region?regionLabel(server.region):'',server.joinedAt?fmtDate(server.joinedAt,true):''].filter(Boolean).join(' · '))+'</span>'+
-  (server.region?regionLatencyLabel(server.region):'')+'</div><div class="controls">'+
+  (server.region?regionLatencyLabel(server.region):'')+'</div></div><div class="controls">'+
   favoriteButton(server.id)+(desktopTransport?actionButton('Join','join-server',server.id,'mini'):'')+'</div></li>').join(''):'<li class="dim">'+empty+'</li>';
 }
 function switchServerScope(scope){
