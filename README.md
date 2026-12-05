@@ -18,6 +18,18 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 - **Linux** requires PowerShell 7, GTK 3, and WebKitGTK 4.1. Extract the archive and run `./ReforgerModDownloader`.
 - **Mod downloads** use the free Arma Reforger dedicated server. Reuse an existing installation or select **Install engine**. Engine setup requires about 20 GB and uses SteamCMD on Linux.
 
+## Screenshots
+
 ![Live Orlivka servers with artwork, player counts, and regional latency](docs/screenshots/servers.png)
+
+![Server details with map art, player history, and required mods](docs/screenshots/server-details.png)
+
+![Workshop search results with mod cover art](docs/screenshots/discover.png)
+
+![Workshop mod details and artwork](docs/screenshots/mod-details.png)
+
+![Downloads with a server mod queue](docs/screenshots/downloads.png)
+
+![Library with a tracked server and its mods](docs/screenshots/library.png)
 
 [Build and tests](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [License](LICENSE)
