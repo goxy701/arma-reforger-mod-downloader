@@ -392,6 +392,16 @@ sys.exit(3)
                         cdnImage('https://ar-gcp-cdn.bistudio.com.attacker.invalid/image/test/file.jpg') === '' &&
                         cdnImage('https://ar-gcp-cdn.bistudio.com/image/../elsewhere') === '' &&
                         cdnImage('https://user@ar-gcp-cdn.bistudio.com/image/test/file.jpg') === '';
+                      const mapCover = document.createElement('div');
+                      const ownCover = 'https://ar-gcp-cdn.bistudio.com/image/test/file.jpg';
+                      mapCover.innerHTML = serverCover({scenarioName:'Conflict - Everon', image:ownCover});
+                      const mapImage = mapCover.querySelector('img');
+                      probe.mediaOrigins &&= mapImage?.src === ownCover && mapImage.dataset.fallback === terrainArt.everon &&
+                        serverCover({scenarioId:'{ECC61978EDCC2B5A}Missions/23_Campaign.conf'}).includes(terrainArt.everon) &&
+                        serverCover({scenarioId:'Missions/BelleauWood.conf'}).includes(terrainArt['belleau wood']) &&
+                        terrainImage({scenarioName:'New Everon'}) === terrainArt['new everon'] &&
+                        terrainImage({scenarioName:'Everon and Arland'}) === '' &&
+                        !serverCover({scenarioName:'Unidentified terrain'}).includes('<img');
                       probe.textOnly = ['#act','#queue','#rec','#bs','#srv','#mres'].every(inText);
                       probe.updateControlsRemoved = !document.querySelector('#checkModUpdates, #availableUpdates, [data-action="update"]');
                       probe.noInlineHandlers = ![...document.querySelectorAll('*')].some(element =>

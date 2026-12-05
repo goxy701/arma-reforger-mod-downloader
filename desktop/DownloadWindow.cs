@@ -550,8 +550,9 @@ internal sealed class DownloadWindow : Form
         CoreWebView2 core = (CoreWebView2)sender;
         Uri uri = new Uri(args.Request.Uri);
         if (args.ResourceContext == CoreWebView2WebResourceContext.Image && args.Request.Method == "GET"
-            && uri.Scheme == "https" && uri.IdnHost == "ar-gcp-cdn.bistudio.com" && uri.IsDefaultPort
-            && uri.AbsolutePath.StartsWith("/image/", StringComparison.Ordinal) && String.IsNullOrEmpty(uri.UserInfo))
+            && uri.Scheme == "https" && uri.IsDefaultPort && String.IsNullOrEmpty(uri.UserInfo)
+            && (uri.IdnHost == "ar-gcp-cdn.bistudio.com" && uri.AbsolutePath.StartsWith("/image/", StringComparison.Ordinal)
+                || uri.IdnHost == "reforger.armaplatform.com" && uri.AbsolutePath.StartsWith("/_next/static/media/", StringComparison.Ordinal)))
             return;
         using (CoreWebView2Deferral deferral = args.GetDeferral())
         {
@@ -663,7 +664,7 @@ internal sealed class DownloadWindow : Form
             string headers = "Content-Type: " + reply.type + "; charset=utf-8\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
                 + "Content-Security-Policy: default-src 'self'; script-src " + scriptPolicy + "; "
-                + "style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'\r\n";
+                + "style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/ https://reforger.armaplatform.com/_next/static/media/; frame-ancestors 'none'; base-uri 'none'\r\n";
             var body = new MemoryStream(Encoding.UTF8.GetBytes(reply.body));
             args.Response = core.Environment.CreateWebResourceResponse(body, reply.status,
                 reply.status < 400 ? "OK" : "Request failed", headers);

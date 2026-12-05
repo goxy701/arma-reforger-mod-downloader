@@ -61,6 +61,13 @@ foreach ($file in 'addons\core\core.gproj', 'addons\data\ArmaReforger.gproj', 'a
   [void][IO.Directory]::CreateDirectory((Split-Path $asset -Parent))
   [IO.File]::WriteAllText($asset, 'fixture')
 }
+if ($findInLibraries.Invoke($null, $libraries)) { throw 'A complete-looking folder with an invalid executable was accepted.' }
+$x86 = Join-Path $env:WINDIR 'SysWOW64\where.exe'
+if ([IO.File]::Exists($x86)) {
+  [IO.File]::Copy($x86, $engine, $true)
+  if ($findInLibraries.Invoke($null, $libraries)) { throw 'A 32-bit executable was accepted as the x64 dedicated server.' }
+}
+[IO.File]::Copy((Join-Path ([Environment]::SystemDirectory) 'where.exe'), $engine, $true)
 if ($findInLibraries.Invoke($null, $libraries) -ne $engine) {
   throw 'A Steam dedicated server in the default folder was missed without an app manifest.'
 }
@@ -80,6 +87,16 @@ $scanArgs[1] = [Threading.CancellationToken]::None
 if ($discover.GetMethod('FindInFolders', $flags).Invoke($null, $scanArgs) -ne $engine) {
   throw 'A nested dedicated server was missed by the drive scan.'
 }
+$scanRoot = Join-Path $fixture 'scan-root'
+$testFolder = Join-Path $scanRoot ('rfmm-desktop-test-' + [guid]::NewGuid())
+try {
+  [void][IO.Directory]::CreateDirectory($scanRoot)
+  Copy-Item -LiteralPath $custom -Destination $testFolder -Recurse
+  $scanArgs[0] = [string[]]@($scanRoot)
+  if ($discover.GetMethod('FindInFolders', $flags).Invoke($null, $scanArgs)) {
+    throw 'The drive scan accepted a downloader test fixture outside Temp.'
+  }
+} finally { Remove-Item -LiteralPath (Join-Path $testFolder 'ArmaReforgerServer.exe') -ErrorAction SilentlyContinue }
 'Existing server discovery checks passed.'
 $installPayload = $assembly.GetType('Program', $true).GetMethod('InstallPayload', $flags)
 $testLocation = Join-Path $fixture 'extracted-package'
@@ -106,6 +123,7 @@ try {
   }
 } finally {
   if ($reader) { $reader.Dispose() }
+  Remove-Item -LiteralPath $engine -ErrorAction SilentlyContinue
   [Environment]::SetEnvironmentVariable('RFMM_DATA', $oldData)
 }
 'Windows status worker session check passed.'

@@ -210,7 +210,7 @@ function Invoke-DashboardRequest($ctx) {
     $ctx.Response.Headers.Add('X-Frame-Options', 'DENY')
     $ctx.Response.Headers.Add('X-Content-Type-Options', 'nosniff')
     $ctx.Response.Headers.Add('Content-Security-Policy',
-      "default-src 'self'; script-src $scriptPolicy; style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/; frame-ancestors 'none'; base-uri 'none'")
+      "default-src 'self'; script-src $scriptPolicy; style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/ https://reforger.armaplatform.com/_next/static/media/; frame-ancestors 'none'; base-uri 'none'")
     if (!$Desktop -and !(Test-LocalDashboardRequest $ctx.Request)) {
       Write-DashboardError $ctx.Response 403 'This dashboard accepts local, same-origin requests only.'
       return

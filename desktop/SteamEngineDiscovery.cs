@@ -7,13 +7,16 @@ using Microsoft.Win32;
 
 internal static class SteamEngineDiscovery
 {
+    private static readonly Regex TestDirectory = new Regex(
+        @"^(?:rfmm-(?:desktop|app-update)-test|rfmm-stress)-[0-9a-f-]{36}$", RegexOptions.IgnoreCase);
+
     internal static bool IsInstalled(string executable)
     {
         if (!File.Exists(executable)) return false;
         string folder = Path.GetDirectoryName(executable);
         try
         {
-            return new FileInfo(executable).Length > 0 &&
+            return IsWindowsExecutable(executable) &&
                 new FileInfo(Path.Combine(folder, "addons", "core", "core.gproj")).Length > 0 &&
                 new FileInfo(Path.Combine(folder, "addons", "data", "ArmaReforger.gproj")).Length > 0 &&
                 new FileInfo(Path.Combine(folder, "addons", "data", "data.pak")).Length > 0;
@@ -21,6 +24,26 @@ internal static class SteamEngineDiscovery
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
         catch (System.Security.SecurityException) { return false; }
+    }
+
+    private static bool IsWindowsExecutable(string path)
+    {
+        using (var reader = new BinaryReader(File.OpenRead(path)))
+        {
+            var file = reader.BaseStream;
+            if (file.Length < 64 || reader.ReadUInt16() != 0x5a4d) return false;
+            file.Position = 60;
+            long pe = reader.ReadUInt32();
+            if (pe < 64 || pe > file.Length - 26) return false;
+            file.Position = pe;
+            if (reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664) return false;
+            int sections = reader.ReadUInt16();
+            file.Position = pe + 20;
+            int optionalSize = reader.ReadUInt16();
+            int flags = reader.ReadUInt16();
+            return sections > 0 && optionalSize >= 112 && (flags & 0x2002) == 2 &&
+                pe + 24 + optionalSize + 40 * sections <= file.Length && reader.ReadUInt16() == 0x20b;
+        }
     }
 
     internal static string FindInFolder(string folder)
@@ -103,7 +126,8 @@ internal static class SteamEngineDiscovery
             try
             {
                 var attributes = File.GetAttributes(folder);
-                if ((attributes & FileAttributes.ReparsePoint) != 0 || excluded.Contains(folder))
+                if ((attributes & FileAttributes.ReparsePoint) != 0 || excluded.Contains(folder) ||
+                    TestDirectory.IsMatch(Path.GetFileName(folder)))
                     continue;
                 string engine = FindInFolder(folder);
                 if (engine != null) return engine;

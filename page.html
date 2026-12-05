@@ -959,11 +959,42 @@ function cdnImage(value){
  }catch{}
  return '';
 }
-function cover(url,name,alt='',eager=false){
- const image=cdnImage(url);
+function cover(url,name,alt='',eager=false,fallback=''){
+ const image=cdnImage(url)||fallback;
+ const retry=image!==fallback&&fallback?' data-fallback="'+escAttr(fallback)+'"':'';
  const initials=String(name||'').trim().split(/\s+/).slice(0,2).map(word=>word.match(/[\p{L}\p{N}]/u)?.[0]||'').join('').toUpperCase();
  return '<div class="cover">'+(alt?'':'<span aria-hidden="true">'+esc(initials)+'</span>')+
-  (image?'<img src="'+escAttr(image)+'" alt="'+escAttr(alt)+'" loading="'+(eager?'eager':'lazy')+'" decoding="async" referrerpolicy="no-referrer">':'')+'</div>';
+  (image?'<img src="'+escAttr(image)+'" alt="'+escAttr(alt)+'" loading="'+(eager?'eager':'lazy')+'" decoding="async" referrerpolicy="no-referrer"'+retry+'>':'')+'</div>';
+}
+const gameTerrainArt='https://reforger.armaplatform.com/_next/static/media/';
+const workshopTerrainArt='https://ar-gcp-cdn.bistudio.com/image/';
+const terrainArt={
+ 'everon':gameTerrainArt+'nature_scenery.c26ad09a.jpg',
+ 'arland':gameTerrainArt+'arland_postcard.2540375b.webp',
+ 'kolguyev':gameTerrainArt+'kolguyev_postcard.aa69d0a8.webp',
+ 'new everon':workshopTerrainArt+'c279/cf38027200483d39159af650e4114cb2f6d7c36dd62ab5941d71258c8cc4/108172.jpg',
+ 'ruha':workshopTerrainArt+'aa9c/a4622db8a7b583aea65616e17c95b4cf01d550f4a9fd1d171f0056739710/383489.jpg',
+ 'chernarus':workshopTerrainArt+'d9a0/678ea00681a4fde32291c7f4f56a4bfb7a67912131646510ab47402e4c4f/427524.jpg',
+ 'west zagoria':workshopTerrainArt+'87cb/b1f4bf7798c33ba4cb333ef0eac6786b831419d9b4bc3b828e52460dd220/203030.jpg',
+ 'serhiivka':workshopTerrainArt+'46c9/d61daedffaabc7d5e602d8d43ef0cf69b94a9ce4ed9ea1ce125e792fc1fc/97467.jpg',
+ 'belleau wood':workshopTerrainArt+'e81f/16ca17be960c1c6751d60441559ffacb1ef2ecd8f5e7ea7fa69a641d1e94/342800.jpg',
+ 'bakhmut front':workshopTerrainArt+'7fd4/2700d2792b87a4856b849f066d83dd0f4176d1debd65c196edf46c0be950/182590.jpg',
+ 'bakhmut':workshopTerrainArt+'9442/1696a92863d76247d7c50f907a449bc31830311f54b55a67539e6030caee/379656.jpg',
+ 'mala tokmachka':workshopTerrainArt+'cf77/a6c6412700728f4eb221b67b9c45ee57922f99efbc03cdc0229289bc9839/378386.jpg',
+ 'avdiivka':workshopTerrainArt+'3ec6/bd5e2623292a37de2f5b7721ce7b082caedb402b2cc20b972a8b58d1f935/285648.jpg'
+};
+function terrainImage(server){
+ for(const scenario of [server.scenarioName,server.scenarioId]){
+  const words=String(scenario||'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[^a-z0-9]+/g,' ')
+   .replace(/\bkolgujev\b/g,'kolguyev').replace(/\bbelleauwood\b/g,'belleau wood');
+  const maps=new Set(words.match(/\b(?:new everon|everon ii|everon|arland|kolguyev|ruha|chernarus|west zagoria|serhiivka|belleau wood|bakhmut front|bakhmut city|bakhmut|mala tokmachka|avdiivka)\b/g)||[]);
+  if(maps.size)return maps.size===1?terrainArt[[...maps][0]]||'':'';
+ }
+ // The stock Conflict mission on Everon uses a filename without the map name.
+ return /^\{ECC61978EDCC2B5A\}Missions\/23_Campaign\.conf$/i.test(server.scenarioId||'')?terrainArt.everon:'';
+}
+function serverCover(server,eager=false){
+ return cover(server.image,server.scenarioName||server.name,'',eager,terrainImage(server));
 }
 function actionButton(label,action,id,classes='mini',extra=''){
  return '<button class="'+classes+'" data-action="'+action+'" data-id="'+escAttr(id)+'" '+extra+'>'+esc(label)+'</button>';
@@ -1064,7 +1095,7 @@ function renderBrowse(){
   const mods=v.modCount===0?'Vanilla':v.modCount!=null?resultCount(v.modCount,'mod'):'';
   const summary=[v.scenarioName,mods,v.locked?'Protected':''].filter(Boolean).map(esc).join(' · ');
   const tracked='<span data-tracked-server="'+escAttr(v.id)+'"'+(v.tracked?'':' hidden')+'>'+(summary?' · ':'')+'Tracked</span>';
-  return '<article class="server-row"><div class="server-name">'+cover(v.image,v.scenarioName||v.name,'',index<4)+'<div>'+name+
+  return '<article class="server-row"><div class="server-name">'+serverCover(v,index<4)+'<div>'+name+
    '<span class="subline">'+summary+tracked+'</span></div></div>'+
    '<div class="server-pop">'+(v.online&&v.players!=null&&v.maxPlayers!=null?'<span class="mobile-player-label">Players </span>':'')+esc(playerCount(v))+populationBar(v)+
    (queue?'<span class="subline">'+esc(queue)+'</span>':'')+'</div>'+
@@ -1140,7 +1171,7 @@ inspection.addEventListener('close',()=>{if(!inspection.open){inspectionRevision
 function factList(items){return '<div class="fact-list">'+items.filter(Boolean).map(item=>'<span>'+esc(item)+'</span>').join('')+'</div>';}
 function serverOverview(server,actions=''){
  const population=server.online&&server.players!=null&&server.maxPlayers!=null?playerCount(server)+' players':playerCount(server);
- return '<section class="inspection-summary">'+cover(server.image,server.scenarioName||server.name)+
+ return '<section class="inspection-summary">'+serverCover(server)+
   '<div><h3>'+esc(server.scenarioName||'Unknown scenario')+'</h3>'+factList([
    regionLabel(server.region),platformLabel(server),population,serverQueueLabel(server),
    server.official===true?'Official':server.official===false?'Community':'',server.locked?'Password protected':'',
@@ -2116,7 +2147,14 @@ document.addEventListener('toggle',event=>{
  if(details.matches('details[data-server]')&&details.open&&details.isConnected)loadLibraryPreview(details);
  if(details.matches('details[data-versions-id]')&&details.open)loadVersions(details);
 },true);
-document.addEventListener('error',event=>{if(event.target.matches?.('.cover img'))event.target.hidden=true;},true);
+document.addEventListener('error',event=>{
+ const image=event.target;
+ if(!image.matches?.('.cover img'))return;
+ if(image.dataset.fallback){
+  image.src=image.dataset.fallback;
+  delete image.dataset.fallback;
+ }else image.hidden=true;
+},true);
 if(desktopTransport){
  document.getElementById('browserVersion').hidden=true;
  directoryGet('/download-location').then(showDownloadLocation).catch(()=>{

@@ -1384,7 +1384,8 @@ function Get-ServerPreview($Server) {
   @{
     id = $Server.id; name = $Server.name; players = $Server.players; maxPlayers = $Server.maxPlayers
     region = $Server.region; online = [bool]$Server.online; modCount = $Server.modCount
-    scenarioName = $Server.scenarioName; platforms = @($Server.platforms | Where-Object { $_ })
+    scenarioName = $Server.scenarioName; scenarioId = $Server.scenarioId
+    platforms = @($Server.platforms | Where-Object { $_ })
     platform = $Server.platform; official = $Server.official; locked = $Server.passwordProtected
     battleye = $Server.battlEye; queue = $Server.queue; queueMax = $Server.queueMax
     gameVersion = $Server.gameVersion; lastSeen = $Server.lastSeen; image = $Server.scenarioThumbnailUrl

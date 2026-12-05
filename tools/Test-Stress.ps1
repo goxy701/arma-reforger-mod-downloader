@@ -64,7 +64,7 @@ if ($IsLinux) {
   $stub = Join-Path $engineDir 'ArmaReforgerServer.exe'
   $source = Join-Path $tmp 'stub.cs'
   Set-Content -LiteralPath $source 'class P { static void Main() { System.Threading.Thread.Sleep(600000); } }'
-  & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stub" $source
+  & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe /platform:x64 "/out:$stub" $source
 }
 if ($LASTEXITCODE -ne 0) { throw 'Could not build the stub engine.' }
 foreach ($file in 'addons/core/core.gproj', 'addons/data/ArmaReforger.gproj', 'addons/data/data.pak') {

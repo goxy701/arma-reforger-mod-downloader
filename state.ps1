@@ -86,10 +86,30 @@ function Initialize-EngineAddonsDirectory([string]$Path) {
   }
   [void][IO.Directory]::CreateDirectory($Path)
 }
+function Test-WindowsEngineImage([string]$Path) {
+  $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+  try {
+    $file = $reader.BaseStream
+    if ($file.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) { return $false }
+    $file.Position = 60
+    $pe = [long]$reader.ReadUInt32()
+    if ($pe -lt 64 -or $pe -gt ($file.Length - 26)) { return $false }
+    $file.Position = $pe
+    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { return $false }
+    $sections = $reader.ReadUInt16()
+    $file.Position = $pe + 20
+    $optionalSize = $reader.ReadUInt16()
+    $flags = $reader.ReadUInt16()
+    return ($sections -gt 0 -and $optionalSize -ge 112 -and ($flags -band 0x2002) -eq 2 -and
+      ($pe + 24 + $optionalSize + 40 * $sections) -le $file.Length -and $reader.ReadUInt16() -eq 0x20b)
+  } finally { $reader.Dispose() }
+}
+
 function Test-EngineInstallation([string]$Executable) {
   if (![IO.File]::Exists($Executable)) { return $false }
   $folder = [IO.Path]::GetDirectoryName($Executable)
   try {
+    if (!$IsLinux -and !(Test-WindowsEngineImage $Executable)) { return $false }
     return ([IO.FileInfo]::new($Executable).Length -gt 0 -and
       [IO.FileInfo]::new([IO.Path]::Combine($folder, 'addons', 'core', 'core.gproj')).Length -gt 0 -and
       [IO.FileInfo]::new([IO.Path]::Combine($folder, 'addons', 'data', 'ArmaReforger.gproj')).Length -gt 0 -and

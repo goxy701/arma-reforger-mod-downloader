@@ -57,6 +57,7 @@ function Send-Request([string]$Path, [string]$Method = 'GET') {
 $inputEncoding = [Console]::InputEncoding
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($true)
 $backend = [Diagnostics.Process]::Start($info)
+$customEngine = $null
 try {
   $page = Send-Request '/'
   if ($page.status -ne 200) { throw "The dashboard returned $($page.status): $($page.body)" }
@@ -92,6 +93,13 @@ try {
     [void][IO.Directory]::CreateDirectory((Split-Path $asset -Parent))
     [IO.File]::WriteAllText($asset, 'fixture')
   }
+  $invalid = (Send-Request '/status').body | ConvertFrom-Json
+  $start = Send-Request "/start?t=$($before.tok)" 'POST'
+  if ($invalid.engineInstalled -or $invalid.queue.Count -ne 1 -or $start.status -ne 500 -or
+      $start.body -notmatch 'Choose Install engine in Downloads') {
+    throw 'Placeholder addons must not make a text file runnable as the saved engine.'
+  }
+  [IO.File]::Copy((Join-Path ([Environment]::SystemDirectory) 'where.exe'), $customEngine, $true)
   $engineStatus = (Send-Request '/status').body | ConvertFrom-Json
   if (!$engineStatus.engineInstalled) {
     throw "The open dashboard did not detect the selected standalone engine. $($engineStatus.error)"
@@ -182,6 +190,7 @@ if ($repair.status -ne 200 -or $repairStatus.queue.Count -ne 1) {
   } finally { $shutdown.Dispose() }
   'Desktop transport, UTF-8 text, queue, and shutdown checks passed.'
 } finally {
+  if ($customEngine) { Remove-Item -LiteralPath $customEngine -ErrorAction SilentlyContinue }
   $backend.StandardInput.Close()
   if (!$backend.WaitForExit(5000)) { $backend.Kill() }
   $backend.Dispose()
