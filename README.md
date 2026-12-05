@@ -20,7 +20,7 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 
 ## Screenshots
 
-![Live Orlivka servers with artwork, player counts, and regional latency](docs/screenshots/servers-v1.6.5.png)
+![Unfiltered Arma Reforger server list with artwork, player counts, and regional latency](docs/screenshots/all-servers-v1.6.5.png)
 
 ![Server details with map art, player history, and required mods](docs/screenshots/server-details-v1.6.5.png)
 
