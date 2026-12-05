@@ -20,16 +20,16 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 
 ## Screenshots
 
-![Live Orlivka servers with artwork, player counts, and regional latency](docs/screenshots/servers.png)
+![Live Orlivka servers with artwork, player counts, and regional latency](docs/screenshots/servers-v1.6.5.png)
 
-![Server details with map art, player history, and required mods](docs/screenshots/server-details.png)
+![Server details with map art, player history, and required mods](docs/screenshots/server-details-v1.6.5.png)
 
-![Workshop search results with mod cover art](docs/screenshots/discover.png)
+![Workshop search results with mod cover art](docs/screenshots/discover-v1.6.5.png)
 
-![Workshop mod details and artwork](docs/screenshots/mod-details.png)
+![Workshop mod details and artwork](docs/screenshots/mod-details-v1.6.5.png)
 
-![Downloads with a server mod queue](docs/screenshots/downloads.png)
+![Downloads with a server mod queue](docs/screenshots/downloads-v1.6.5.png)
 
-![Library with a tracked server and its mods](docs/screenshots/library.png)
+![Library with a tracked server and its mods](docs/screenshots/library-v1.6.5.png)
 
 [Build and tests](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [License](LICENSE)
