@@ -226,8 +226,9 @@ sys.exit(3)
             assert_blocked("also contains the playable game")
             mixed.unlink()
             shutil.copyfile(shutil.which("sleep"), standalone)
-            with subprocess.Popen([standalone, "30"]) as process:
+            with subprocess.Popen(["sleep", "30"], executable=standalone) as process:
                 try:
+                    assert os.readlink(f"/proc/{process.pid}/exe") == str(standalone)
                     assert_blocked("Close the selected dedicated server")
                 finally:
                     process.terminate()
