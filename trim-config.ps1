@@ -42,10 +42,7 @@ try {
     if ($RepairModId -and $mid -ne $RepairModId) { $left.Add($m); continue }
     $complete = $false
     foreach ($d in $folders[$mid]) {
-      $temp = [IO.DirectoryInfo]::new((Join-Path $d.FullName 'temp'))
-      if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { continue }
-      if ($m.version -and (Get-InstalledVersion $d.FullName) -ne $m.version) { continue }
-      if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $complete = $true; break }
+      if (Test-QueuedAddonComplete $d $m) { $complete = $true; break }
     }
     if ($complete) { $done++ } else { $left.Add($m) }
   }

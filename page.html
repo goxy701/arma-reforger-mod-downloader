@@ -173,6 +173,7 @@ details.card:not([open]){padding-bottom:0}
 .filters summary{width:fit-content;color:var(--accent);font-weight:650;min-height:32px;padding:5px 2px}
 .population-filters{margin:13px 0 0;padding:0;border:0;min-inline-size:0}
 .population-filters legend{font-size:12px;font-weight:700;margin-bottom:4px}
+.population-filters:disabled{opacity:.6;pointer-events:none}
 .population-options{display:flex;flex-wrap:wrap;gap:6px}
 .population-options label{display:flex;align-items:center;gap:7px;min-height:32px;padding:3px 8px;border:1px solid var(--line);border-radius:5px;cursor:pointer}
 .population-options label:hover{background:var(--hover)}
@@ -445,9 +446,9 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
       <legend>Population</legend>
       <div class="population-options">
        <label><input type="checkbox" name="population" value="none">Empty</label>
-       <label><input type="checkbox" name="population" value="low">Low</label>
-       <label><input type="checkbox" name="population" value="medium">Medium</label>
-       <label><input type="checkbox" name="population" value="high">High</label>
+       <label title="Up to one third of slots occupied"><input type="checkbox" name="population" value="low">Low</label>
+       <label title="Over one third and up to two thirds of slots occupied"><input type="checkbox" name="population" value="medium">Medium</label>
+       <label title="Over two thirds of slots occupied, with slots available"><input type="checkbox" name="population" value="high">High</label>
        <label><input type="checkbox" name="population" value="full">Full</label>
       </div>
      </fieldset>
@@ -867,7 +868,10 @@ function browse(page){return loadDirectoryList('servers',page);}
 function searchMods(page){return loadDirectoryList('mods',page);}
 async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
  const list=directoryLists[kind], revision=++list.revision;
- if(!page||!list.params)list.params=filterParams(list);
+ if(!page||!list.params){
+  if(kind==='servers')list.form.querySelector('.population-filters').disabled=list.form.elements.online.value==='false';
+  list.params=filterParams(list);
+ }
  if(kind==='servers'){
   const advanced=[...list.params].filter(([key,value])=>!['q','region','sort'].includes(key)&&(key!=='online'||value!=='true'));
   const count=new Set(advanced.map(([key])=>key)).size;

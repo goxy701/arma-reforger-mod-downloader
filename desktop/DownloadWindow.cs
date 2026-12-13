@@ -23,10 +23,14 @@ internal sealed class DownloadWindow : Form
     private readonly Button install = new Button { AutoSize = true, Text = "Install engine" };
     private readonly Button continueWithoutEngine = new Button { AutoSize = true, Text = "Continue without engine" };
     private readonly Button browse = new Button { AutoSize = true, Text = "Choose folder…" };
+    private readonly Button cancelSetup = new Button { AutoSize = true, Text = "Cancel download", Visible = false };
     private readonly ProgressBar setupProgress = new ProgressBar { Dock = DockStyle.Top, Height = 16, Visible = false, Style = ProgressBarStyle.Marquee };
     private readonly Label setupStatus = new Label { AutoSize = true, Visible = false, MaximumSize = new Size(720, 0) };
     private readonly LinkLabel setupDetails = new LinkLabel { Text = "Open setup log", AutoSize = true, Visible = false };
     private DateTime setupStarted;
+    private Process setupProcess;
+    private Task setupStop;
+    private string setupStage;
     private TableLayoutPanel setup;
     private WebView2 view;
     private PowerShellHost backend;
@@ -296,7 +300,7 @@ internal sealed class DownloadWindow : Form
         location.Margin = new Padding(3, 4, 3, 12);
         setup.Controls.Add(location);
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
-        foreach (Button button in new[] { install, browse, continueWithoutEngine })
+        foreach (Button button in new[] { install, browse, continueWithoutEngine, cancelSetup })
         {
             button.FlatStyle = FlatStyle.Flat;
             button.BackColor = Color.FromArgb(36, 41, 37);
@@ -306,9 +310,11 @@ internal sealed class DownloadWindow : Form
         }
         install.BackColor = Color.FromArgb(237, 174, 107);
         install.ForeColor = Color.FromArgb(37, 26, 18);
+        buttons.Controls.Add(cancelSetup);
         buttons.Controls.Add(install);
         buttons.Controls.Add(browse);
         buttons.Controls.Add(continueWithoutEngine);
+        cancelSetup.Click += (sender, args) => CancelEngineSetup();
         continueWithoutEngine.Click += async (sender, args) =>
         {
             try
@@ -410,6 +416,9 @@ internal sealed class DownloadWindow : Form
         setupStatus.Text = "Preparing the download…";
         setupStatus.Show();
         setupStarted = DateTime.UtcNow;
+        setupStop = null;
+        cancelSetup.Enabled = true;
+        setupStage = Path.Combine(Path.GetFullPath(root), ".rfmm-engine-download");
         using (var timer = new Timer { Interval = 1000 })
         {
             timer.Tick += (sender, args) => RefreshSetupProgress();
@@ -417,19 +426,48 @@ internal sealed class DownloadWindow : Form
             {
                 Directory.CreateDirectory(root);
                 RememberLocation();
-                using (var engineSetup = new Process { StartInfo = PowerShellHost.StartInfo(runtime, root, "Setup.ps1", "") })
+                using (var setupLock = File.Open(setupStage + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                 {
-                    engineSetup.OutputDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
-                    engineSetup.ErrorDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
-                    engineSetup.Start();
-                    engineSetup.BeginOutputReadLine();
-                    engineSetup.BeginErrorReadLine();
-                    timer.Start();
-                    await Task.Run(() => engineSetup.WaitForExit());
-                    timer.Stop();
-                    if (engineSetup.ExitCode != 0 || !EngineInstalled())
-                        throw new IOException("Engine installation failed. Try again or open the setup log.");
+                    CheckSetupStage();
+                    if (!Directory.Exists(setupStage))
+                    {
+                        Directory.CreateDirectory(setupStage);
+                        File.WriteAllText(setupStage + ".owned", "");
+                    }
+                    using (var engineSetup = new Process { StartInfo = PowerShellHost.StartInfo(runtime, root, "Setup.ps1", "") })
+                    {
+                        engineSetup.StartInfo.EnvironmentVariables["RFMM_SETUP_STAGE"] = setupStage;
+                        engineSetup.OutputDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
+                        engineSetup.ErrorDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
+                        engineSetup.Start();
+                        setupProcess = engineSetup;
+                        cancelSetup.Show();
+                        engineSetup.BeginOutputReadLine();
+                        engineSetup.BeginErrorReadLine();
+                        timer.Start();
+                        await Task.Run(() => engineSetup.WaitForExit());
+                        timer.Stop();
+                        cancelSetup.Hide();
+                        if (setupStop != null)
+                        {
+                            await setupStop;
+                            CheckSetupStage();
+                            await Task.Run(() => Directory.Delete(setupStage, true));
+                            File.Delete(setupStage + ".owned");
+                            setupProgress.Hide();
+                            setupStatus.Text = "Engine download cancelled. Partial files removed.";
+                            return;
+                        }
+                        if (engineSetup.ExitCode != 0 || SteamEngineDiscovery.FindInFolder(setupStage) == null)
+                            throw new IOException("Engine installation failed. Try again or open the setup log.");
+                    }
+                    CheckSetupStage();
+                    PublishEngineSetupFolder("steamcmd");
+                    PublishEngineSetupFolder("armar-server");
+                    Directory.Delete(setupStage, true);
+                    File.Delete(setupStage + ".owned");
                 }
+                if (!EngineInstalled()) throw new IOException("The download engine could not be installed.");
                 await OpenDashboardAsync();
             }
             catch (Exception error)
@@ -439,15 +477,73 @@ internal sealed class DownloadWindow : Form
             finally
             {
                 installing = false;
+                setupProcess = null;
+                cancelSetup.Hide();
                 install.Enabled = browse.Enabled = continueWithoutEngine.Enabled = true;
                 RefreshSetupLocation();
             }
         }
     }
 
+    private void CheckSetupStage()
+    {
+        for (var folder = new DirectoryInfo(setupStage); folder != null; folder = folder.Parent)
+            if (folder.Exists && (folder.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Engine setup needs an ordinary folder with no linked parents.");
+        string marker = setupStage + ".owned";
+        if (File.Exists(marker) && (File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Engine setup cannot use a linked download marker.");
+        if (Directory.Exists(setupStage) && !File.Exists(marker))
+            throw new IOException("The engine download folder is already in use. Choose a different setup folder.");
+    }
+
+    private void PublishEngineSetupFolder(string name)
+    {
+        var source = new DirectoryInfo(Path.Combine(setupStage, name));
+        if (!source.Exists) return;
+        var target = new DirectoryInfo(Path.Combine(root, name));
+        if ((source.Attributes & FileAttributes.ReparsePoint) != 0 ||
+            (target.Exists && (target.Attributes & FileAttributes.ReparsePoint) != 0))
+            throw new IOException("Engine setup cannot replace a linked folder.");
+        string previous = target.Exists ? target.FullName + ".incomplete-" + Guid.NewGuid().ToString("N") : null;
+        if (previous != null) Directory.Move(target.FullName, previous);
+        try { Directory.Move(source.FullName, target.FullName); }
+        catch
+        {
+            if (previous != null) Directory.Move(previous, target.FullName);
+            throw;
+        }
+    }
+
+    private void CancelEngineSetup()
+    {
+        var active = setupProcess;
+        if (active == null || setupStop != null) return;
+        cancelSetup.Enabled = false;
+        setupStatus.Text = "Cancelling engine download…";
+        setupStop = Task.Run(() =>
+        {
+            if (active.HasExited) return;
+            using (var kill = Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
+                Arguments = "/PID " + active.Id.ToString(CultureInfo.InvariantCulture) + " /T /F",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            }))
+            {
+                kill.WaitForExit();
+                if (kill.ExitCode != 0 && !active.HasExited) throw new IOException("Could not cancel engine setup.");
+            }
+        });
+    }
+
     private void RefreshSetupProgress()
     {
+        if (setupStop != null) return;
         string path = Path.Combine(root, "steamcmd", "logs", "console_log.txt");
+        string stagedLog = Path.Combine(setupStage, "steamcmd", "logs", "console_log.txt");
+        if (File.Exists(stagedLog)) path = stagedLog;
         try
         {
             if (File.GetLastWriteTimeUtc(path) < setupStarted) return;
@@ -703,7 +799,7 @@ internal sealed class DownloadWindow : Form
         if (installing && args.CloseReason == CloseReason.UserClosing)
         {
             args.Cancel = true;
-            MessageBox.Show(this, "Wait for the engine setup to finish before closing the downloader.",
+            MessageBox.Show(this, "Use Cancel download or wait for engine setup to finish before closing.",
                 Program.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         if (!args.Cancel && args.CloseReason == CloseReason.UserClosing && backend != null && !downloadsStopped)

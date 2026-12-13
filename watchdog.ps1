@@ -199,6 +199,38 @@ while ($true) {
   if ($queued.Count -gt 0) {
     $lg = Get-LatestLog
     $runningEngine = $ds | Select-Object -First 1
+    $priority = @(if ([IO.File]::Exists("$Cfg.priority.json")) { Get-PriorityQueue (Read-EngineConfig $Cfg) })
+    if ($priority.Count) {
+      $queued = $priority
+      $missing = @{}
+      foreach ($mod in $priority) { $missing[$mod.modId] = $mod }
+      foreach ($folder in (Get-AddonDirectories $Addons)) {
+        if ($folder.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
+        $id = $Matches[1]
+        if ($missing.ContainsKey($id) -and (Test-QueuedAddonComplete $folder $missing[$id])) {
+          $missing.Remove($id)
+          if (!$missing.Count) { break }
+        }
+      }
+      if (!$missing.Count) {
+        $ctl = Lock-Engine 0
+        if (!$ctl) { continue }
+        try {
+          $same = Get-OwnEngine $Cfg | Where-Object Id -eq $runningEngine.Id
+          if (!$same -or (Test-Path -LiteralPath $PauseFlag)) { continue }
+          # The engine stays running after downloads finish. Stop it before releasing the rest of the queue.
+          $same | Stop-Process -Force
+          if (!$same.WaitForExit(2000)) { continue }
+          $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1')
+          if ($LASTEXITCODE -ne 0) { throw ($trim -join ' ') }
+          if ((Get-Queued $Cfg).Count) { $null = Start-EngineLocked }
+          Write-Wd 'priority downloads finished - advanced the queue'
+        } catch {
+          Write-Wd "could not advance the priority queue: $($_.Exception.Message)"
+        } finally { $ctl.ReleaseMutex() }
+        continue
+      }
+    }
     $started = try { $runningEngine.StartTime } catch { $null }
     $lastWrite = if ($lg) { $lg.LastWriteTimeUtc } else { [datetime]::MinValue }
     if ($started -and (Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date))) {
@@ -217,7 +249,7 @@ while ($true) {
           if (!$sameEngine.WaitForExit(2000)) { continue }
           $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1')
           if ($LASTEXITCODE -ne 0) { throw ($trim -join ' ') }
-          $remaining = Get-Queued $Cfg
+          $remaining = if ($priority.Count) { @(Get-PriorityQueue (Read-EngineConfig $Cfg)) } else { Get-Queued $Cfg }
           if ($registered -and $remaining.Count -and !($trim -match '^quarantined truncated package:')) {
             Save-AtomicText (Join-Path $Data 'queue-blocked.flag') 'engine-reported-ready'
             New-Item -ItemType File -Force $PauseFlag | Out-Null

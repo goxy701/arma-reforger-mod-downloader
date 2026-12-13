@@ -136,6 +136,31 @@ sys.exit(3)
         raise SystemExit("SteamCMD did not retry setup and report the installed engine.")
     app.ENGINE.unlink()
 
+    cancelled_steamcmd = Path(fixture) / "cancel-steamcmd"
+    cancelled_steamcmd.write_text("""#!/usr/bin/python3
+from pathlib import Path
+import sys
+import time
+
+target = Path(sys.argv[sys.argv.index("+force_install_dir") + 1])
+(target / "partial.pak").write_bytes(b"partial")
+time.sleep(60)
+""", encoding="utf-8")
+    cancelled_steamcmd.chmod(0o755)
+    partial = app.HOME / ".rfmm-engine-download/armar-server/partial.pak"
+    with patch.object(app.shutil, "disk_usage", return_value=SimpleNamespace(free=24 * 1024**3)):
+        cancelling = setup.pool.submit(setup.install_engine, str(cancelled_steamcmd))
+        try:
+            deadline = time.monotonic() + 5
+            while not partial.is_file() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert partial.is_file(), "The cancellable engine fixture did not write any files."
+        finally:
+            setup.cancel_install()
+        assert cancelling.result(timeout=8) is False
+    assert not partial.parent.parent.exists()
+    assert (app.ENGINE.parent / "addons/data/data.pak").is_file()
+
     # Discover a native Steam engine in a second library before installing another copy.
     profile = Path(fixture) / "user"
     apps = profile / ".local/share/Steam/steamapps"

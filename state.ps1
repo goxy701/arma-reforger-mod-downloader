@@ -141,12 +141,49 @@ function Get-CurrentEngineExecutable {
   if (Test-EngineInstallation $Exe) { return $Exe }
   if ($Root) { Get-EngineExecutable $Root }
 }
+function Get-PriorityQueue($Config) {
+  if (!$Config.rfmmPriority) { return }
+  $ids = @{}
+  foreach ($id in $Config.rfmmPriority) { if ($id) { $ids[$id] = $true } }
+  $Config.game.mods | Where-Object { $_.modId -and $ids.ContainsKey($_.modId) }
+}
+function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
+  $root = [IO.DirectoryInfo]::new($Path)
+  if (!$root.Exists) { return }
+  try {
+    if ($IsLinux -and $Pattern -ne '*') {
+      $root.EnumerateDirectories() | Where-Object Name -like $Pattern
+    } else { $root.EnumerateDirectories($Pattern) }
+  }
+  catch [IO.DirectoryNotFoundException] { } # The game profile can be removed between polls.
+}
+function Test-QueuedAddonComplete($Folder, $Mod) {
+  $temp = [IO.DirectoryInfo]::new((Join-Path $Folder.FullName 'temp'))
+  if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { return $false }
+  if ($Mod.version -and (Get-InstalledVersion $Folder.FullName) -ne $Mod.version) { return $false }
+  Test-AddonComplete $Folder.FullName $Folder.LastWriteTime
+}
 function Start-DownloadEngine {
   $engine = Get-CurrentEngineExecutable
   if (!$engine) { throw 'The download engine is missing. Open engine setup to continue.' }
   $downloadRoot = Split-Path -Parent (Get-ClientAddons $DsProfile)
   if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
-  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}" -maxFPS 60' -f $Cfg,$DsProfile,$downloadRoot
+  $configPath = $Cfg
+  $config = Read-EngineConfig $Cfg
+  if ($config.PSObject.Properties['rfmmPriority']) {
+    $priority = @(Get-PriorityQueue $config)
+    $config.PSObject.Properties.Remove('rfmmPriority')
+    if ($priority.Count) {
+      # Give the engine only this batch. The full queue remains on disk for the next start.
+      $config.game.mods = $priority
+      $configPath = "$Cfg.priority.json"
+      Save-Json $config $configPath
+    } else {
+      Save-Json $config $Cfg
+    }
+  }
+  if ($configPath -eq $Cfg) { Remove-Item -LiteralPath "$Cfg.priority.json" -Force -ErrorAction SilentlyContinue }
+  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}" -maxFPS 60' -f $configPath,$DsProfile,$downloadRoot
   if ($IsLinux) {
     Start-Process -FilePath $engine -ArgumentList $arguments -WorkingDirectory (Split-Path $engine -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')
   } else {
@@ -227,7 +264,7 @@ function Get-OwnEngine([string]$ConfigPath) {
       catch [IO.DirectoryNotFoundException] { continue }
       catch { return $null }
       if ($argsOnDisk.Length -gt 1 -and [IO.Path]::GetFileName($argsOnDisk[0]) -ceq 'ArmaReforgerServer' -and
-          (Test-EngineConfigArgument $argsOnDisk $ConfigPath)) {
+          ((Test-EngineConfigArgument $argsOnDisk $ConfigPath) -or (Test-EngineConfigArgument $argsOnDisk "$ConfigPath.priority.json"))) {
         $process
       }
     })
@@ -238,7 +275,8 @@ function Get-OwnEngine([string]$ConfigPath) {
     try {
       $found = @(Get-CimInstance Win32_Process -Filter "Name='ArmaReforgerServer.exe'" `
         -OperationTimeoutSec 5 -ErrorAction Stop |
-        Where-Object { $_.CommandLine -and (Test-EngineCommandLine $_.CommandLine $ConfigPath) } |
+        Where-Object { $_.CommandLine -and ((Test-EngineCommandLine $_.CommandLine $ConfigPath) -or
+          (Test-EngineCommandLine $_.CommandLine "$ConfigPath.priority.json")) } |
         ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
       return ,$found   # the comma keeps an empty result an array, not $null
     } catch {

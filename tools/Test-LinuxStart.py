@@ -190,6 +190,45 @@ def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
         stop(watchdog)
 
 
+def test_priority_queue(lib, root, env, binary, worker, replies, token, logs):
+    config = Path(env["RFMM_DATA"]) / "batch1-serverconfig.json"
+    profile = Path(env["RFMM_GAME_PROFILE"])
+    first = [{"modId": "EEEEEEEEEEEEEEEE", "name": "Shared", "version": "1.0.0"},
+             {"modId": "FFFFFFFFFFFFFFFF", "name": "Selected"}]
+    waiting = {"modId": "1111111111111111", "name": "Another server"}
+    assert request(worker, replies, f"/pause?t={token}", "POST")["status"] == 200
+    batch = json.loads(config.read_text(encoding="utf-8-sig"))
+    batch["game"]["mods"] = first + [waiting]
+    batch["rfmmPriority"] = [mod["modId"] for mod in first]
+    config.write_text(json.dumps(batch), encoding="utf-8")
+    assert request(worker, replies, f"/start?t={token}", "POST")["status"] == 200
+    pid = wait_for("Priority engine did not start", lambda: next(fixture_engines(binary), None))
+    args = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
+    priority_config = Path(os.fsdecode(args[args.index(b"-config") + 1]))
+    assert priority_config != config
+    assert json.loads(priority_config.read_text(encoding="utf-8-sig"))["game"]["mods"] == first
+    assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == first + [waiting]
+    watchdog = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(lib / "watchdog.ps1")],
+                                env=env, stdout=logs, stderr=logs)
+    try:
+        for mod in first:
+            addon = profile / "addons" / f"Priority_{mod['modId']}"
+            addon.mkdir()
+            (addon / "data.pak").write_bytes(b"x")
+            (addon / "meta").write_text(
+                '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
+                encoding="utf-8",
+            )
+        advanced = wait_for("Watchdog did not advance the priority queue",
+                            lambda: next((candidate for candidate in fixture_engines(binary) if candidate != pid), None), timeout=35)
+        args = (Path("/proc") / str(advanced) / "cmdline").read_bytes().split(b"\0")
+        assert args[args.index(b"-config") + 1] == os.fsencode(config), args
+        assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == [waiting]
+        print("PASS Queue priority finishes the selected batch and automatically resumes other downloads.")
+    finally:
+        stop(watchdog)
+
+
 def run(lib, root):
     data = root / "data"
     data.mkdir()
@@ -280,6 +319,7 @@ def run(lib, root):
             stop(watchdog)
             watchdog = None
             test_startup_refusal(lib, root, env, binary, worker, replies, token, logs)
+            test_priority_queue(lib, root, env, binary, worker, replies, token, logs)
             pause = request(worker, replies, f"/pause?t={token}", "POST")
             assert pause["status"] == 200, pause["body"]
             custom = root / "Workshop downloads"

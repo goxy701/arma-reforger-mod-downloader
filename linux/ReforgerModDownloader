@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 import concurrent.futures
 from contextlib import closing
+import fcntl
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -108,7 +109,8 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
     if (data / "batch1-serverconfig.json").is_file():
         targets.append(home / "serverprofile")
         owned = {
-            "actions.log", "batch1-serverconfig.json", "batch1-servers.json", "batch1-sizes.json", "custom-presets.json",
+            "actions.log", "batch1-serverconfig.json", "batch1-serverconfig.json.priority.json", "batch1-servers.json",
+            "batch1-sizes.json", "custom-presets.json",
             "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "game-client.json", "server-collection.json",
             "engine-error.log", "engine-output.log", "engine-location.txt", "skip-engine-setup.flag",
             "mod-update-available.json", "mod-update-batch.json", "paused.flag", "preset-scenarios.log",
@@ -405,6 +407,7 @@ class Downloader(Gtk.Application):
         self.setup_cancelled = Event()
         self.setup_lock = Lock()
         self.setup_process = None
+        self.close_after_setup = False
         self.stopping_downloads = False
         self.uninstall_engine = None
         self.uninstall_standalone_engine = None
@@ -497,8 +500,9 @@ class Downloader(Gtk.Application):
 
     def close_window(self, _window, _event):
         if self.installing:
-            self.cancel_install()
-            return False
+            self.close_after_setup = True
+            self.request_install_cancel()
+            return True
         if self.stopping_downloads:
             return True
         if not self.worker:
@@ -569,6 +573,9 @@ class Downloader(Gtk.Application):
         self.install.get_style_context().add_class("suggested-action")
         self.install.connect("clicked", self.start_setup)
         buttons = Gtk.Box(spacing=8)
+        self.cancel_setup = Gtk.Button(label="Cancel download", no_show_all=True)
+        self.cancel_setup.connect("clicked", lambda _: self.request_install_cancel())
+        buttons.pack_start(self.cancel_setup, False, False, 0)
         buttons.pack_start(self.install, False, False, 0)
         self.browse_engine = Gtk.Button(label="Choose engine folder…")
         self.browse_engine.connect("clicked", self.choose_engine_folder)
@@ -669,6 +676,8 @@ class Downloader(Gtk.Application):
         self.install.set_sensitive(False)
         self.browse_engine.set_sensitive(False)
         self.continue_without_engine.set_sensitive(False)
+        self.cancel_setup.set_sensitive(True)
+        self.cancel_setup.show()
         self.pool.submit(self.install_engine, steamcmd).add_done_callback(
             lambda future: GLib.idle_add(self.setup_finished, future)
         )
@@ -680,6 +689,8 @@ class Downloader(Gtk.Application):
         dialog.destroy()
 
     def update_progress(self, label, percent):
+        if self.setup_cancelled.is_set():
+            return False
         self.progress.set_text(label)
         if percent is None:
             self.progress.pulse()
@@ -688,19 +699,43 @@ class Downloader(Gtk.Application):
         return False
 
     def install_engine(self, steamcmd):
-        ENGINE.parent.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(ENGINE.parent).free < 20 * 1024**3:
-            raise RuntimeError(f"Free 20 GB on the drive containing {ENGINE.parent}, then try again.")
+        HOME.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(HOME).free < 20 * 1024**3:
+            raise RuntimeError(f"Free 20 GB on the drive containing {HOME}, then try again.")
+        stage = HOME / ".rfmm-engine-download"
+        marker = HOME / ".rfmm-engine-download.owned"
+        with (HOME / ".rfmm-engine-download.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError("Engine setup is already running.") from error
+            if stage.is_symlink() or marker.is_symlink() or (stage.exists() and not marker.is_file()):
+                raise RuntimeError(f"The engine download folder is already in use: {stage}.")
+            stage.mkdir(exist_ok=True)
+            marker.touch()
+            installed = False
+            try:
+                installed = self.download_engine(steamcmd, stage / "armar-server")
+                return installed
+            finally:
+                if installed or self.setup_cancelled.is_set():
+                    shutil.rmtree(stage)
+                    marker.unlink()
+
+    def download_engine(self, steamcmd, folder):
+        if folder.is_symlink():
+            raise OSError("Engine setup cannot write to a linked folder.")
+        folder.mkdir(exist_ok=True)
         DATA.mkdir(parents=True, exist_ok=True)
         log_path = DATA / "setup.log"
-        command = [steamcmd, "+force_install_dir", str(ENGINE.parent), "+login", "anonymous",
+        command = [steamcmd, "+force_install_dir", str(folder), "+login", "anonymous",
                    "+app_info_update", "1", "+app_update", "1874900", "validate", "+quit"]
         log = create_log(log_path)
         with closing(log.handlers[0]):
             for attempt in range(1, 4):
                 with self.setup_lock:
                     if self.setup_cancelled.is_set():
-                        return
+                        return False
                     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                                stderr=subprocess.STDOUT, text=True, errors="replace",
                                                start_new_session=True)
@@ -712,8 +747,24 @@ class Downloader(Gtk.Application):
                 finally:
                     with self.setup_lock:
                         self.setup_process = None
-                if self.setup_cancelled.is_set() or engine_is_installed(ENGINE):
-                    return
+                if self.setup_cancelled.is_set():
+                    return False
+                if engine_is_installed(folder / ENGINE.name, physical=True):
+                    if engine_is_installed(ENGINE):
+                        return True
+                    if ENGINE.parent.is_symlink():
+                        raise OSError("Engine setup cannot replace a linked folder.")
+                    previous = None
+                    if ENGINE.parent.exists():
+                        previous = ENGINE.parent.with_name(f"armar-server.incomplete-{secrets.token_hex(8)}")
+                        ENGINE.parent.rename(previous)
+                    try:
+                        folder.rename(ENGINE.parent)
+                    except OSError:
+                        if previous:
+                            previous.rename(ENGINE.parent)
+                        raise
+                    return True
                 log.warning("SteamCMD attempt %s exited %s; engine not installed.", attempt, code)
                 if attempt < 3:
                     GLib.idle_add(self.update_progress, "Steam setup is retrying…", None)
@@ -745,21 +796,38 @@ class Downloader(Gtk.Application):
         except ProcessLookupError:
             return
 
+    def request_install_cancel(self):
+        if self.setup_cancelled.is_set():
+            return
+        self.setup_cancelled.set()
+        self.cancel_setup.set_sensitive(False)
+        self.progress.set_text("Cancelling engine download…")
+        Thread(target=self.cancel_install, daemon=True).start()
+
     def setup_finished(self, future):
         self.installing = False
-        if self.setup_cancelled.is_set():
-            return False
+        self.cancel_setup.hide()
         try:
-            future.result()
+            installed = future.result()
         except Exception as error:
             self.progress.set_text("Setup stopped")
             self.setup_error(str(error))
             self.install.set_sensitive(True)
             self.browse_engine.set_sensitive(True)
             self.continue_without_engine.set_sensitive(True)
-            return
-        self.open_dashboard()
-        self.window.show_all()
+            return False
+        if self.close_after_setup:
+            self.window.close()
+        elif installed:
+            self.open_dashboard()
+            self.window.show_all()
+        else:
+            self.progress.set_fraction(0)
+            self.progress.set_text("Engine download cancelled. Partial files removed.")
+            self.install.set_sensitive(True)
+            self.browse_engine.set_sensitive(True)
+            self.continue_without_engine.set_sensitive(True)
+        return False
 
     def open_dashboard(self):
         self.cancel_engine_search()

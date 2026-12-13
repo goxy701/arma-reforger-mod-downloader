@@ -829,14 +829,19 @@ Check 'a refresh started before clear cannot repopulate the queue' ($result.queu
 Reset-State
 $script:serverList = @([pscustomobject]@{ id = '66666666-6666-6666-6666-666666666666'; name = 'S'; mods = @(
   [pscustomobject]@{ id = '0000000000000010'; name = 'm1'; e = 1 },
+  [pscustomobject]@{ id = '0000000000000010'; name = 'm1 duplicate'; e = 1 },
   [pscustomobject]@{ id = '0000000000000011'; name = 'm2'; e = 1 }) })
 $script:sizeMap = @{ '0000000000000010' = @{ name = 'm1'; bytes = 1 }; '0000000000000011' = @{ name = 'm2'; bytes = 1 }; '0000000000000012' = @{ name = 'm3'; bytes = 1 } }
 function Get-HaveIds { @{ '0000000000000011' = $true } }
-Update-Cfg { param($cfg) $cfg.game.mods = @([pscustomobject]@{ modId = '0000000000000012'; name = 'm3'; version = '1.2.3' }) } $Cfg | Out-Null
+Update-Cfg {
+  param($cfg)
+  $cfg.game.mods = @(@{ modId = '0000000000000012'; name = 'm3'; version = '1.2.3' }, @{ modId = '0000000000000010'; name = 'shared' })
+} $Cfg | Out-Null
 $sizeMap['0000000000000013'] = @{ name = 'removed'; bytes = 1 }
 $null = Invoke-QueueServer '66666666-6666-6666-6666-666666666666'
 $qmods = @((Get-Content $Cfg -Raw | ConvertFrom-Json).game.mods)
 Check 'queue first puts the missing server mods first, then the rest' ($qmods.Count -eq 2 -and $qmods[0].modId -eq '0000000000000010' -and $qmods[1].modId -eq '0000000000000012' -and $qmods[1].version -eq '1.2.3')
+Check 'overlapping mods appear once in the priority batch' (@(Get-PriorityQueue (Get-Cfg)).Count -eq 1)
 
 Reset-State
 function Get-HaveIds { @{} }
@@ -1296,6 +1301,33 @@ Write-Host 'server browser latency'
   $script:regionLatency = $null
   $fallback = Get-Browse @{ sort = 'ping' }
   Check 'missing ping measurements fall back to player order' ($fallback.servers[0].players -eq 27)
+}
+Write-Host 'population discovery'
+& {
+  . (Join-Path $PSScriptRoot 'dashboard-core.ps1')
+  $script:populationRequests = [Collections.Generic.List[int]]::new()
+  $script:filteredBrowse = $null
+  $script:directoryCache = @{}
+  function Get-DirectoryResponse([string]$Resource, [int]$Ttl, [switch]$Refresh) {
+    if ($Resource -notmatch 'perPage=100&page=([0-9]+)$') { throw "Unexpected request: $Resource" }
+    $page = [int]$Matches[1]
+    $script:populationRequests.Add($page)
+    $rows = @(for ($i = 1; $i -le 30; $i++) {
+      @{ id = ('00000000-0000-0000-{0:D4}-{1:D12}' -f $page,$i); online = $true; maxPlayers = 60
+         players = if ($page -lt 37 -or ($page -eq 37 -and $i -le 3)) { 1 } else { 0 } }
+    })
+    @{ data = $rows; meta = @{ totalPages = 45 } }
+  }
+  $query = @{ sort = 'players'; population = 'none'; page = 1 }
+  $reply = Get-Browse $query
+  if ($reply.pending) { $reply = Get-Browse $query }
+  Check 'empty-only filtering seeks to the first empty server before paginating' (
+    $reply.servers.Count -eq 24 -and $reply.servers[0].id -eq '00000000-0000-0000-0037-000000000004' -and
+    $script:populationRequests.Count -le 9 -and 2 -notin $script:populationRequests)
+  $query.page = 2
+  $next = Get-Browse $query
+  Check 'empty results keep their place across pages' ($next.page -eq 2 -and
+    $next.servers[0].id -eq '00000000-0000-0000-0037-000000000028')
 }
 Write-Host 'server lock and deletion'
 & {

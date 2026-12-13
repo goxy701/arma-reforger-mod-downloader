@@ -104,16 +104,6 @@ function Get-AddonsBytes {
   $script:clBytes = $sum; $script:clBytesAt = Get-Date
   $sum
 }
-function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
-  $root = [IO.DirectoryInfo]::new($Path)
-  if (!$root.Exists) { return }
-  try {
-    if ($IsLinux -and $Pattern -ne '*') {
-      $root.EnumerateDirectories() | Where-Object Name -like $Pattern
-    } else { $root.EnumerateDirectories($Pattern) }
-  }
-  catch [IO.DirectoryNotFoundException] { } # The game profile can be removed between polls.
-}
 function Get-ClientIds {
   # Count an addon only when every file matches its metadata. Test-AddonComplete caches the result.
   if (((Get-Date) - $script:clCacheAt).TotalSeconds -lt 10) { return $script:clCache }
@@ -1078,8 +1068,8 @@ function ConvertTo-ServerQueueMod($Mod) {
   $entry
 }
 
-function Get-ServerModsToQueue($Mods, [switch]$PreferRequestedVersion) {
-  $have = Get-HaveIds
+function Get-ServerModsToQueue($Mods, [switch]$PreferRequestedVersion, [switch]$Fresh) {
+  $have = Get-HaveIds -Fresh:$Fresh
   $queued = @{}
   if ($PreferRequestedVersion) {
     foreach ($entry in (Get-Cfg).game.mods) { if ($entry.modId) { $queued[$entry.modId] = $entry } }
@@ -1096,12 +1086,17 @@ function Invoke-QueueServer([string]$Id) {
   $srv = @($serverList | Where-Object { $_.id -eq $Id })[0]
   if (-not $srv) { throw 'unknown server id' }
   $name = if ($srv.PSObject.Properties['key'] -and $srv.key) { [string]$srv.key } else { ([string]$srv.name -split '\|')[0].Trim() }
-  $first = @(Get-ServerModsToQueue $srv.mods -PreferRequestedVersion | ForEach-Object { ConvertTo-ServerQueueMod $_ })
-  if (-not $first) { return "nothing to do - all $($srv.mods.Count) mods of '$name' are already installed" }
-  $firstIds = @($first.modId)
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try reordering the queue again.' }
   try {
+    $firstIds = @{}
+    $first = @(foreach ($mod in (Get-ServerModsToQueue $srv.mods -PreferRequestedVersion -Fresh)) {
+      $id = Test-ModId $mod.id
+      if (!$id -or $firstIds.ContainsKey($id)) { continue }
+      $firstIds[$id] = $true
+      ConvertTo-ServerQueueMod $mod
+    })
+    if (!$first.Count) { return "nothing to do - all $($srv.mods.Count) mods of '$name' are already installed" }
     $engine = Get-DS -Fresh
     if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try again.' }
     Stop-DS | Out-Null
@@ -1113,14 +1108,15 @@ function Invoke-QueueServer([string]$Id) {
         $queued = $existing[$_.modId]
         if ($queued -and (!$_.version -or $_.version -eq $queued.version)) { $queued } else { $_ }
       })
-      $rest = @($cfg.game.mods | Where-Object { $_.modId -notin $firstIds })
+      $rest = @($cfg.game.mods | Where-Object { !$_.modId -or !$firstIds.ContainsKey($_.modId) })
       $cfg.game.mods = @($priority + $rest)
+      $cfg | Add-Member -NotePropertyName rfmmPriority -NotePropertyValue @($priority.modId) -Force
       $rest.Count
     } $Cfg
     # Background refreshes and update checks must not apply an older queue snapshot.
     Reset-QueueRevision
     $note = Get-StartNote
-    "Queued $($first.Count) missing mods from '$name' ahead of $restCount others$note."
+    "Prioritized $($first.Count) mods from '$name'. $restCount other mods will wait$note."
   } finally { $ctl.ReleaseMutex() }
 }
 function Invoke-StartQueue {
@@ -1282,14 +1278,19 @@ function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$Repl
     if ($PSBoundParameters.ContainsKey('QueueRevision') -and $QueueRevision -ne [string](Get-QueueRevision)) {
       return @{ count = 0; queueChanged = $true }
     }
+    $config = Get-Cfg
+    $priorityIds = @{}
+    if ([IO.File]::Exists("$Cfg.priority.json")) {
+      foreach ($mod in (Get-PriorityQueue $config)) { $priorityIds[$mod.modId] = $true }
+    }
     $shouldReplace = {
       param($requested, $queued)
-      $requested.version -and $requested.version -ne $queued.version -and
+      !$priorityIds.ContainsKey($requested.modId) -and $requested.version -and $requested.version -ne $queued.version -and
         ($PreferRequestedVersion -or ($ReplaceVersions.ContainsKey($requested.modId) -and
           $queued.version -eq $ReplaceVersions[$requested.modId]))
     }
     $existing = @{}
-    foreach ($mod in (Get-Cfg).game.mods) { $existing[$mod.modId] = $mod }
+    foreach ($mod in $config.game.mods) { $existing[$mod.modId] = $mod }
     if (!($Mods | Where-Object { !$existing.ContainsKey($_.modId) -or
       (& $shouldReplace $_ $existing[$_.modId]) } | Select-Object -First 1)) {
       return @{ count = 0; note = '' }
@@ -1410,7 +1411,8 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
     if (!$LimitLatency -or !$groups.Count) { $groups += '' }
     $scan = @{ key = $key; rows = [Collections.Generic.List[object]]::new(); seen = @{}
                groups = $groups; group = 0; next = 1; last = 1; requests = 0
-               dataset = $null; refresh = [bool]$Refresh }
+               dataset = $null; refresh = [bool]$Refresh; seekEmpty = $Bands.Count -eq 1 -and $Bands[0] -eq 'none' -and
+                 $Resource.StartsWith('servers?sort=players&'); low = 0; high = 0 }
     $script:filteredBrowse = $scan
   }
   $scan.expires = [datetime]::UtcNow.AddSeconds(60)
@@ -1430,6 +1432,22 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
       $scan.last = [int]$batch.meta.totalPages
       if (!$scan.dataset) { $scan.dataset = $batch.dataset }
     }
+    # With descending player order, seek to the first page containing empty servers.
+    # Keep the request size at 100 because larger page strides can omit results.
+    $lastServer = $batch.data | Select-Object -Last 1
+    $endsEmpty = $lastServer.online -and $null -ne $lastServer.players -and $lastServer.players -eq 0
+    if ($scan.seekEmpty -and ($scan.low -gt 0 -or ($scan.next -eq 1 -and !$endsEmpty -and $scan.last -gt 1))) {
+      if ($scan.low -eq 0) { $scan.low = 2; $scan.high = $scan.last }
+      elseif ($endsEmpty -or !$lastServer) { $scan.high = $scan.next }
+      else { $scan.low = $scan.next + 1 }
+      if ($scan.low -lt $scan.high) {
+        $scan.next = [int][Math]::Floor(($scan.low + $scan.high) / 2)
+      } else {
+        $scan.next = $scan.low
+        $scan.low = -1
+      }
+      continue
+    }
     foreach ($server in $batch.data) {
       if (!(Test-DirectoryServerId $server.id) -or $scan.seen.ContainsKey($server.id)) { continue }
       if ($LimitLatency -and $server.region -notin $EligibleRegions) { continue }
@@ -1439,14 +1457,14 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
       $scan.seen[$server.id] = $true
       $scan.rows.Add($server)
     }
-    if ($Bands.Count -and $Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and
-        @($batch.data | Where-Object { $null -ne $_.players -and $_.players -eq 0 }).Count) {
+    if ($Bands.Count -and $Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and $endsEmpty) {
       $scan.last = $scan.next
     }
     $scan.next++
     if ($scan.next -gt $scan.last) {
       $scan.group++
       $scan.next = $scan.last = 1
+      $scan.low = $scan.high = 0
     }
   }
   $complete = $scan.group -ge $scan.groups.Count
@@ -1854,6 +1872,7 @@ function Invoke-RemoveQueuedMod([string]$Id) {
     Update-Cfg {
       param($cfg)
       $cfg.game.mods = @($cfg.game.mods | Where-Object modId -ne $Id)
+      if ($cfg.rfmmPriority) { $cfg.rfmmPriority = @($cfg.rfmmPriority | Where-Object { $_ -ne $Id }) }
     } $Cfg | Out-Null
     Reset-QueueRevision
     $message = "removed '$($mod.name)' from the queue"
@@ -1870,6 +1889,7 @@ function Invoke-ClearQueue {
       param($cfg)
       @($cfg.game.mods).Count
       $cfg.game.mods = @()
+      $cfg.PSObject.Properties.Remove('rfmmPriority')
     } $Cfg
     Reset-QueueRevision
     "queue cleared ($n mods removed)"
@@ -1923,6 +1943,7 @@ function Remove-ServerModList([string]$Id) {
       Update-Cfg {
         param($cfg)
         $cfg.game.mods = @($cfg.game.mods | Where-Object { !$_.modId -or !$targets.ContainsKey($_.modId) })
+        if ($cfg.rfmmPriority) { $cfg.rfmmPriority = @($cfg.rfmmPriority | Where-Object { !$targets.ContainsKey($_) }) }
       } $Cfg | Out-Null
       Reset-QueueRevision
       $removed = 0
@@ -1975,7 +1996,11 @@ function Invoke-CancelDownloads {
     Stop-DS | Out-Null
     if (Get-EngineProcesses) { throw 'Close the other dedicated server before deleting partial downloads.' }
 
-    Update-Cfg { param($cfg) $cfg.game.mods = @() } $Cfg | Out-Null
+    Update-Cfg {
+      param($cfg)
+      $cfg.game.mods = @()
+      $cfg.PSObject.Properties.Remove('rfmmPriority')
+    } $Cfg | Out-Null
     Reset-QueueRevision
     Remove-Item -LiteralPath (Join-Path $Data 'verify.json') -Force -ErrorAction SilentlyContinue
     $root = Get-Item -LiteralPath $Addons -Force -ErrorAction SilentlyContinue

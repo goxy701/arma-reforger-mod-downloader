@@ -376,6 +376,10 @@ Check 'a huge dependency list is capped' ((ReplyText $deps) -match 'limit' -and 
 $q = Ask $main "/queue-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'queue first puts the server mods in front' ((QueueIds)[0] -in @($fixture.mods.id))
 Check 'queue first reports the download started' ((ReplyText $q) -match 'Downloads started')
+$batch = Get-Queued "$configFile.priority.json"
+Check 'the engine receives only the selected server batch while unrelated queued mods wait' (
+  $batch.Count -eq $fixture.mods.Count -and @($batch.modId | Where-Object { $_ -notin $fixture.mods.id }).Count -eq 0 -and
+  $newMod -in (QueueIds) -and $newMod -notin $batch.modId)
 Check 'clear queue empties it' ((Ask $main "/clear-queue?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -eq 0)
 Check 'resume all requeues missing mods' ((Ask $main "/resume-all?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -gt 0)
 

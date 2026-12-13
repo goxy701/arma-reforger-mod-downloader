@@ -7,8 +7,10 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'state.ps1')
 $Root   = if ($env:RFMM_HOME) { $env:RFMM_HOME } else { $PSScriptRoot }
-$Engine = Join-Path $Root 'armar-server'
+$Stage  = if ($env:RFMM_SETUP_STAGE) { $env:RFMM_SETUP_STAGE } else { $Root }
+$Engine = Join-Path $Stage 'armar-server'
 $Steam  = Join-Path $Root 'steamcmd'
+if (![IO.File]::Exists((Join-Path $Steam 'steamcmd.exe'))) { $Steam = Join-Path $Stage 'steamcmd' }
 $Exe    = Join-Path $Engine 'ArmaReforgerServer.exe'
 $AppId  = '1874900'   # Arma Reforger dedicated server
 $SteamCmdDigest = 'sha256:7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13'
@@ -26,7 +28,7 @@ Write-Host ''
 if (-not (Test-Path (Join-Path $Steam 'steamcmd.exe'))) {
   Write-Host '1/2  Downloading the installer (SteamCMD, ~800 KB)...' -ForegroundColor Yellow
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  $zip = Join-Path $Root ('steamcmd-' + [guid]::NewGuid().ToString('N') + '.zip')
+  $zip = Join-Path $Stage ('steamcmd-' + [guid]::NewGuid().ToString('N') + '.zip')
   try {
     Invoke-WebRequest -Uri 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' -OutFile $zip -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 2
     if (!(Test-Sha256 $zip $SteamCmdDigest)) {
