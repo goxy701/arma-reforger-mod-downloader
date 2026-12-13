@@ -29,7 +29,7 @@ function Remove-DownloaderPath([string]$Path) {
 }
 
 function Remove-DownloaderInstallation([string]$Root, [string]$Local, [string]$Executable, [string[]]$GameProfiles,
-    [switch]$Engine, [string]$DataFolder) {
+    [switch]$Engine, [string]$DataFolder, [string]$StandaloneEngine) {
   $Root = [IO.Path]::GetFullPath($Root)
   $Local = [IO.Path]::GetFullPath($Local)
   if ($Root -eq [IO.Path]::GetPathRoot($Root) -or $Local -eq [IO.Path]::GetPathRoot($Local)) { throw 'Select a downloader folder below the drive root.' }
@@ -59,6 +59,52 @@ function Remove-DownloaderInstallation([string]$Root, [string]$Local, [string]$E
     $steamcmd = Join-Path $Root 'steamcmd'
     if (Test-Path -LiteralPath (Join-Path $managed 'ArmaReforgerServer.exe') -PathType Leaf) { $targets += $managed }
     if (Test-Path -LiteralPath (Join-Path $steamcmd 'steamcmd.exe') -PathType Leaf) { $targets += $steamcmd }
+    if ($StandaloneEngine) {
+      $serverExe = [IO.Path]::GetFullPath($StandaloneEngine)
+      $server = [IO.Path]::GetDirectoryName($serverExe)
+      if ($StandaloneEngine -notmatch '^[A-Za-z]:[\\/]' -or [IO.Path]::GetFileName($serverExe) -ne 'ArmaReforgerServer.exe' -or
+          $serverExe -match '[\\/]steamapps[\\/]common[\\/]' -or $server -eq [IO.Path]::GetPathRoot($server)) {
+        throw 'The selected folder is not a standalone dedicated server installation.'
+      }
+      $windows = [Environment]::GetFolderPath('Windows')
+      if ($windows -and (Test-InFolder $server $windows)) { throw "The server folder is in the Windows system folder: $windows" }
+      $user = [Environment]::GetFolderPath('UserProfile')
+      $downloads = if ($user) { Join-Path $user 'Downloads' }
+      foreach ($folder in @($Local, $user, $windows, $downloads, [Environment]::GetFolderPath('DesktopDirectory'),
+          [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('CommonApplicationData'),
+          [Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
+        if ($folder -and (Test-InFolder $folder $server)) { throw "The server folder overlaps a system or user folder: $folder" }
+      }
+      if ($server -ne $Root -and (Test-InFolder $Root $server)) { throw 'The server folder contains the downloader folder.' }
+      foreach ($file in @($serverExe, (Join-Path $server 'addons/core/core.gproj'),
+          (Join-Path $server 'addons/data/ArmaReforger.gproj'), (Join-Path $server 'addons/data/data.pak'))) {
+        Assert-PhysicalParents $file
+        $item = Get-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        if (!$item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+          throw "Could not verify the selected server install: $server"
+        }
+      }
+      if (!(Test-EngineInstallation $serverExe)) { throw "Could not verify the selected server install: $server" }
+      foreach ($client in 'ArmaReforger.exe','ArmaReforgerSteam.exe') {
+        if (Test-Path -LiteralPath (Join-Path $server $client)) { throw 'The selected server folder also contains the playable game.' }
+      }
+      if (Get-Process -Name ArmaReforgerServer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $serverExe }) {
+        throw 'Close the selected dedicated server before uninstalling it.'
+      }
+      foreach ($entry in 'game-client.json','download-folder.json','desktop-token.json','custom-presets.json') {
+        $file = Join-Path $data $entry
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        $value = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        if ($value.executable) { $GameProfiles += [IO.Path]::GetDirectoryName($value.executable) }
+        if ($value.root) { $GameProfiles += Join-Path $value.root 'addons' }
+        if ($value.downloadRoot) { $GameProfiles += Join-Path $value.downloadRoot 'addons' }
+        $GameProfiles += @($value.presets | ForEach-Object { $_.folder } | Where-Object { $_ })
+      }
+      foreach ($game in $GameProfiles) {
+        if ($game) { Assert-PhysicalParents (Join-Path $game 'rfmm-uninstall-check') }
+      }
+      $targets = @($server) + $targets
+    }
   }
 
   foreach ($path in ($targets | Where-Object { $_ })) {
@@ -99,7 +145,9 @@ try {
   $profiles = @((Join-Path ([Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')) 'My Games/ArmaReforger'), $env:RFMM_UNINSTALL_GAME_PROFILE)
   $local = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Reforger Mod Downloader'
   $root = $env:RFMM_UNINSTALL_ROOT
-  Remove-DownloaderInstallation $root $local $env:RFMM_UNINSTALL_EXE $profiles -Engine:($env:RFMM_UNINSTALL_ENGINE -eq '1') -DataFolder $env:RFMM_UNINSTALL_DATA
+  if ($env:RFMM_UNINSTALL_STANDALONE_ENGINE) { . (Join-Path $env:RFMM_UNINSTALL_RUNTIME 'state.ps1') }
+  Remove-DownloaderInstallation $root $local $env:RFMM_UNINSTALL_EXE $profiles -Engine:($env:RFMM_UNINSTALL_ENGINE -eq '1') `
+    -DataFolder $env:RFMM_UNINSTALL_DATA -StandaloneEngine $env:RFMM_UNINSTALL_STANDALONE_ENGINE
 } catch {
   Add-Type -AssemblyName System.Windows.Forms
   [void][Windows.Forms.MessageBox]::Show("Uninstall could not finish. $($_.Exception.Message)", 'Uninstall', 'OK', 'Warning')

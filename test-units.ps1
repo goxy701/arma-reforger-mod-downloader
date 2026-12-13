@@ -432,6 +432,44 @@ if (!$IsLinux) {
     Check 'full uninstall removes managed engine and SteamCMD only' (
       !(Test-Path -LiteralPath $engine) -and !(Test-Path -LiteralPath $steamcmd) -and
       (Test-Path -LiteralPath (Join-Path $game 'keep.pak')) -and (Test-Path -LiteralPath (Join-Path $install 'unrelated.txt')))
+    $standalone = Join-Path $fixture 'Selected dedicated server'
+    $serverExe = Join-Path $standalone 'ArmaReforgerServer.exe'
+    $clientExe = Join-Path $standalone 'ArmaReforger.exe'
+    foreach ($file in $serverExe,(Join-Path $standalone 'addons/core/core.gproj'),
+        (Join-Path $standalone 'addons/data/ArmaReforger.gproj'),(Join-Path $standalone 'addons/data/data.pak'),$clientExe) {
+      [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+      [IO.File]::WriteAllText($file, 'fixture')
+    }
+    [IO.File]::Copy((Join-Path ([Environment]::SystemDirectory) 'where.exe'), $serverExe, $true)
+    Remove-DownloaderInstallation $install $local $exe @($game) -StandaloneEngine $serverExe
+    Check 'app-only uninstall cannot remove a selected dedicated server' (Test-Path -LiteralPath $serverExe)
+    $blocked = try {
+      Remove-DownloaderInstallation $install $local $exe @($game) -Engine -StandaloneEngine $serverExe
+      $false
+    } catch { $_.Exception.Message -match 'also contains the playable game' }
+    Check 'standalone engine removal refuses a mixed game and server folder' ($blocked -and (Test-Path -LiteralPath $serverExe))
+    [IO.File]::Delete($clientExe)
+    $running = & {
+      function Get-Process { [pscustomobject]@{ Path = $serverExe } }
+      try { Remove-DownloaderInstallation $install $local $exe @($game) -Engine -StandaloneEngine $serverExe; $false }
+      catch { $_.Exception.Message -match 'Close the selected dedicated server' }
+    }
+    Check 'standalone engine removal refuses a server still running outside the downloader' ($running -and (Test-Path -LiteralPath $serverExe))
+    $presetMods = Join-Path $standalone 'local-mods'
+    [void][IO.Directory]::CreateDirectory($presetMods)
+    [void][IO.Directory]::CreateDirectory($dataFolder)
+    $presetsFile = Join-Path $dataFolder 'custom-presets.json'
+    Save-Json @{ presets = @(@{ folder = $presetMods }) } $presetsFile
+    $protectedMods = try {
+      Remove-DownloaderInstallation $install $local $exe @($game) -Engine -StandaloneEngine $serverExe
+      $false
+    } catch { $_.Exception.Message -match 'overlap a game folder' }
+    Check 'standalone engine removal protects the local mods in a saved preset' ($protectedMods -and (Test-Path -LiteralPath $serverExe))
+    [IO.File]::Delete($presetsFile)
+    Remove-DownloaderInstallation $install $local $exe @($game) -Engine -StandaloneEngine $serverExe
+    Check 'full uninstall removes the confirmed standalone server and preserves other folders' (
+      !(Test-Path -LiteralPath $standalone) -and (Test-Path -LiteralPath (Join-Path $game 'keep.pak')) -and
+      (Test-Path -LiteralPath (Join-Path $install 'unrelated.txt')))
   }
 }
 

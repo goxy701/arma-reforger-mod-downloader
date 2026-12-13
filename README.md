@@ -27,6 +27,8 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 
 Use Workshop versions that support your game build, including the required dependencies and DLC.
 
+**Uninstall app and engine** shows the exact folder before removing a selected standalone dedicated server. Use the Steam Library for a Steam-managed server.
+
 ## Screenshots
 
 ![Unfiltered Arma Reforger server list with artwork, player counts, and regional latency](docs/screenshots/all-servers-v1.6.5.png)

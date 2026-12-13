@@ -97,7 +97,7 @@ def find_app_update():
     return None
 
 
-def uninstall_package(launcher, manifest, home, data, game_profile, remove_engine):
+def uninstall_package(launcher, manifest, home, data, game_profile, remove_engine, standalone_engine=None):
     lib = launcher.parent / "lib"
     if manifest != lib / ".package-files" or lib.is_symlink() or launcher.is_symlink():
         raise OSError("Uninstall is available from the packaged app.")
@@ -123,10 +123,46 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
     engine = home / "armar-server"
     if remove_engine and not engine.is_symlink() and (engine / "ArmaReforgerServer").is_file():
         targets.append(engine)
-    protected = Path(game_profile).expanduser().resolve() if game_profile else None
+    protected = [Path(game_profile).expanduser().resolve()] if game_profile else []
+    if remove_engine and standalone_engine:
+        server = standalone_engine.parent
+        if (not standalone_engine.is_absolute() or standalone_engine.name != "ArmaReforgerServer"
+                or is_steam_library_engine(standalone_engine) or server == server.parent
+                or not engine_is_installed(standalone_engine, physical=True)):
+            raise OSError(f"Could not verify the standalone dedicated server installation at {server}.")
+        user = Path.home()
+        shared = (user, user / "Downloads", user / "Desktop", user / "Documents",
+                  Path("/usr"), Path("/etc"), Path("/var"), Path("/opt"), Path("/srv"), Path("/mnt"), Path("/tmp"))
+        if any(folder == server or server in folder.parents for folder in shared) or any(
+                folder in server.parents for folder in (Path("/usr"), Path("/etc"))):
+            raise OSError(f"The server folder overlaps a system or user folder: {server}.")
+        if server in home.parents:
+            raise OSError("The server folder contains the downloader folder.")
+        if any((server / name).exists() for name in ("ArmaReforger.exe", "ArmaReforgerSteam.exe")):
+            raise OSError("The selected server folder also contains the playable game.")
+        assert_server_unused(standalone_engine)
+        if game_profile == data / "game-profile" and not game_profile.exists():
+            protected.clear()
+        for name in ("game-client.json", "download-folder.json", "desktop-token.json", "custom-presets.json"):
+            try:
+                settings = json.loads((data / name).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue
+            except (ValueError, UnicodeError) as error:
+                raise OSError(f"Could not read {name} to protect the game folders.") from error
+            if not isinstance(settings, dict):
+                raise OSError(f"Could not read {name} to protect the game folders.")
+            if settings.get("executable"):
+                protected.append(Path(settings["executable"]).parent.resolve())
+            for key in ("root", "downloadRoot"):
+                if settings.get(key):
+                    protected.append((Path(settings[key]) / "addons").resolve())
+            protected.extend(Path(preset["folder"]).resolve() for preset in settings.get("presets", []) if preset.get("folder"))
+        targets.append(server)
     for target in targets:
-        if protected and (target == protected or protected in target.parents or target in protected.parents):
-            raise OSError(f"Uninstall would overlap the game folder {protected}.")
+        for game in protected:
+            if target == game or game in target.parents or target in game.parents:
+                raise OSError(f"Uninstall would overlap the game folder {game}.")
     if any((lib / name).is_dir() for name in names):
         raise OSError("A package file has been replaced by a folder.")
 
@@ -177,17 +213,38 @@ def find_game_profile():
     return DATA / "game-profile"
 
 
-def engine_is_installed(engine):
+def engine_is_installed(engine, *, physical=False):
     if engine is None or not os.access(engine, os.X_OK):
         return False
     try:
         # SteamCMD can leave the executable behind when setup is interrupted.
-        return all(path.is_file() and path.stat().st_size > 0 for path in (
+        return all(path.is_file() and path.stat().st_size > 0 and (not physical or path.resolve() == path) for path in (
             engine, engine.parent / "addons/core/core.gproj", engine.parent / "addons/data/ArmaReforger.gproj",
             engine.parent / "addons/data/data.pak",
         ))
     except OSError:
         return False
+
+
+def is_steam_library_engine(engine):
+    return "/steamapps/common/" in engine.as_posix().lower()
+
+
+def assert_server_unused(engine):
+    server = engine.parent
+    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+        mount = Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), line.split()[4]))
+        if mount == server or server in mount.parents:
+            raise OSError(f"Unmount {mount} before removing the selected dedicated server.")
+    for process in Path("/proc").iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            executable = os.readlink(process / "exe")
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+        if executable == str(engine):
+            raise OSError("Close the selected dedicated server before uninstalling it.")
 
 
 def find_engine():
@@ -350,6 +407,7 @@ class Downloader(Gtk.Application):
         self.setup_process = None
         self.stopping_downloads = False
         self.uninstall_engine = None
+        self.uninstall_standalone_engine = None
         self.game_profile = find_game_profile()
         self.view = None
         self.checking_update = False
@@ -415,10 +473,15 @@ class Downloader(Gtk.Application):
     def confirm_uninstall(self, remove_engine):
         if self.stopping_downloads or self.installing:
             return
-        detail = (
-            "This also removes the dedicated server installed by the downloader. Steam-managed servers are kept."
-            if remove_engine else "The dedicated server is kept."
-        )
+        detail = "This also removes the server installed by the downloader." if remove_engine else "The dedicated server is kept."
+        engine = find_engine() if remove_engine else None
+        standalone = None
+        if engine is not None and engine != ENGINE:
+            if is_steam_library_engine(engine):
+                detail += "\n\nUse the Steam Library to uninstall the selected Steam-managed server."
+            else:
+                standalone = engine
+                detail += f"\n\nPermanently deletes the selected dedicated server folder and all files in it:\n{engine.parent}"
         dialog = Gtk.MessageDialog(
             transient_for=self.window, modal=True, message_type=Gtk.MessageType.WARNING,
             buttons=Gtk.ButtonsType.YES_NO, text="Uninstall the downloader?",
@@ -429,6 +492,7 @@ class Downloader(Gtk.Application):
         dialog.destroy()
         if response == Gtk.ResponseType.YES:
             self.uninstall_engine = remove_engine
+            self.uninstall_standalone_engine = standalone
             self.window.close()
 
     def close_window(self, _window, _event):
@@ -885,7 +949,8 @@ if __name__ == "__main__":
     result = app.run(sys.argv)
     if app.uninstall_engine is not None:
         try:
-            uninstall_package(LAUNCHER, PACKAGE_FILES, HOME, DATA, app.game_profile, app.uninstall_engine)
+            uninstall_package(LAUNCHER, PACKAGE_FILES, HOME, DATA, app.game_profile, app.uninstall_engine,
+                              app.uninstall_standalone_engine)
         except OSError as error:
             dialog = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.ERROR,
                                        buttons=Gtk.ButtonsType.OK, text="Uninstall could not finish.")

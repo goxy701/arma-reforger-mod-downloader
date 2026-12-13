@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from threading import Thread
@@ -204,9 +206,45 @@ sys.exit(3)
         private = home / "serverprofile"
         private.mkdir()
         (private / "addons").symlink_to(game, target_is_directory=True)
-        app.uninstall_package(launcher, manifest, home, data, game, remove_engine)
+        server = uninstall / "Selected dedicated server"
+        server.mkdir()
+        standalone = server / "ArmaReforgerServer"
+        standalone.write_text("fixture")
+        standalone.chmod(0o755)
+        populate_server_assets(server)
+        if remove_engine:
+            def assert_blocked(reason):
+                try:
+                    app.uninstall_package(launcher, manifest, home, data, game, remove_engine, standalone)
+                except OSError as error:
+                    assert reason in str(error) and launcher.is_file() and standalone.is_file()
+                else:
+                    raise AssertionError(f"Uninstall should have reported: {reason}")
+
+            mixed = server / "ArmaReforger.exe"
+            mixed.touch()
+            assert_blocked("also contains the playable game")
+            mixed.unlink()
+            shutil.copyfile(shutil.which("sleep"), standalone)
+            with subprocess.Popen([standalone, "30"]) as process:
+                try:
+                    assert_blocked("Close the selected dedicated server")
+                finally:
+                    process.terminate()
+            mount = str(server / "Mounted assets").replace(" ", r"\040")
+            read_text = Path.read_text
+
+            def read_with_mount(path, *args, **kwargs):
+                if path == Path("/proc/self/mountinfo"):
+                    return f"17 1 0:1 / {mount} rw - ext4 /dev/test rw\n"
+                return read_text(path, *args, **kwargs)
+
+            with patch.object(Path, "read_text", read_with_mount):
+                assert_blocked("Unmount")
+        app.uninstall_package(launcher, manifest, home, data, game, remove_engine, standalone)
         assert not launcher.exists() and not private.exists() and not (data / "batch1-serverconfig.json").exists()
         assert engine.exists() != remove_engine and (game / "keep.pak").is_file() and unrelated.is_file()
+        assert server.exists() != remove_engine
 
     game = Path(fixture) / "test-game"
     os.environ["RFMM_GAME_PROFILE"] = str(game)

@@ -44,6 +44,7 @@ internal sealed class DownloadWindow : Form
     private bool restartForUpdate;
     private bool uninstallRequested;
     private bool uninstallEngine;
+    private string uninstallStandaloneEngine;
 
     internal DownloadWindow(string runtimePath)
     {
@@ -149,16 +150,29 @@ internal sealed class DownloadWindow : Form
             MessageBox.Show(this, "Wait for the engine setup to finish before uninstalling.", "Uninstall");
             return;
         }
+        string engine = removeEngine ? ExistingEngine() : null;
+        string standalone = null;
         string detail = removeEngine
-            ? "\n\nAlso removes the downloader’s dedicated server and SteamCMD under " + root +
-              ". Steam-managed and standalone servers are kept."
+            ? "\n\nRemoves the dedicated server and SteamCMD installed by the downloader."
             : "\n\nThe dedicated server and SteamCMD are kept.";
+        if (engine != null && !String.Equals(Path.GetDirectoryName(engine), Path.Combine(root, "armar-server"), StringComparison.OrdinalIgnoreCase))
+        {
+            if (Regex.IsMatch(engine, @"[\\/]steamapps[\\/]common[\\/]", RegexOptions.IgnoreCase))
+                detail += "\n\nUse the Steam Library to uninstall the selected Steam-managed server.";
+            else
+            {
+                standalone = engine;
+                detail += "\n\nPermanently deletes the selected dedicated server folder and all files in it:\n" +
+                    Path.GetDirectoryName(engine);
+            }
+        }
         string message = "Remove this downloader, its queue, settings, logs and private files?" +
             "\n\nDownloader folder: " + root +
             detail + "\n\nThe game’s addons and presets are kept.";
         if (MessageBox.Show(this, message, removeEngine ? "Uninstall downloader and engine" : "Uninstall downloader",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         uninstallEngine = removeEngine;
+        uninstallStandaloneEngine = standalone;
         uninstallRequested = true;
         Close();
     }
@@ -701,7 +715,7 @@ internal sealed class DownloadWindow : Form
         base.OnFormClosing(args);
         if (!args.Cancel && args.CloseReason == CloseReason.UserClosing && uninstallRequested)
         {
-            try { AppUninstall.WhenClosed(runtime, root, uninstallEngine); }
+            try { AppUninstall.WhenClosed(runtime, root, uninstallEngine, uninstallStandaloneEngine); }
             catch (Exception error)
             {
                 args.Cancel = true;
