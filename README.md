@@ -32,16 +32,16 @@ The downloader counts complete installed mods by Workshop ID. Use **Check versio
 
 ## Screenshots
 
-![Unfiltered Arma Reforger server list with artwork, player counts, and regional latency](docs/screenshots/all-servers-v1.6.5.png)
+![Unfiltered Arma Reforger server list with artwork, player counts, and regional latency](docs/screenshots/all-servers-v1.6.12.png)
 
-![Server details with map art, player history, and required mods](docs/screenshots/server-details-v1.6.5.png)
+![Server details with map art, player history, and required mods](docs/screenshots/server-details-v1.6.12.png)
 
-![Workshop search results with mod cover art](docs/screenshots/discover-v1.6.5.png)
+![Workshop search results with mod cover art](docs/screenshots/discover-v1.6.12.png)
 
-![Workshop mod details and artwork](docs/screenshots/mod-details-v1.6.5.png)
+![Workshop mod details and artwork](docs/screenshots/mod-details-v1.6.12.png)
 
-![Downloads with a server mod queue](docs/screenshots/downloads-v1.6.5.png)
+![Downloads with a server mod queue](docs/screenshots/downloads-v1.6.12.png)
 
-![Library with a tracked server and its mods](docs/screenshots/library-v1.6.5.png)
+![Library with a tracked server and its mods](docs/screenshots/library-v1.6.12.png)
 
 [Build and tests](docs/TESTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [License](LICENSE)
