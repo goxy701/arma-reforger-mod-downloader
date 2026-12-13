@@ -1190,10 +1190,10 @@ function Get-WorkshopPreview($Mod) {
     tags = @($Mod.tags | Where-Object { $_ -is [string] }); image = [string]$Mod.imageUrl
   }
 }
-function Get-WorkshopDetails([string]$Id) {
+function Get-WorkshopDetails([string]$Id, [switch]$Refresh) {
   $id = Test-ModId $Id
   if (!$id) { throw 'Invalid Workshop ID.' }
-  $mod = (Get-DirectoryResponse "mods/$id" 90).mod
+  $mod = (Get-DirectoryResponse "mods/$id" 90 -Refresh:$Refresh).mod
   if ($mod.id -ne $id -or $mod.private) { throw 'This Workshop item is unavailable.' }
   $preview = Get-WorkshopPreview $mod
   $preview.description = [string]$mod.description

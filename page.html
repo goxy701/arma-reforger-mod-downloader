@@ -41,6 +41,7 @@ html{scroll-padding-top:100px}
 .shell-report p,.shell-report a{font-size:12px;overflow-wrap:anywhere}
 .shell-footer{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;white-space:nowrap}
 .shell-footer a{color:var(--accent)}
+.shell-legal{color:var(--muted);font-size:11px;line-height:1.4}
 .version-button{min-height:32px;padding:4px;border:0;background:none;color:var(--accent);font-variant-numeric:tabular-nums;text-decoration:underline;text-underline-offset:3px}
 .version-button:hover:enabled{color:var(--accent-hover);background:var(--hover)}
 .settings-button{color:var(--muted);background:none;border:0;padding:0;width:36px;min-height:36px}
@@ -54,7 +55,6 @@ html{scroll-padding-top:100px}
 .shell-footer .github-link{color:var(--ink)}
 .shell-footer .header-icon:hover{background:var(--hover)}
 main{min-width:0;width:100%;max-width:1520px;margin-inline:auto;padding:24px clamp(16px,3vw,40px) 48px}
-.legal-note{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.5}
 .view{display:grid;gap:20px;min-width:0}
 .view-head{display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .view-head h2{font-size:clamp(28px,3.4vw,40px);font-weight:600;letter-spacing:-.025em}
@@ -149,7 +149,8 @@ details.card:not([open]){padding-bottom:0}
 #act:has(.bar),#queue:has(ol){padding-bottom:6px}
 .installed-item strong{font-weight:650;color:var(--ink)}
 @media(min-width:752px){
- .download-lists{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+ .download-lists{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .download-lists>.card[open]{align-self:stretch}
  .library-folders{grid-template-columns:repeat(2,minmax(0,1fr))}
  .library-folders .wide{grid-column:1/-1}
 }
@@ -190,6 +191,7 @@ details.card:not([open]){padding-bottom:0}
 .pager:empty,.result-head:empty,.server-list:empty{display:none}
 .result-head{justify-content:space-between;margin-bottom:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .browser-empty{margin:0;padding:20px 14px;color:var(--muted);overflow-wrap:anywhere}
+#queue .browser-empty{padding:0}
 .server-row{display:grid;grid-template-columns:minmax(0,1fr) 88px 108px 156px;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
 .server-row:last-child{border-bottom:0}
 .server-labels{padding-block:9px;background:var(--wash);color:var(--muted);font-size:12px;font-weight:700;border-radius:var(--radius) var(--radius) 0 0}
@@ -292,6 +294,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 .preset-form input,.preset-form select{width:100%}
 .preset-dialog .controls{justify-content:flex-end;margin-top:12px}
 .preset-dialog p{margin:8px 0}
+#modVersionCheck{overflow-wrap:anywhere}
 #presetAddList{margin-top:8px;max-height:min(42vh,380px);overflow:auto;padding-inline:3px}
 #presetAddList:not(:empty){border-block:1px solid var(--line)}
 #presetFolder{overflow-wrap:anywhere}
@@ -307,12 +310,16 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  .shell-actions{margin:auto 0 0}
  .shell-footer{padding:12px 0 0;border-top:1px solid var(--line)}
 }
-@media(max-width:840px){
- html{scroll-padding-top:140px}
+@media(max-width:959px){
+ html{scroll-padding-top:175px}
  .shell-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding-top:10px}
- .shell nav{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:3px}
+ .wordmark{grid-column:1;grid-row:1/3}
+ .shell nav{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:3px}
  .shell nav a{justify-content:center;min-height:44px;padding-inline:2px;font-size:13px}
- .shell-actions{grid-column:2;grid-row:1}
+ .shell-actions{display:contents}
+ .shell-report{grid-column:2;grid-row:1}
+ .shell-footer{grid-column:2;grid-row:2}
+ .shell-legal{grid-column:1/-1;grid-row:4;padding-block:4px 8px}
 }
 @media(max-width:660px){
  main{padding-top:16px}
@@ -366,6 +373,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <button class="version-button desktop-only" id="appVersion" type="button" data-action="check-app-update" title="Check for app updates" aria-label="v__VERSION__. Check for app updates" hidden>v__VERSION__</button>
   <button class="settings-button desktop-only" data-action="app-settings" title="App settings" aria-label="App settings" hidden></button>
   </div>
+  <p class="shell-legal">This independent community app has no affiliation with or authorization from Bohemia Interactive a.s. ARMA and its associated logos and designs are trademarks of Bohemia Interactive a.s.</p>
  </div>
 </div></header><main><div class="notice" id="sayNotice" hidden><div><span role="status" id="say" class="dim"></span> <a id="queueEngineLink" href="#downloads" hidden>Open Downloads</a></div><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="say">Dismiss</button></div><div class="notice" id="finishedNotice" hidden><span role="status" id="finished" class="dim"></span><button class="mini" type="button" aria-label="Dismiss message" data-action="dismiss" data-notice="finished">Dismiss</button></div><section class="view" id="downloads" aria-labelledby="downloadsTitle">
  <div class="view-head">
@@ -537,9 +545,11 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <p id="presetEmpty" role="status" class="dim" hidden></p>
    <ul class="preset-mods" id="presetMods" aria-labelledby="presetEnabledTitle"></ul>
   </section>
-</section>
-<footer class="legal-note">This independent community app has no affiliation with or authorization from Bohemia Interactive a.s. ARMA and its associated logos and designs are trademarks of Bohemia Interactive a.s.</footer>
-</main>
+</section></main>
+<dialog id="modVersionCheck" aria-labelledby="modVersionTitle">
+ <header class="row"><h2 id="modVersionTitle"></h2><form method="dialog"><button class="mini" autofocus>Done</button></form></header>
+ <p id="modVersionResult" role="status"></p>
+</dialog>
 <dialog class="app-settings" id="appSettings" aria-labelledby="appSettingsTitle">
  <header><h2 id="appSettingsTitle">App settings</h2><form method="dialog"><button class="mini" autofocus>Done</button></form></header>
  <p class="dim">Version __VERSION__</p>
@@ -758,7 +768,7 @@ function renderRec(recent){
   const shown=recent.filter(r=>match(r.name,FILTER.rec)||match(r.id,FILTER.rec));
   el.innerHTML=shown.length
    ?shown.map(r=>'<li class="installed-item"><div>'+actionButton(r.name||r.id,'mod-details',r.id,'text-button')+'<span class="subline">'+
-     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div></li>').join('')
+     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div>'+localVersionButton(r)+'</li>').join('')
    :'<li class="dim">'+(recent.length?'No mods match the filter':'No mods installed yet')+'</li>';
 }
 function renderAll(){
@@ -1077,6 +1087,30 @@ function serverCover(server,eager=false){
 function actionButton(label,action,id,classes='mini',extra=''){
  return '<button class="'+classes+'" data-action="'+action+'" data-id="'+escAttr(id)+'" '+extra+'>'+esc(label)+'</button>';
 }
+function localVersionButton(mod){
+ return mod.version?.trim()?actionButton('Check version','check-local-version',mod.id,'mini',
+  'aria-label="'+escAttr('Check version for '+(mod.name||mod.id))+'"'):'';
+}
+let localVersionRequest=0;
+async function checkLocalVersion(button,id){
+ const mod=button.closest('#presetMods')
+  ? (!selectedPreset?.serverId&&selectedPreset?.mods.find(row=>row.id===id&&row.installed))
+  : button.closest('#rec')&&RECENT.find(row=>row.id===id);
+ const installed=mod?.version?.trim();
+ if(!installed)return;
+ const request=++localVersionRequest;
+ const dialog=document.getElementById('modVersionCheck'), result=document.getElementById('modVersionResult');
+ const show=message=>{if(dialog.open&&request===localVersionRequest)result.textContent=message;};
+ document.getElementById('modVersionTitle').textContent=mod.name||mod.id;
+ result.textContent='Checking Workshop…';
+ if(!dialog.open)dialog.showModal();
+ try{
+  const details=await directoryGet('/mod-details',{id,refresh:'1'});
+  const published=details.version?.trim();
+  if(!published){show('Installed version '+installed+'. Workshop version is unavailable.');return;}
+  show('Installed '+installed+' · Workshop '+published+'. '+(installed===published?'Versions match.':'Versions differ.'));
+ }catch{show('Installed version '+installed+'. Could not check the Workshop version.');}
+}
 let serverCollection={favorites:[],recent:[]},loadingCollection=null;
 function favoriteButton(id){
  const saved=serverCollection.favorites.some(server=>server.id===id);
@@ -1186,6 +1220,7 @@ function renderBrowse(){
  el.insertAdjacentHTML('afterbegin',labels);
 }
 const noticeTexts=new Map(), noticeTimers=new Map();
+let reportIssueTimer;
 function showNotice(id,message){
  const text=document.getElementById(id);
  const notice=document.getElementById(id+'Notice');
@@ -1852,7 +1887,8 @@ function renderPresetMods(){
  document.getElementById('presetMods').innerHTML=visible.map(mod=>{
   const label='Disable '+mod.name;
   return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline" data-preset-mod-status="'+escAttr(mod.id)+'">'+esc(presetModDetails(mod))+'</span></span>'+
-   actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"')+'</li>';
+   '<div class="controls">'+(!selectedPreset.serverId&&mod.installed?localVersionButton(mod):'')+
+   actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"')+'</div></li>';
  }).join('');
 }
 function renderPresetAdd(){
@@ -2146,6 +2182,7 @@ document.addEventListener('click',event=>{
   case 'retry-list': return loadDirectoryList(kind,Number(resultPage)||1,true);
   case 'server-details': return inspect('server',id);
   case 'mod-details': return inspect('mod',id);
+  case 'check-local-version': return checkLocalVersion(button,id);
   case 'inspect-back': return inspect(null,null,{back:true});
   case 'inspect-retry': return inspect(kind,id,{retry:true});
   case 'retry-history': return loadHistory(button.closest('#activity'));
@@ -2201,6 +2238,7 @@ document.addEventListener('click',event=>{
   case 'report-issue': {
    const status=document.getElementById('reportIssueStatus');
    const link=document.getElementById('reportIssueLink');
+   clearTimeout(reportIssueTimer);
    button.disabled=true;
    status.hidden=false;
    link.hidden=true;
@@ -2208,8 +2246,10 @@ document.addEventListener('click',event=>{
    return post(action,{quiet:true}).then(result=>{
     if(!result?.ok)throw new Error('Could not collect diagnostics.');
     link.hidden=result.opened;
-    if(result.opened&&result.prefilled)status.textContent='GitHub draft opened. Review it before submitting.';
-    else if(result.copied)status.textContent='Diagnostics copied. Paste them into the GitHub issue.';
+    if(result.opened&&result.prefilled){
+     status.textContent='GitHub draft opened. Review it before submitting.';
+     reportIssueTimer=setTimeout(()=>{status.hidden=true;status.textContent='';},10000);
+    }else if(result.copied)status.textContent='Diagnostics copied. Paste them into the GitHub issue.';
     else status.textContent='Open the GitHub issue and describe what happened.';
    }).catch(()=>{
     link.hidden=false;

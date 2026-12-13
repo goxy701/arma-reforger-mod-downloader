@@ -123,10 +123,12 @@ while ($listener.IsListening) {
       } else { $body = @{ data = @{ dependencies = @() } } | ConvertTo-Json -Depth 5 }
     } elseif ($path -match '^/v2/mods/([0-9A-Fa-f]{16})$') {
       $id = $Matches[1].ToUpperInvariant()
-      $mod = @($fx.mods | Where-Object { $_.id -eq $id })[0]
+      $mod = $fx.mods | Where-Object { $_.id -eq $id } | Select-Object * -First 1
       if (!$mod) { $mod = @{ id = $id; name = "Mod $id"; version = '9.9.9'; size = 4096; sizeKnown = $true } }
       if ($id -eq $fx.presetDownloadId) { $mod.author = 'Preset author' }
       if ($id -eq $fx.mods[0].id) {
+        $reportedVersion = (Get-Content -LiteralPath $fixturePath -Raw | ConvertFrom-Json).workshopVersion
+        if ($reportedVersion) { $mod.version = [string]$reportedVersion }
         $mod | Add-Member -NotePropertyName description -NotePropertyValue 'Alpha description'
         $mod | Add-Member -NotePropertyName dependencies -NotePropertyValue @($fx.mods[1])
         $mod | Add-Member -NotePropertyName screenshots -NotePropertyValue @('https://ar-gcp-cdn.bistudio.com/image/mock/1.jpg')
@@ -341,6 +343,13 @@ Check 'exact Workshop ID search returns one normalized result' ($exact.status -e
 $modDetails = Ask $main "/mod-details?id=$alpha"
 Check 'Workshop detail returns description, dependencies and media' ($modDetails.status -eq 200 -and $modDetails.json.description -eq 'Alpha description' -and
   $modDetails.json.dependencies[0].id -eq $fixture.mods[1].id -and $modDetails.json.images.Count -eq 1) $modDetails.body
+$fixture.workshopVersion = '2.0.1'
+Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
+$comparison = Ask $main "/mod-details?id=$alpha&refresh=1"
+Check 'an explicit local version check bypasses cached Workshop details' (
+  $comparison.status -eq 200 -and $modDetails.json.version -ceq '2.0.0' -and $comparison.json.version -ceq '2.0.1')
+$fixture.Remove('workshopVersion')
+Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $versions = Ask $main "/mod-versions?id=$alpha"
 Check 'Workshop version history excludes unpublished releases' ($versions.status -eq 200 -and $versions.json.versions.Count -eq 1 -and $versions.json.versions[0].version -eq '2.0.0')
 Check 'Workshop release notes preserve newlines' ((Ask $main "/mod-versions?id=$alpha&version=2.0.0").json.changelog -ceq "First line$([char]10)Second line")

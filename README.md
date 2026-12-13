@@ -25,7 +25,7 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 3. To play a map or mission, open **Scenarios** in the game. The downloader checks Workshop scenario entries against the installed mod version and its local mission files when saving or preparing a preset.
 4. To join a server, select **Join** in the downloader. Enter the code or the IP address and port in the game's **Multiplayer → Direct Join** screen. The game and server handle authentication, passwords, and client compatibility.
 
-The downloader counts complete installed mods by Workshop ID. Arma Reforger handles mod updates and version compatibility.
+The downloader counts complete installed mods by Workshop ID. Use **Check version** beside a mod in the installed library or a manually created preset to compare it with Workshop. Arma Reforger handles mod updates and version compatibility.
 
 **Uninstall app and engine** shows the exact folder before removing a selected standalone dedicated server. Use the Steam Library for a Steam-managed server.
 

@@ -517,6 +517,12 @@ time.sleep(60)
                         throw new Error('Did not render ' + selector + status);
                       }
                       async function checkDirectory() {
+                        const [downloading,queue] = [...document.querySelectorAll('.download-lists > details')]
+                          .map(panel=>panel.getBoundingClientRect());
+                        if (matchMedia('(min-width:752px)').matches &&
+                            (Math.abs(downloading.width-queue.width)>1 || Math.abs(downloading.height-queue.height)>1)) {
+                          throw new Error('The open download and queue panels must have matching dimensions.');
+                        }
                         const setupButton = await waitFor('#installEngine:not([hidden])', 'Install engine');
                         setupButton.click();
                         await waitFor('#installEngine:not([hidden]):not(:disabled)');
@@ -545,9 +551,13 @@ time.sleep(60)
                         }
                         report.click();
                         await waitFor('#reportIssueStatus:not([hidden])', 'GitHub draft opened');
-                        const legal = document.querySelector('main footer.legal-note').textContent;
-                        if (!legal.includes('no affiliation') || !legal.includes('Bohemia Interactive a.s.') || !legal.includes('trademarks')) {
-                          throw new Error('The dashboard footer is missing the affiliation and trademark notice.');
+                        const reportShownAt = performance.now();
+                        const reportDismissal = waitFor('#reportIssueStatus[hidden]', null, 170)
+                          .then(()=>performance.now()-reportShownAt,()=>0);
+                        const legal = document.querySelector('.shell-actions .shell-legal');
+                        if (!legal.textContent.includes('no affiliation') || !legal.textContent.includes('trademarks') ||
+                            legal.getBoundingClientRect().top < document.querySelector('.shell-footer').getBoundingClientRect().bottom) {
+                          throw new Error('The affiliation and trademark notice must sit below the footer links.');
                         }
                         (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
                         await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
@@ -624,6 +634,9 @@ time.sleep(60)
                         document.querySelector('[data-action="server-scope"][data-scope="all"]').click();
                         server.click();
                         const chart = await waitFor('#historyPlot canvas');
+                        if (document.querySelector('#inspection [data-action="check-local-version"]')) {
+                          throw new Error('Server details expose a mod version check.');
+                        }
                         if (!chart.getContext('2d').getImageData(0,0,chart.width,chart.height).data.some(
                             (value,index) => index % 4 === 3 && value > 0)) throw new Error('Server history chart is blank.');
                         await waitFor('#inspection .fact-list', '7 in queue');
@@ -656,6 +669,7 @@ time.sleep(60)
                         if (document.getElementById('fr').value!=='BBBBBBBBBBBBBBBB'||!document.getElementById('rec').closest('details').open) {
                           throw new Error('The Workshop installed shortcut did not reveal the matching mod.');
                         }
+                        await checkFieldRadioVersion('#rec');
                         const queuedShortcut=document.createElement('div');
                         queuedShortcut.innerHTML=modAction({id:'ABCDEF0123456789'});
                         document.getElementById('library').append(queuedShortcut);
@@ -705,6 +719,9 @@ time.sleep(60)
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','North Coast');
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods li','Field Radio');
+                        if (document.querySelector('#presetMods [data-action="check-local-version"]')) {
+                          throw new Error('A server-linked preset exposes a mod version check.');
+                        }
                         const search = (id, value) => {
                           const input = document.getElementById(id);
                           input.value = value;
@@ -763,6 +780,17 @@ time.sleep(60)
                         create.elements.name.value='Radio loadout';
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','Radio loadout');
+                        (await waitFor('#presetNew:enabled')).click();
+                        await waitFor('#presetNameDialog[open] #presetNameTitle','New preset');
+                        create.elements.name.value='Local radio preset';
+                        create.requestSubmit();
+                        await waitFor('#presetEditorTitle','Local radio preset');
+                        (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
+                        search('presetAddSearch','field radio');
+                        (await waitFor('#presetAddList [data-action="preset-enable"][data-id="BBBBBBBBBBBBBBBB"]:enabled')).click();
+                        await waitFor('#presetAddStatus','Mod enabled');
+                        (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();
+                        await checkFieldRadioVersion('#presetMods');
                         document.querySelector('nav a[href="#library"]').click();
                         document.querySelector('[data-action="app-settings"]').click();
                         (await waitFor('#appSettings[open] [data-action="settings-download-location"]')).click();
@@ -779,6 +807,14 @@ time.sleep(60)
                         const timerStart = performance.now();
                         await waitFor('#sayNotice[hidden]', null, 160);
                         if (performance.now() - timerStart < 10000) throw new Error('Notification dismissed too early.');
+                        if ((await reportDismissal) < 9850) throw new Error('The GitHub draft confirmation did not stay visible for ten seconds.');
+                      }
+                      async function checkFieldRadioVersion(list) {
+                        const before = JSON.stringify(LAST.queue);
+                        (await waitFor(list+' [data-action="check-local-version"][data-id="BBBBBBBBBBBBBBBB"]:enabled')).click();
+                        await waitFor('#modVersionCheck[open] #modVersionResult','Installed 1.0.0 · Workshop 1.5.0. Versions differ.');
+                        if (JSON.stringify(LAST.queue)!==before) throw new Error('A version check changed the download queue.');
+                        document.querySelector('#modVersionCheck form button').click();
                       }
                     })()
                 """, -1, None, app.ORIGIN, None, None, None)

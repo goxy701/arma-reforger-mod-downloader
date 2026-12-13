@@ -433,7 +433,9 @@ function Invoke-DashboardRequest($ctx) {
         Write-DirectoryJson $ctx.Response $result
       }
       '/search-mods' { Write-DirectoryJson $ctx.Response (Search-Mods $ctx.Request.QueryString) }
-      '/mod-details' { Write-DirectoryJson $ctx.Response (Get-WorkshopDetails $ctx.Request.QueryString['id']) }
+      '/mod-details' {
+        Write-DirectoryJson $ctx.Response (Get-WorkshopDetails $ctx.Request.QueryString['id'] -Refresh:($ctx.Request.QueryString['refresh'] -eq '1'))
+      }
       '/mod-versions' { Write-DirectoryJson $ctx.Response (Get-WorkshopVersions $ctx.Request.QueryString['id'] $ctx.Request.QueryString['version']) }
       '/add-mod' { $msg = Invoke-AddMod $ctx.Request.QueryString['id']; Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Green }
       '/add-server'   { $msg = Invoke-AddServer $ctx.Request.QueryString['id'];   Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Green }
