@@ -539,9 +539,17 @@ time.sleep(60)
                         document.querySelector('#vresNotice button').click();
                         const support = document.querySelector('.support-link');
                         if (support.href !== 'https://ko-fi.com/goranbalsic' || !support.querySelector('img')?.naturalWidth) throw new Error('Ko-fi icon or link is missing.');
-                        (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
-                        (await waitFor('#appSettings[open] [data-action="report-issue"]')).click();
+                        const report = await waitFor('.shell-actions [data-action="report-issue"]');
+                        if (report.getBoundingClientRect().bottom > document.querySelector('.shell-footer').getBoundingClientRect().top) {
+                          throw new Error('Report issue must sit above the footer divider.');
+                        }
+                        report.click();
                         await waitFor('#reportIssueStatus:not([hidden])', 'GitHub draft opened');
+                        const legal = document.querySelector('main footer.legal-note').textContent;
+                        if (!legal.includes('no affiliation') || !legal.includes('Bohemia Interactive a.s.') || !legal.includes('trademarks')) {
+                          throw new Error('The dashboard footer is missing the affiliation and trademark notice.');
+                        }
+                        (await waitFor('[data-action="app-settings"]:not([hidden])')).click();
                         await waitFor('#appSettings[open] .packaged-only:not([hidden]) [data-action="uninstall-app"]');
                         (await waitFor('#appSettings[open] [data-action="check-app-update"]')).click();
                         const version = await waitFor('.shell-footer .support-link ~ #appVersion:not([hidden])');
