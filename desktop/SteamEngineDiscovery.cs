@@ -46,6 +46,11 @@ internal static class SteamEngineDiscovery
         }
     }
 
+    internal static bool HasDownloaderInstall(string folder)
+    {
+        return FindInFolder(folder) != null || File.Exists(Path.Combine(folder, "data", "batch1-serverconfig.json"));
+    }
+
     internal static string FindInFolder(string folder)
     {
         string managed = Path.Combine(folder, "armar-server", "ArmaReforgerServer.exe");

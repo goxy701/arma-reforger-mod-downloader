@@ -92,7 +92,12 @@ GameUserSettings {
   $token = $start.EnvironmentVariables['RFMM_DESKTOP_SESSION_TOKEN']
 
   Assert ((Ask '/edit-preset?action=create&name=Ignored' 'POST').status -eq 403) 'Preset writes require the desktop token'
-  Assert ((Ask '/custom-presets').json.presets.Count -eq 0) 'An empty store opens'
+  $brokenStore = Join-Path $data 'custom-presets.json'
+  [IO.File]::WriteAllText($brokenStore, '{"presets":[')
+  $recovered = (Ask '/custom-presets').json
+  $backupStore = @(Get-ChildItem -LiteralPath $data -Filter 'custom-presets.json.corrupt-*')
+  Assert ($recovered.presets.Count -eq 0 -and $recovered.warning -and $backupStore.Count -eq 1 -and
+    [IO.File]::ReadAllText($backupStore[0].FullName) -ceq '{"presets":[') 'Invalid saved presets are backed up and reported before opening an empty list'
   $preset = (Edit-Preset 'create' '&name=My%20loadout').json.preset
   $picker = Ask "/choose-preset-folder?id=$($preset.id)&revision=$($preset.revision)&t=$token" 'POST'
   Assert ($picker.status -eq 200 -and $picker.json.folder -eq $addons) 'The folder picker starts in the active game addons folder'
@@ -195,12 +200,12 @@ GameUserSettings {
     $localDirectory = Join-Path $extra 'Local pack'
     $scenarioPath = 'Missions/ProceduralCombat_Arland.conf'
     $scenarioId = '{7D69C49ABD9B239E}' + $scenarioPath
-    $index = [byte[]]([Text.Encoding]::ASCII.GetBytes($scenarioPath) + [byte[]]::new(7) +
+    $index = [byte[]]([byte[]]::new(65531) + [Text.Encoding]::ASCII.GetBytes($scenarioPath) + [byte[]]::new(7) +
       [BitConverter]::GetBytes([Convert]::ToUInt64('7D69C49ABD9B239E', 16)))
     [IO.File]::WriteAllBytes((Join-Path $localDirectory 'resourceDatabase.rdb'), $index)
     $metaPath = Join-Path $localDirectory 'meta'
     $metadata = @{ meta = @{ id = $root; selectedRev = 1; versions = @(
-      @{ version = '1.0.0'; scenarios = @() }, @{ version = '1.92.7' }
+      @{ version = '1.0.0'; scenarios = @() }, @{ version = '1.92.7'; published = '2025-03-01T12:45:00+02:00'; precise = 9007199254740993 }
     ) } } | ConvertTo-Json -Depth 7
     [IO.File]::WriteAllText($metaPath, $metadata)
     $catalog = @{ props = @{ pageProps = @{
@@ -223,6 +228,8 @@ GameUserSettings {
     $repaired = ([IO.File]::ReadAllText($metaPath) | ConvertFrom-Json).meta.versions
     Assert ($repaired[1].scenarios.Count -eq 1 -and $repaired[1].scenarios[0].gameId -ceq $scenarioId -and
       $repaired[0].scenarios.Count -eq 0 -and [IO.File]::ReadAllText("$metaPath.before-preset-scenarios") -ceq $metadata) 'Custom preset export restores only installed missions on the selected revision and backs up the catalog'
+    Assert ([IO.File]::ReadAllText($metaPath).Contains('"published":"2025-03-01T12:45:00+02:00"') -and
+      $repaired[1].precise -eq 9007199254740993) 'Scenario repair preserves timestamp strings and large integers'
     $query.revision = $result.preset.revision
     [void](Invoke-CustomPreset $query)
     Assert ([IO.File]::ReadAllText("$metaPath.before-preset-scenarios") -ceq $metadata) 'Preparing the same catalog again leaves its backup intact'

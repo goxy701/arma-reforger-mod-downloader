@@ -161,7 +161,7 @@ function Start-DownloadHelpers {
     if (!$ctl) { throw 'Could not register the downloader window.' }
     try {
       Save-Json @{ token = $env:RFMM_DESKTOP_OWNER_TOKEN } (Join-Path $Data 'desktop-owner.json')
-    } finally { $ctl.ReleaseMutex() }
+    } finally { Unlock-Engine $ctl }
   }
   if ($IsLinux) {
     $helper = Join-Path $PSScriptRoot 'watchdog.ps1'
@@ -199,6 +199,13 @@ function Write-DirectoryJson($Response, $Value) {
   $Response.ContentType = $JsonType
   $bytes = [Text.Encoding]::UTF8.GetBytes(($Value | ConvertTo-Json -Depth 6 -Compress))
   $Response.OutputStream.Write($bytes, 0, $bytes.Length)
+}
+function Read-DashboardAsset([string]$Path) {
+  try { [Convert]::ToBase64String([Convert]::FromBase64String([IO.File]::ReadAllText($Path))) }
+  catch {
+    Write-Host "Could not load $([IO.Path]::GetFileName($Path)): $($_.Exception.Message)"
+    ''
+  }
 }
 function Invoke-DashboardRequest($ctx) {
   try {
@@ -308,13 +315,10 @@ function Invoke-DashboardRequest($ctx) {
       }
       '/' {
         $html = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'page.html'))
-        $logo = ''
-        try {
-          $logo = [Convert]::ToBase64String([Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'kofi-base64.txt'))))
-        } catch { Write-Host "Could not load the Ko-fi icon: $($_.Exception.Message)" }
+        $logo = Read-DashboardAsset (Join-Path $PSScriptRoot 'kofi-base64.txt')
         $transport = if ($Desktop) { 'true' } else { 'false' }
         $canRemove = if ($CanUninstall) { 'true' } else { 'false' }
-        $terrainCover = [Convert]::ToBase64String([Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'terrain-cover-base64.txt'))))
+        $terrainCover = Read-DashboardAsset (Join-Path $PSScriptRoot 'terrain-cover-base64.txt')
         $html = $html.Replace('__CAN_UNINSTALL__', $canRemove).Replace('__TERRAIN_COVER__', $terrainCover)
         $b = [Text.Encoding]::UTF8.GetBytes($html.Replace('__VERSION__', [Net.WebUtility]::HtmlEncode($UserAgent.Split('/')[-1])).Replace('__REPO__', $project.name).Replace('__T__', $token).Replace('__DESKTOP__', $transport).Replace('__NONCE__', $nonce).Replace('__KOFI_PNG__', $logo))
         $ctx.Response.ContentType = 'text/html; charset=utf-8'
@@ -479,8 +483,9 @@ function Invoke-DashboardRequest($ctx) {
       try {
         $src = if ($Desktop) { 'desktop' } elseif ($ctx.Request.UserAgent -match 'PowerShell') { 'api' } else { 'browser' }
         # never write the request token: it is the CSRF guard for these routes
-        $what = $ctx.Request.Url.AbsolutePath
-        if ($ctx.Request.QueryString['id']) { $what += '?id=' + $ctx.Request.QueryString['id'] }
+        $what = $path
+        $id = [string]$ctx.Request.QueryString['id']
+        if ($id -match '\A(?:[a-fA-F0-9]{16}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\z') { $what += '?id=' + $id }
         Add-Content -LiteralPath (Join-Path $Data 'actions.log') -Encoding UTF8 -Value ("[{0:yyyy-MM-dd HH:mm:ss}] {1,7} {2} <- {3}: {4}" -f
           (Get-Date), $src, $what, $ctx.Request.RemoteEndPoint, ($msg -replace '\s+', ' '))
       } catch { }
@@ -496,13 +501,23 @@ function Invoke-DashboardRequest($ctx) {
     }
     Write-Host ("{0}: {1}" -f $path, $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
-    # Serialize error messages as JSON so paths and other special characters are escaped.
-    $b = [Text.Encoding]::UTF8.GetBytes((@{ error = [string]$_.Exception.Message } | ConvertTo-Json -Compress))
-    $ctx.Response.StatusCode = 500
-    $ctx.Response.ContentType = $JsonType
-    $ctx.Response.OutputStream.Write($b, 0, $b.Length)
+    $problem = $_.Exception.Message
+    try { Write-DashboardError $ctx.Response 500 $problem }
+    catch { Write-Host "Could not return the error for $path because the response is closed." }
   }
-  finally { $ctx.Response.OutputStream.Close() }
+  finally {
+    try { $ctx.Response.OutputStream.Close() } catch { }
+  }
+}
+
+if (!$ReadOnly -and !$DesktopStop) {
+  $cutoff = [datetime]::UtcNow.AddDays(-1)
+  foreach ($jobFile in Get-ChildItem -LiteralPath $Data -Filter 'job-*.json' -File -ErrorAction SilentlyContinue) {
+    if ($jobFile.Name -cmatch '\Ajob-[0-9a-f]{8}\.json\z' -and $jobFile.LastWriteTimeUtc -lt $cutoff -and
+        !($jobFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      Remove-Item -LiteralPath $jobFile.FullName -ErrorAction SilentlyContinue
+    }
+  }
 }
 
 if ($Desktop) {
@@ -579,5 +594,10 @@ if (-not $NoHelpers) {
   Start-Process $Url
 }
 while ($l.IsListening) {
-  Invoke-DashboardRequest ($l.GetContext())
+  try { Invoke-DashboardRequest ($l.GetContext()) }
+  catch {
+    if (!$l.IsListening) { break }
+    Write-Host "Dashboard request stopped: $($_.Exception.Message)"
+    Start-Sleep -Milliseconds 100
+  }
 }

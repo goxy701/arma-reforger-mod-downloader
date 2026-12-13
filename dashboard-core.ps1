@@ -56,7 +56,7 @@ function Remove-LegacyModUpdates {
     # Keep the old IDs so Cancel Downloads can still protect their local packages.
     $batch | Add-Member -NotePropertyName retired -NotePropertyValue $true -Force
     Save-Json $batch $batchPath
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Get-SkippedNames {
   # written by watchdog.ps1 when the Workshop refuses a mod three times in a row
@@ -111,7 +111,7 @@ function Get-ClientIds {
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
     $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
     if (-not $m.Success) { continue }
-    if (Test-AddonComplete $d.FullName $d.LastWriteTime) { $ids.Add($m.Groups[1].Value.ToUpperInvariant()) }
+    if (Test-AddonComplete $d.FullName) { $ids.Add($m.Groups[1].Value.ToUpperInvariant()) }
   }
   $script:clCache = $ids.ToArray(); $script:clCacheAt = Get-Date
   $script:clCache
@@ -133,8 +133,8 @@ function Get-DirMap {
         $g = $m.Groups[1].Value.ToUpperInvariant()
         $seen[$d.Name] = $true
         $other = $map[$g]
-        if ($other -and (Test-AddonComplete $other.path $other.mtime) -and
-            !(Test-AddonComplete $d.FullName $d.LastWriteTime)) { continue }
+        if ($other -and (Test-AddonComplete $other.path) -and
+            !(Test-AddonComplete $d.FullName)) { continue }
         $dirTime = $d.LastWriteTimeUtc.Ticks
         $cached = $script:dirFolderCache[$d.Name]
         # A recently written folder may be appended to without its directory time
@@ -338,7 +338,7 @@ function Read-StatusInventory {
   $listed = @{}
   foreach ($entry in $dirs.GetEnumerator()) {
     $dir = $entry.Value
-    $complete = Test-AddonComplete $dir.path $dir.mtime
+    $complete = Test-AddonComplete $dir.path
     if ($complete) {
       $installed[$entry.Key] = $true
       $versions[$entry.Key] = Get-InstalledVersion $dir.path
@@ -354,7 +354,7 @@ function Read-StatusInventory {
       $id = $Matches[1].ToUpperInvariant()
       if ($libraryOnly.ContainsKey($id) -or $listed.ContainsKey($id)) { continue }
       $mtime = if ($dirs[$id].path -ceq $folder.FullName) { $dirs[$id].mtime } else { $folder.LastWriteTime }
-      $complete = Test-AddonComplete $folder.FullName $mtime
+      $complete = Test-AddonComplete $folder.FullName
       if ($complete) {
         $version = Get-InstalledVersion $folder.FullName
         try { $files = @(Get-AddonPackageFiles $folder.FullName) } catch { continue }
@@ -434,7 +434,7 @@ function Update-StatusCompletions($Inventory, [datetime]$Now, [bool]$Running) {
         $folder = Get-AddonDirectories $Addons "*_$id" | Select-Object -First 1 -ExpandProperty FullName
       }
       # The engine may fill files to their final length before it finishes unpacking.
-      if (!$folder -or [IO.Directory]::Exists((Join-Path $folder 'temp')) -or !(Test-AddonComplete $folder $null -Fresh)) { continue }
+      if (!$folder -or [IO.Directory]::Exists((Join-Path $folder 'temp')) -or !(Test-AddonComplete $folder -Fresh)) { continue }
       $version = Get-InstalledVersion $folder
       $bytes = [double]0
       foreach ($file in [IO.DirectoryInfo]::new($folder).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $bytes += $file.Length }
@@ -564,7 +564,7 @@ function Set-DownloadLocation([string]$Folder) {
   for ($entry = [IO.DirectoryInfo]::new($addons); $entry; $entry = $entry.Parent) {
     $item = Get-Item -LiteralPath $entry.FullName -Force -ErrorAction SilentlyContinue
     if ($item -and (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
-      throw 'Choose a regular folder with an addons folder that is not a link.'
+      throw "Choose a regular folder. The path is linked or is not a directory: $($entry.FullName)"
     }
   }
   [void][IO.Directory]::CreateDirectory($addons)
@@ -834,7 +834,7 @@ function Start-DS {
     Remove-Item (Join-Path $Data 'paused.flag') -Force -ErrorAction SilentlyContinue
     # Return without waiting for startup. The watchdog handles early exits.
     'Downloads started.'
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Stop-DS {
   $ctl = Lock-Engine
@@ -853,7 +853,7 @@ function Stop-DS {
       Start-Sleep -Milliseconds 500
     }
     throw 'could not confirm the downloader stopped'
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Invoke-Verify {
   # Verify only mods tracked in the Workshop size map.
@@ -925,7 +925,7 @@ function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
       Remove-Item -LiteralPath (Join-Path $Data 'queue-blocked.flag') -Force -ErrorAction SilentlyContinue
       Invoke-Verify | Out-Null
       return 'Incomplete package backed up. Select Start to download a fresh copy.'
-    } finally { $ctl.ReleaseMutex() }
+    } finally { Unlock-Engine $ctl }
   }
   $queued = Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name })
   Invoke-Verify | Out-Null
@@ -980,8 +980,8 @@ function Get-IssueReport {
     'App' = @{
       path = (Join-Path $Data 'actions.log')
       patterns = [ordered]@{
-        'Download commands' = '\s/(?:start|pause|resume-all|verify|clear-queue|cancel-downloads)(?:\s|\?)'
-        'Server and Workshop commands' = '\s/(?:add-server|refresh-servers?|refresh-one|add-mod|join-server)(?:\s|\?)'
+        'Download commands' = '\s/(?:start|pause|resume-all|verify|clear-queue|cancel-downloads|queue-server|remove-queued-mod|requeue-partial-mod)(?:\s|\?)'
+        'Server and Workshop commands' = '\s/(?:add-server|refresh-servers?|add-mod|join-server)(?:\s|\?)'
         'Preset commands' = '\s/(?:make-preset|edit-preset)(?:\s|\?)'
         'Update and settings commands' = '\s/(?:check-app-update|save-download-folder|uninstall-app(?:-and-engine)?)(?:\s|\?)'
         'Queue, settings, directory, or preset request errors' = '\srequest failed\s'
@@ -1076,7 +1076,7 @@ function Invoke-QueueServer([string]$Id) {
     Reset-QueueRevision
     $note = Get-StartNote
     "Prioritized $($first.Count) mods from '$name'. $restCount other mods will wait$note."
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Invoke-StartQueue {
   $script:dirCacheAt = (Get-Date).AddMinutes(-10)
@@ -1090,7 +1090,7 @@ function Invoke-PauseQueue {
     $message = Stop-DS
     Reset-QueueRevision
     $message
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Invoke-MakePreset([string]$Id) {
   $out = & (Join-Path $PSScriptRoot 'make-preset.ps1') -ServerId $Id -Summary
@@ -1264,7 +1264,7 @@ function Add-QueuedMods($Mods, [string]$QueueRevision, [switch]$KeepPaused) {
     } $Cfg
     $note = if (!$KeepPaused -and ($count -gt 0 -or $wasRunning)) { Get-StartNote } else { '' }
     @{ count = $count; note = $note }
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Invoke-AddMod([string]$Id) {
   # Append the mod and its dependencies to the queue.
@@ -1437,6 +1437,8 @@ function Get-Browse($Query) {
   $ceiling = 0
   $limitLatency = [int]::TryParse($Query['maxPing'], [ref]$ceiling) -and $ceiling -in 50,100,150,200
   $measurements = $script:regionLatency.response.regions
+  $latencyUnavailable = $limitLatency -and !$measurements.Count
+  if ($latencyUnavailable) { $limitLatency = $false }
   $eligible = @(if ($limitLatency) {
     $measurements.Keys | Where-Object { $measurements[$_] -le $ceiling } | Sort-Object
   })
@@ -1467,7 +1469,7 @@ function Get-Browse($Query) {
     $script:browserServers = @{}
     foreach ($server in $recent) { $script:browserServers[$server.Key] = $server.Value }
   }
-  @{ servers = $rows; total = [int]$r.meta.totalServers; pages = $r.meta.totalPages
+  @{ servers = $rows; total = [int]$r.meta.totalServers; pages = $r.meta.totalPages; latencyUnavailable = $latencyUnavailable
      page = if ($r.meta.currentPage) { [int]$r.meta.currentPage } else { $page }
      dataset = $r.dataset | Select-Object warming, stale, lastCollectionAt, snapshotAgeSeconds }
 }
@@ -1497,28 +1499,29 @@ function Measure-ServerRegions {
     foreach ($site in $sites.GetEnumerator()) {
       $probe = [Net.NetworkInformation.Ping]::new()
       try {
-        $script:regionProbes.pending[$site.Key] = @{ probe = $probe; task = $probe.SendPingAsync("ping-location-$($site.Value).nitrado.net", 1400) }
+        $script:regionProbes.pending[$site.Key] = $probe.SendPingAsync("ping-location-$($site.Value).nitrado.net", 1400)
       } catch {
         Write-Host "Ping could not start for $($site.Key): $($_.Exception.Message)"
+      } finally {
+        # Ping completes its outstanding call before releasing its resources.
         $probe.Dispose()
       }
     }
   }
   $pending = $script:regionProbes.pending
   if ($script:regionProbes.timer.ElapsedMilliseconds -lt 2300 -and
-      ($pending.Values | Where-Object { !$_.task.IsCompleted } | Select-Object -First 1)) {
+      ($pending.Values | Where-Object { !$_.IsCompleted } | Select-Object -First 1)) {
     return @{ pending = $true }
   }
   $results = @{}
   try {
     foreach ($entry in $pending.GetEnumerator()) {
-      $task = $entry.Value.task
+      $task = $entry.Value
       if ($task.Status -eq 'RanToCompletion' -and $task.Result.Status -eq 'Success') {
         $results[$entry.Key] = [long]$task.Result.RoundtripTime
       }
     }
   } finally {
-    foreach ($entry in $pending.Values) { $entry.probe.Dispose() }
     $script:regionProbes = $null
   }
   $response = @{ regions = $results }
@@ -1621,7 +1624,10 @@ function Merge-ServerMods($sv, $mods, $sz) {
     [PSCustomObject]@{ id = $mid; name = $m.name; version = [string]$m.version; size = [double]$m.size; sizeKnown = [bool]$m.sizeKnown }
   })
   foreach ($m in $mods) {
-    if (-not $sizeMap.ContainsKey($m.id) -and $m.sizeKnown -and $m.size) {
+    $known = $sizeMap[$m.id]
+    if ($known -and !$known.name -and $m.name) {
+      Set-WorkshopSize $sz $m.id $m.name $known.bytes $known.exact
+    } elseif (!$known -and $m.sizeKnown -and $m.size) {
       Set-WorkshopSize $sz $m.id $m.name $m.size $true
     }
   }
@@ -1813,7 +1819,7 @@ function Invoke-RemoveQueuedMod([string]$Id) {
     $message = "removed '$($mod.name)' from the queue"
     if ($restart -and @((Get-Cfg).game.mods).Count) { $message += " ($(Start-DS))" }
     $message
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Invoke-ClearQueue {
   $ctl = Lock-Engine
@@ -1828,7 +1834,7 @@ function Invoke-ClearQueue {
     } $Cfg
     Reset-QueueRevision
     "queue cleared ($n mods removed)"
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 function Set-ServerModListLock([string]$Id, [bool]$Locked) {
   $mutex = Lock-WorkshopState $Data
@@ -1867,7 +1873,7 @@ function Remove-ServerModList([string]$Id) {
       for ($ancestor = [IO.DirectoryInfo]::new($Addons); $ancestor; $ancestor = $ancestor.Parent) {
         $item = Get-Item -LiteralPath $ancestor.FullName -Force -ErrorAction SilentlyContinue
         if ($item -and (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
-          throw 'Mods can only be deleted from a regular addons folder with no linked parent.'
+          throw "Mods can only be deleted from a regular addons folder. The path is linked or is not a directory: $($ancestor.FullName)"
         }
       }
       $folders = @(foreach ($folder in (Get-AddonDirectories $Addons)) {
@@ -1898,7 +1904,7 @@ function Remove-ServerModList([string]$Id) {
       Save-TrackedServers @($servers | Where-Object id -ne $Id)
       "Deleted the server mod list and $removed addon folders. Kept $kept mods protected by locked server lists."
     } finally { Unlock-WorkshopState $mutex }
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 
 function Invoke-CancelDownloads {
@@ -1959,7 +1965,7 @@ function Invoke-CancelDownloads {
       if ($folder.Name -notmatch '_([a-fA-F0-9]{16})$') { continue }
       $id = $Matches[1]
       if ($protected.ContainsKey($id) -or !$tracked.ContainsKey($id) -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-      $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName $folder.LastWriteTime)
+      $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName)
       $metadata = Join-Path $folder.FullName 'meta'
       if (!$keepPackage -and (Test-Path -LiteralPath $metadata)) {
         try {
@@ -1990,7 +1996,7 @@ function Invoke-CancelDownloads {
     $message
   } finally {
     if ($mutex) { Unlock-WorkshopState $mutex }
-    $ctl.ReleaseMutex()
+    Unlock-Engine $ctl
   }
 }
 function Invoke-ResumeAll {

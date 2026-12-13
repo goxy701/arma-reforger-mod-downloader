@@ -244,6 +244,10 @@ Set-Content (Join-Path $data 'desktop-token.json') (@{ token = 'stale-token'; wr
 $legacyBatch = Join-Path $data 'mod-update-batch.json'
 Save-Json @{ updates = @(@{ modId = '9999999999999999'; version = '2.0.0' }) } $legacyBatch
 Save-Json @{ game = @{ name = 'Test'; scenarioId = 'Fixture'; mods = @(@{ modId = '9999999999999999'; name = 'Old update'; version = '2.0.0' }) } } $configFile
+$oldJob = Join-Path $data 'job-0123abcd.json'
+$recentJob = Join-Path $data 'job-4567abcd.json'
+foreach ($jobFile in $oldJob,$recentJob) { [IO.File]::WriteAllText($jobFile, '{}') }
+[IO.File]::SetLastWriteTimeUtc($oldJob, [datetime]::UtcNow.AddDays(-2))
 $script:read = Start-Worker '-ReadOnly'
 $script:main = Start-Worker ''   # started after the read-only worker on purpose: it must still share the token
 Start-Sleep -Milliseconds 2000
@@ -253,6 +257,9 @@ for ($i = 0; $i -lt 40; $i++) {
   Start-Sleep -Milliseconds 250; $status = Ask $main '/status'
 }
 $tok = $status.json.tok
+Check 'startup removes abandoned refresh output and leaves recent jobs alone' (
+  ![IO.File]::Exists($oldJob) -and [IO.File]::Exists($recentJob))
+Remove-Item -LiteralPath $recentJob
 $rs = Ask $read '/status'
 for ($i = 0; $i -lt 60; $i++) { if ($rs.status -eq 200) { break }; Start-Sleep -Milliseconds 250; $rs = Ask $read '/status' }
 if ($rs.status -ne 200) { "  [debug] read status=$($rs.status) exited=$($script:read.HasExited)" }

@@ -160,7 +160,7 @@ function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
 function Test-QueuedAddonComplete([IO.DirectoryInfo]$Folder, [switch]$Fresh) {
   $temp = [IO.DirectoryInfo]::new((Join-Path $Folder.FullName 'temp'))
   try {
-    if (!(Test-AddonComplete $Folder.FullName $Folder.LastWriteTime -Fresh:$Fresh)) {
+    if (!(Test-AddonComplete $Folder.FullName -Fresh:$Fresh)) {
       return [bool](Find-CompleteAlternateAddon $Folder.FullName)
     }
     !($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1))
@@ -338,8 +338,16 @@ function Lock-Engine([int]$Milliseconds = 20000) {
   } catch [System.Threading.AbandonedMutexException] {
     # WaitOne grants ownership even when it throws because the previous holder exited.
     return $m
+  } catch {
+    $m.Dispose()
+    throw
   }
   $m
+}
+
+function Unlock-Engine($Lock) {
+  try { $Lock.ReleaseMutex() }
+  finally { if ($Lock -is [Threading.Mutex]) { $Lock.Dispose() } }
 }
 
 function Save-Json($obj, [string]$Path, [int]$Depth = 5) {
@@ -402,16 +410,38 @@ function Unlock-WorkshopState($Lock) {
   } finally { $Lock.Dispose() }
 }
 
-function Read-Json([string]$Path, $Default) {
-  # Keep malformed JSON for recovery and use defaults. Retry ordinary I/O failures in place.
-  if (-not (Test-Path -LiteralPath $Path)) { return $Default }
-  try { $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop } catch { return $Default }
-  if (-not $raw) { return $Default }
-  try { return ($raw | ConvertFrom-Json) }
+function Read-SharedStateText([string]$Path) {
+  for ($attempt = 0; ; $attempt++) {
+    try {
+      $file = [IO.File]::Open($Path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+      try {
+        $reader = [IO.StreamReader]::new($file, [Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+      } finally { $file.Dispose() }
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $null }
+    catch [IO.IOException] {
+      if ($attempt -ge 3) { throw }
+      Start-Sleep -Milliseconds (30 * ($attempt + 1))
+    }
+  }
+}
+
+function Read-Json([string]$Path, $Default, [scriptblock]$Validate, [ref]$Recovery) {
+  # A transient read failure must never turn into an empty state that a caller can save.
+  $raw = Read-SharedStateText $Path
+  if ($null -eq $raw -or (!$raw -and !$Validate)) { return $Default }
+  try {
+    $value = $raw | ConvertFrom-Json -ErrorAction Stop
+    if ($Validate -and !(& $Validate $value)) { throw 'Invalid JSON document shape.' }
+    return $value
+  }
   catch {
-    $bad = "$Path.corrupt-$(Get-Date -f yyyyMMdd-HHmmss)"
-    Move-Item -LiteralPath $Path -Destination $bad -Force -ErrorAction SilentlyContinue
-    Write-Host "WARNING: $([IO.Path]::GetFileName($Path)) was unreadable - moved to $(Split-Path $bad -Leaf), using defaults" -ForegroundColor Red
+    if ((Read-SharedStateText $Path) -cne $raw) { throw 'This state file changed while being read. Try again.' }
+    $bad = "$Path.corrupt-$(Get-Date -f yyyyMMdd-HHmmss)-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+    [IO.File]::Move($Path, $bad)
+    $name = [IO.Path]::GetFileName($bad)
+    if ($Recovery) { $Recovery.Value = $name }
+    Write-Host "Moved invalid state to $name and started with default values." -ForegroundColor Yellow
     return $Default
   }
 }
@@ -437,7 +467,7 @@ function Update-Cfg([scriptblock]$Change, [string]$ConfigPath, [int]$LockMs = 20
     $out = & $Change $j
     Save-Json $j $ConfigPath
     $out
-  } finally { $ctl.ReleaseMutex() }
+  } finally { Unlock-Engine $ctl }
 }
 
 function Get-Queued([string]$ConfigPath) {
@@ -491,6 +521,28 @@ function Get-WorkshopFailures($Lines, [int]$From = 0, $Current = $null) {
     }
   }
   @{ counts = $counts; current = $Current; next = $all.Count }
+}
+
+function Read-WorkshopFailureLog([string]$Path, [long]$Offset, $Current) {
+  $counts = @{}
+  $stream = [IO.File]::Open($Path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try {
+    if ($Offset -gt $stream.Length) { $Offset = 0; $Current = $null }
+    $stream.Position = $Offset
+    $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+    try {
+      # The watchdog only reads this log after the engine is no longer writing it.
+      $lines = [Collections.Generic.List[string]]::new(256)
+      while (!$reader.EndOfStream) {
+        $lines.Clear()
+        while ($lines.Count -lt 256 -and $null -ne ($line = $reader.ReadLine())) { $lines.Add($line) }
+        $scan = Get-WorkshopFailures $lines -Current $Current
+        $Current = $scan.current
+        foreach ($id in $scan.counts.Keys) { $counts[$id] += $scan.counts[$id] }
+      }
+      @{ counts = $counts; current = $Current; offset = $stream.Position }
+    } finally { $reader.Dispose() }
+  } finally { $stream.Dispose() }
 }
 
 function Get-LockedServerModIds($Servers) {
@@ -549,21 +601,27 @@ function Test-AddonFiles([string]$Path, $Files) {
   $true
 }
 
-function Test-AddonComplete([string]$Path, $Mtime, [switch]$Fresh) {
+function Test-AddonComplete([string]$Path, [switch]$Fresh) {
   # Revalidate periodically because overwriting a payload does not change the directory timestamp.
   $dirTime = [IO.Directory]::GetLastWriteTimeUtc($Path).Ticks
   $meta = [IO.FileInfo]::new([IO.Path]::Combine($Path, 'meta'))
   $metaStamp = if ($meta.Exists) { "$($meta.LastWriteTimeUtc.Ticks)|$($meta.Length)" }
   $now = [datetime]::UtcNow
+  if (!$script:exactCacheSweepAt -or $script:exactCacheSweepAt -le $now) {
+    foreach ($key in @($script:exactCache.Keys)) {
+      if ($script:exactCache[$key].expires -le $now) { $script:exactCache.Remove($key) }
+    }
+    $script:exactCacheSweepAt = $now.AddMinutes(1)
+  }
   $c = $script:exactCache[$Path]
-  if (!$Fresh -and $c -and $c.mtime -eq $Mtime -and $c.dir -eq $dirTime -and
+  if (!$Fresh -and $c -and $c.dir -eq $dirTime -and
       $c.meta -eq $metaStamp -and $now -lt $c.expires) { return $c.ok }
   $ok = $false
   if ($metaStamp) {
     try { $ok = Test-AddonFiles $Path @(Get-AddonPackageFiles $Path) }
     catch { $ok = $false }
   }
-  $script:exactCache[$Path] = @{ mtime = $Mtime; dir = $dirTime; meta = $metaStamp; expires = $now.AddSeconds(30); ok = $ok }
+  $script:exactCache[$Path] = @{ dir = $dirTime; meta = $metaStamp; expires = $now.AddSeconds(30); ok = $ok }
   $ok
 }
 
@@ -647,7 +705,8 @@ function Initialize-AddonsLink([string]$Addons, [string]$ClientAddons, [string]$
       } else { [IO.Directory]::Delete($Addons) }
     }
     try {
-      New-Item -ItemType Junction -Path $Addons -Target $ClientAddons -ErrorAction Stop | Out-Null
+      $linkType = if ($IsLinux) { 'SymbolicLink' } else { 'Junction' }
+      New-Item -ItemType $linkType -Path $Addons -Target $ClientAddons -ErrorAction Stop | Out-Null
       return $true
     } catch {
       if ($backup -and !(Get-Item -LiteralPath $Addons -Force -ErrorAction SilentlyContinue)) {
@@ -659,7 +718,7 @@ function Initialize-AddonsLink([string]$Addons, [string]$ClientAddons, [string]$
   } catch {
     Write-Host "Could not move the addons into the game folder: $($_.Exception.Message)" -ForegroundColor Yellow
     return $false
-  } finally { $lock.ReleaseMutex() }
+  } finally { Unlock-Engine $lock }
 }
 
 function Get-InstalledVersion([string]$Directory) {

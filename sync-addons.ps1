@@ -1,4 +1,4 @@
-# Rejoin the game addons folder when the downloader was started without it.
+# Manual migration for older source installs that used an engine-profile addons folder.
 param([switch]$Loop)
 
 . (Join-Path $PSScriptRoot 'state.ps1')

@@ -119,7 +119,7 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
             "verify.json", "watchdog-error.log", "watchdog-output.log", "watchdog.log",
         }
         for path in data.iterdir():
-            stem = re.sub(r"\.(?:1|corrupt-[0-9-]+|[0-9a-f]{32}\.tmp)$", "", path.name)
+            stem = re.sub(r"\.(?:1|corrupt-[0-9-]+(?:-[0-9a-f]{8})?|[0-9a-f]{32}\.tmp)$", "", path.name)
             if (path.is_file() or path.is_symlink()) and (stem in owned or re.fullmatch(r"job-[0-9a-f]+\.json", stem)):
                 targets.append(path)
     engine = home / "armar-server"
@@ -328,6 +328,7 @@ class Worker:
         )
         replies = Queue()
         self.process, self.replies = process, replies
+        self.waiting_for_reply = False
         Thread(target=self.drain, args=(process.stdout, replies), daemon=True).start()
         Thread(target=self.drain, args=(process.stderr,), daemon=True).start()
 
@@ -341,6 +342,13 @@ class Worker:
         if replies is not None:
             replies.put(None)
 
+    def request_timeout(self, path):
+        if "-ReadOnly" in self.options:
+            return 30
+        if urlsplit(path).path in ("/cancel-downloads", "/delete-server-mod-list", "/verify", "/make-preset", "/edit-preset"):
+            return 600
+        return 90
+
     def request(self, path, method="GET"):
         with self.lock:
             if self.closed:
@@ -353,13 +361,21 @@ class Worker:
                 self.log.warning("Restarting the PowerShell worker after it stopped.")
                 self.start_process()
             process, replies = self.process, self.replies
+        if self.waiting_for_reply:
+            try:
+                late = replies.get_nowait()
+            except Empty:
+                raise RuntimeError("The previous request is still running. Try again when it finishes.") from None
+            self.waiting_for_reply = False
+            if late is None:
+                raise RuntimeError(f"The downloader stopped. See {DATA / 'desktop.log'}.")
         process.stdin.write(json.dumps({"path": path, "method": method}) + "\n")
         process.stdin.flush()
         try:
-            line = replies.get(timeout=30 if "-ReadOnly" in self.options else 90)
+            line = replies.get(timeout=self.request_timeout(path))
         except Empty:
-            self.stop_process(process)
-            raise RuntimeError("The downloader did not respond. Try again.")
+            self.waiting_for_reply = True
+            raise RuntimeError("The request is taking longer than expected. The downloader is still working.") from None
         if line is None:
             raise RuntimeError(f"The downloader stopped. See {DATA / 'desktop.log'}.")
         return json.loads(line)

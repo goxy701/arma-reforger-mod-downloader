@@ -102,6 +102,35 @@ with tempfile.TemporaryDirectory(prefix="reforger-linux-") as fixture:
     app = importlib.util.module_from_spec(spec)
     loader.exec_module(app)
 
+    transport = app.Worker.__new__(app.Worker)
+    transport.command = [sys.executable, "-u", "-c", """
+import json, sys, time
+for line in sys.stdin:
+    path = json.loads(line)["path"]
+    if path == "/slow":
+        time.sleep(0.3)
+    print("RFMM " + json.dumps({"body": path}))
+"""]
+    transport.options = []
+    transport.environment = dict(os.environ)
+    transport.log = Mock()
+    transport.lock = app.Lock()
+    transport.closed = False
+    transport.last_restart = -float("inf")
+    transport.start_process()
+    try:
+        transport.request_timeout = lambda path: 0.05 if path == "/slow" else 2
+        try:
+            transport.request("/slow", "POST")
+        except RuntimeError as error:
+            assert "still working" in str(error) and transport.process.poll() is None
+        else:
+            raise AssertionError("The slow request did not return a recoverable timeout.")
+        time.sleep(0.5)
+        assert transport.request("/next")["body"] == "/next"
+    finally:
+        transport.close()
+
     steamcmd = Path(fixture) / "fixture-steamcmd"
     steamcmd.write_text("""#!/usr/bin/python3
 import os

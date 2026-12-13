@@ -945,6 +945,7 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
   const countText=counting?'Showing '+resultCount(r.servers.length,'matching server'):
    hasMore?resultCount(r[list.rows].length,'matching server')+' on this page':resultCount(count,kind==='servers'?'server':'mod');
   status.innerHTML='<span>'+countText+'</span>'+(counting?'<span data-counting>Counting all matches…</span>':'')+
+   (r.latencyUnavailable?'<span>Regional latency is unavailable. Showing servers without a latency limit.</span>':'')+
    (snapshot?'<span>'+esc(snapshot)+'</span>':'');
   list.page=Number(r.page)||1;
   renderPager(list.pager,kind,list.page,hasMore?null:Number(r.pages)||0);
@@ -1026,7 +1027,7 @@ async function measureRegions(force=false){
   sortServerPing.disabled=!measured&&!sortServerPing.selected;
   maxRegionPing.disabled=!measured&&!maxRegionPing.value;
   populateRegions();
-  if(previousOrder!==regionOrder(measuredRegions,list.params))await browse(list.page||1);
+  if(previousOrder!==regionOrder(measuredRegions,list.params)||list.params?.has('maxPing')&&!measured)await browse(list.page||1);
   for(const label of document.querySelectorAll('[data-ping-region]')){
    label.textContent=regionPing(label.dataset.pingRegion)||'Latency unavailable';
   }
@@ -1512,10 +1513,17 @@ function tick(afterPending=false){
  return statusPoll;
 }
 async function refreshStatus(){
+ let s;
+ try{s=await directoryGet('/status');}
+ catch(error){
+  const notice=document.getElementById('downloadRefreshError');
+  if(notice.hidden)console.warn('Download status refresh failed',error);
+  notice.hidden=false;
+  return;
+ }
+ document.getElementById('downloadRefreshError').hidden=true;
  try{
   if(!SRV&&location.hash==='#library')loadSrv();
-  const s=await (await fetch('/status')).json();
-  if(s.error)throw new Error(s.error);
   if(s.tok)T=s.tok;
   loadCompleted(s.recentRev);
   const boot=document.getElementById('boot'); if(boot)boot.remove();
@@ -1608,12 +1616,9 @@ async function refreshStatus(){
        :' <button class="mini" data-id="'+escAttr(z.id)+'" data-action="requeue-partial">Put back in queue</button>')+'</li>').join('')+'</ul>';}
    else t+='<br><span class="ok">No unqueued partial downloads.</span>';
     v.innerHTML=t;}
-  document.getElementById('downloadRefreshError').hidden=true;
   return s;
  }catch(error){
-  const notice=document.getElementById('downloadRefreshError');
-  if(notice.hidden)console.warn('Download status refresh failed', error);
-  notice.hidden=false;
+  console.error('Could not render download status',error);
  }
 }
 function actionRequest(path){
@@ -1698,8 +1703,8 @@ async function changeDownloadLocation(button,reset){
  }finally{button.disabled=false;}
 }
 async function jobPoll(id){
- // a refresh runs in one background job; this asks until it is finished
- while(true){
+ const deadline=Date.now()+10*60*1000;
+ while(Date.now()<deadline){
   try{
    const r=await actionRequest('/job?id='+encodeURIComponent(id));
    const j=await r.json();
@@ -1707,13 +1712,14 @@ async function jobPoll(id){
   }catch(e){return {state:'failed',error:String(e)};}
   await new Promise(r=>setTimeout(r,700));
  }
+ return {state:'failed',error:'Stopped waiting for the background job. It may still finish.'};
 }
 async function queueSrv(id,ev){
  ev.stopPropagation();
- const b=ev.target; b.disabled=true; b.textContent='queuing...';
+ const b=ev.target.closest('button'); b.disabled=true; b.textContent='queuing...';
  say('Reordering queue…');
- await post('queue-server?id='+id);
- b.disabled=false; b.textContent='Queue first';
+ try{await post('queue-server?id='+encodeURIComponent(id));}
+ finally{b.disabled=false;b.textContent='Queue first';}
 }
 async function presetSrv(id,ev){
  ev.stopPropagation();
@@ -1854,6 +1860,7 @@ async function loadPresetChoices(){
  presetSelect.hidden=!data.presets.length;
  document.getElementById('presetsEmpty').hidden=!!data.presets.length;
  presetServers=data.servers;
+ return data.warning;
 }
 function renderPreset(preset){
  if(selectedPreset?.id!==preset?.id)presetSearch.value='';
@@ -2011,9 +2018,9 @@ async function loadPresets(){
  let loaded=false;
  await usePresetControls(async()=>{
   presetMessage('Loading presets…');
-  await loadPresetChoices();
+  const warning=await loadPresetChoices();
   await getPreset(presetSelect.value);
-  presetMessage('');
+  presetMessage(warning||'',!!warning);
   loaded=true;
  });
  if(!loaded||!presetShortcut||location.hash!=='#presets')return;

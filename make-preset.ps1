@@ -180,7 +180,7 @@ $body = $indent + 'SCR_WorkshopAddonPreset "{' + $presetGuid + '}" {' + "`r`n" +
 
 # Replace the existing preset when its GUID matches.
 $mark = 'SCR_WorkshopAddonPreset "{' + $presetGuid + '}"'
-$at = $text.IndexOf($mark, $storageStart, $storage.Length)
+$at = $text.IndexOf($mark, $storageStart, $storage.Length, [StringComparison]::Ordinal)
 if ($at -ge 0) {
   $ob = $text.IndexOf('{', $at + $mark.Length)
   $cb = Find-ClosingConfBrace $text $ob
@@ -207,7 +207,7 @@ $presets = ([regex]::Matches($check.Substring($storageStart, $newStorageEnd - $s
 $newField = [regex]::Match($check.Substring($storageStart, $newStorageEnd - $storageStart), '(?m)^[ \t]*m_aPresets\s*\{')
 $mpAfter = if ($newField.Success) { $storageStart + $newField.Index + $newField.Length - 1 } else { -1 }
 $mpEnd = Find-ClosingConfBrace $check $mpAfter
-$newAt = $check.IndexOf('SCR_WorkshopAddonPreset "{' + $presetGuid + '}"')
+$newAt = $check.IndexOf('SCR_WorkshopAddonPreset "{' + $presetGuid + '}"', [StringComparison]::Ordinal)
 $inside = $mpAfter -ge 0 -and $newAt -gt $mpAfter -and $newAt -lt $mpEnd
 if (!$Summary) { "verification: presets=$presets (expected $expected) inside m_aPresets=$inside meta=$($mods.Count) braces=$open/$close" }
 if ($presets -ne $expected -or $open -ne $close -or -not $inside) { throw 'verification failed - the settings file was not changed' }

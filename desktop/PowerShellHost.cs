@@ -11,7 +11,8 @@ internal sealed class PowerShellHost : IDisposable
     private readonly Process process;
     private readonly SemaphoreSlim requests = new SemaphoreSlim(1);
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
-    private bool timedOut;
+    private readonly bool readOnly;
+    private Task<Reply> lateReply;
 
     internal sealed class Reply
     {
@@ -23,6 +24,7 @@ internal sealed class PowerShellHost : IDisposable
 
     internal PowerShellHost(string runtime, string root, string engine, string sessionToken, bool readOnly = false)
     {
+        this.readOnly = readOnly;
         // A read-only worker serves status while the action worker is busy.
         var info = StartInfo(runtime, root, "download-web.ps1", readOnly ? "-Desktop -ReadOnly" : "-Desktop");
         info.EnvironmentVariables["RFMM_ENGINE_EXE"] = engine ?? String.Empty;
@@ -54,22 +56,42 @@ internal sealed class PowerShellHost : IDisposable
         return info;
     }
 
-    internal async Task<Reply> SendAsync(string path, string method)
+    internal Task<Reply> SendAsync(string path, string method)
+    {
+        string route = path.Split('?')[0];
+        bool longAction = route == "/cancel-downloads" || route == "/delete-server-mod-list" ||
+            route == "/verify" || route == "/make-preset" || route == "/edit-preset";
+        return SendWithTimeoutAsync(path, method, TimeSpan.FromSeconds(readOnly ? 30 : longAction ? 600 : 90));
+    }
+
+    private async Task<Reply> SendWithTimeoutAsync(string path, string method, TimeSpan timeout)
     {
         await requests.WaitAsync();
         try
         {
-            if (timedOut || process.HasExited)
+            if (process.HasExited)
                 throw new IOException("The downloader stopped. Close and reopen the app.");
+            if (lateReply != null)
+            {
+                if (!lateReply.IsCompleted)
+                    throw new IOException("The previous request is still running. Try again when it finishes.");
+                try { await lateReply; }
+                catch (Exception error) { Log("Discarding late worker reply: " + error.Message); }
+                lateReply = null;
+            }
             byte[] line = Encoding.UTF8.GetBytes(json.Serialize(new { path = path, method = method }) + "\n");
             Stream input = process.StandardInput.BaseStream;
             await input.WriteAsync(line, 0, line.Length);
             await input.FlushAsync();
             var response = ReadReplyAsync();
-            if (await Task.WhenAny(response, Task.Delay(TimeSpan.FromMinutes(3))) != response)
+            using (var delay = new CancellationTokenSource())
             {
-                timedOut = true;
-                throw new IOException("The downloader did not respond. Close and reopen the app.");
+                if (await Task.WhenAny(response, Task.Delay(timeout, delay.Token)) != response)
+                {
+                    lateReply = response;
+                    throw new IOException("The request is taking longer than expected. The downloader is still working.");
+                }
+                delay.Cancel();
             }
             return await response;
         }
@@ -109,10 +131,20 @@ internal sealed class PowerShellHost : IDisposable
 
     internal static void Log(string line)
     {
+        LogFile("desktop.log", line);
+    }
+
+    internal static void LogSetup(string line)
+    {
+        LogFile("engine-setup.log", line);
+    }
+
+    private static void LogFile(string name, string line)
+    {
         if (String.IsNullOrWhiteSpace(line)) return;
         try
         {
-            string path = Path.Combine(Program.LocalFolder, "desktop.log");
+            string path = Path.Combine(Program.LocalFolder, name);
             lock (logLock)
             {
                 // Rotate the log at 2 MB and keep one backup.

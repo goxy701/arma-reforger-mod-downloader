@@ -24,7 +24,7 @@ function Get-PresetAddon($Directory) {
     if ($selected -ge 0 -and $selected -lt @($meta.versions).Count) { $revision = $meta.versions[$selected] }
   }
   if ($revision.package) {
-    if (!(Test-AddonComplete $Directory.FullName $Directory.LastWriteTime)) {
+    if (!(Test-AddonComplete $Directory.FullName)) {
       $revision = Find-CompleteAlternateAddon $Directory.FullName
       if (!$revision) { return }
       $selectedComplete = $false
@@ -109,11 +109,14 @@ function Get-PresetRemoval($Preset, $Graph, [hashtable]$Inventory, [string]$Targ
   @{ remaining = $remaining; affected = @($Graph.rows | Where-Object { !$after.nodes[$_.id] }) }
 }
 
-function Get-PresetStore {
+function Get-PresetStore([ref]$Recovery) {
   $path = Join-Path $Data 'custom-presets.json'
-  try { [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop }
-  catch [IO.FileNotFoundException] { [pscustomobject]@{ presets = @() } }
-  catch [IO.DirectoryNotFoundException] { [pscustomobject]@{ presets = @() } }
+  $options = @{}
+  if ($Recovery) { $options.Recovery = $Recovery }
+  Read-Json $path ([pscustomobject]@{ presets = @() }) @options -Validate {
+    param($store)
+    $store -is [pscustomobject] -and $store.presets -is [array]
+  }
 }
 
 function ConvertTo-PresetName([string]$Name) {
@@ -376,13 +379,18 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $action = [string]$Query['action']
   $id = [string]$Query['id']
   if ($id -and $id -cnotmatch '\A[0-9a-f]{32}\z') { throw 'Invalid preset ID.' }
-  $state = Get-PresetStore
+  $backup = $null
+  $state = Get-PresetStore ([ref]$backup)
+  $warning = if ($backup) { "The saved presets file was invalid. Its backup is $backup. The preset list is empty." }
   if ($Read -and !$id) {
     return @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId)
-      servers = @($serverList | Sort-Object name | Select-Object id,name) }
+      servers = @($serverList | Sort-Object name | Select-Object id,name); warning = $warning }
   }
   $preset = $state.presets | Where-Object id -eq $id | Select-Object -First 1
-  if (!$preset -and ($Read -or $action -ne 'create')) { throw 'Preset not found.' }
+  if (!$preset -and ($Read -or $action -ne 'create')) {
+    if ($warning) { throw $warning }
+    throw 'Preset not found.'
+  }
   if ($action -eq 'create' -and !$Read) {
     if (@($state.presets).Count -ge 100) { throw 'There are already 100 saved presets.' }
     $server = if ($Query['server']) { Get-PresetServer $Query['server'] -Live:($Query['live'] -eq '1') }
@@ -413,7 +421,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $message = $null
   $autoInstall = $null
   switch ($action) {
-    'create' { $message = 'Preset created.' }
+    'create' { $message = if ($warning) { "$warning Preset created." } else { 'Preset created.' } }
     'rename' {
       $name = ConvertTo-PresetName $Query['name']
       Confirm-AvailablePresetName $state $name $id

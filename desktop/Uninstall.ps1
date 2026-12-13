@@ -40,6 +40,7 @@ function Remove-DownloaderInstallation([string]$Root, [string]$Local, [string]$E
   $targets = @(
     (Join-Path $Local 'app'), (Join-Path $Local 'webview'), (Join-Path $Local 'desktop.log'),
     (Join-Path $Local 'desktop.log.1'), (Join-Path $Local 'download-location.txt'),
+    (Join-Path $Local 'engine-setup.log'), (Join-Path $Local 'engine-setup.log.1'), (Join-Path $Local 'skipped-app-update.txt'),
     $Executable, "$Executable.update"
   )
   if (Test-Path -LiteralPath (Join-Path $data 'batch1-serverconfig.json') -PathType Leaf) {
@@ -50,7 +51,7 @@ function Remove-DownloaderInstallation([string]$Root, [string]$Local, [string]$E
       'skipped.json', 'update-progress.json', 'verify.json', 'queue-blocked.flag', 'watchdog-error.log', 'watchdog-output.log', 'watchdog.log')
     $ownedData = @((Get-ChildItem -LiteralPath $data -File -Force) | Where-Object {
       $_.Name -in $ownedNames -or $_.Name -match '^job-[0-9a-f]+\.json$' -or
-        ($_.Name -replace '\.(?:corrupt-[0-9-]+|[a-f0-9]{32}\.tmp)$', '') -in $ownedNames
+        ($_.Name -replace '\.(?:corrupt-[0-9-]+(?:-[a-f0-9]{8})?|[a-f0-9]{32}\.tmp)$', '') -in $ownedNames
     })
     $targets += $ownedData.FullName
   }

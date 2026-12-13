@@ -79,7 +79,10 @@ try {
       try { Assert-ReforgerClientClosed } catch { $cleanup = $false }
     }
     for ($ancestor = [IO.DirectoryInfo]::new($addons); $cleanup -and $ancestor; $ancestor = $ancestor.Parent) {
-      if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { $cleanup = $false }
+      if ($ancestor.Exists -and ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        "kept partial files because the addons path contains a link: $($ancestor.FullName)"
+        $cleanup = $false
+      }
     }
     foreach ($m in $left) {
       if (!$cleanup) { break }
@@ -91,7 +94,7 @@ try {
       if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
       $truncated = $false
       try {
-        if (!(Test-PartialDeleteTree $d) -or (Test-AddonComplete $d.FullName $d.LastWriteTime -Fresh)) { continue }
+        if (!(Test-PartialDeleteTree $d) -or (Test-AddonComplete $d.FullName -Fresh)) { continue }
         $meta = Join-Path $d.FullName 'meta'
         if ([IO.File]::Exists($meta)) {
           $dataOnDisk = ([IO.File]::ReadAllText($meta) | ConvertFrom-Json).meta
@@ -135,5 +138,5 @@ try {
   Remove-QueueVersionPins $j
   Save-Json $j $cfgPath
   "saved"
-} finally { $ctl.ReleaseMutex() }
+} finally { Unlock-Engine $ctl }
 exit 0

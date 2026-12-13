@@ -17,15 +17,16 @@ $project = Get-ProjectRepository
 $mine = (Get-Content (Join-Path $Root 'version.txt') -Raw -ErrorAction SilentlyContinue)
 $mine = if ($mine) { $mine.Trim() } else { 'unknown' }
 $UserAgent = "arma-reforger-mod-downloader/$mine"
+$checkTimeout = if ($Quiet -and !$Install) { 4 } else { 20 }
 
 try {
     $api = "https://api.github.com/repositories/$($project.id)"
     $headers = @{ 'User-Agent' = $UserAgent }
-    $repository = Invoke-RestMethod $api -Headers $headers -TimeoutSec 20 -MaximumRedirection 0
+    $repository = Invoke-RestMethod $api -Headers $headers -TimeoutSec $checkTimeout -MaximumRedirection 0
     if ($repository.id -ne $project.id -or $repository.full_name -cne $project.name) {
         throw 'GitHub returned a different update repository.'
     }
-    $rel = Invoke-RestMethod "$api/releases/latest" -Headers $headers -TimeoutSec 20 -MaximumRedirection 0
+    $rel = Invoke-RestMethod "$api/releases/latest" -Headers $headers -TimeoutSec $checkTimeout -MaximumRedirection 0
     $releaseUrl = '^' + [regex]::Escape("https://api.github.com/repos/$($project.name)/releases/") + '[1-9][0-9]*$'
     if ($rel.url -cnotmatch $releaseUrl) { throw 'GitHub returned a release outside the update repository.' }
 } catch {

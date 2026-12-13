@@ -97,7 +97,12 @@ internal sealed class DownloadWindow : Form
                 if (manual) ShowUpdateMessage("You are up to date.");
                 return;
             }
-            if (!AskToUpdate(update.Version)) return;
+            if (!manual && AppUpdates.WasSkipped(Program.LocalFolder, update.Version)) return;
+            if (!AskToUpdate(update.Version))
+            {
+                AppUpdates.RememberSkip(Program.LocalFolder, update.Version);
+                return;
+            }
             manual = true;
             var pending = await AppUpdates.PrepareAsync(update);
             if (IsDisposed || uninstallRequested) return;
@@ -131,7 +136,7 @@ internal sealed class DownloadWindow : Form
         {
             var message = new Label { Text = "Version " + version.ToString(3) + " is available. Update and restart now?",
                 Location = new Point(16, 15), Size = new Size(358, 50) };
-            var skip = new Button { Text = "Skip", DialogResult = DialogResult.Cancel, Location = new Point(198, 69), AutoSize = true };
+            var skip = new Button { Text = "Skip this version", DialogResult = DialogResult.Cancel, Location = new Point(156, 69), AutoSize = true };
             var update = new Button { Text = "Update", DialogResult = DialogResult.OK, Location = new Point(280, 69), AutoSize = true };
             dialog.Controls.AddRange(new Control[] { message, skip, update });
             dialog.CancelButton = skip;
@@ -187,7 +192,7 @@ internal sealed class DownloadWindow : Form
         if (!String.IsNullOrWhiteSpace(configured))
             return Path.GetFullPath(configured);
         string sameFolder = AppDomain.CurrentDomain.BaseDirectory;
-        if (SteamEngineDiscovery.FindInFolder(sameFolder) != null || Directory.Exists(Path.Combine(sameFolder, "data")))
+        if (SteamEngineDiscovery.HasDownloaderInstall(sameFolder))
             return sameFolder;
         DirectoryInfo parent = Directory.GetParent(sameFolder.TrimEnd(Path.DirectorySeparatorChar));
         if (parent != null && File.Exists(Path.Combine(parent.FullName, "download-web.ps1")) &&
@@ -335,7 +340,7 @@ internal sealed class DownloadWindow : Form
         setupDetails.LinkColor = Color.FromArgb(237, 174, 107);
         setupDetails.LinkClicked += (sender, args) =>
         {
-            string log = Path.Combine(Program.LocalFolder, "desktop.log");
+            string log = Path.Combine(Program.LocalFolder, "engine-setup.log");
             if (File.Exists(log)) Process.Start(new ProcessStartInfo(log) { UseShellExecute = true });
         };
         progressPanel.Controls.Add(setupDetails);
@@ -437,8 +442,8 @@ internal sealed class DownloadWindow : Form
                     using (var engineSetup = new Process { StartInfo = PowerShellHost.StartInfo(runtime, root, "Setup.ps1", "") })
                     {
                         engineSetup.StartInfo.EnvironmentVariables["RFMM_SETUP_STAGE"] = setupStage;
-                        engineSetup.OutputDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
-                        engineSetup.ErrorDataReceived += (sender, args) => PowerShellHost.Log(args.Data);
+                        engineSetup.OutputDataReceived += (sender, args) => PowerShellHost.LogSetup(args.Data);
+                        engineSetup.ErrorDataReceived += (sender, args) => PowerShellHost.LogSetup(args.Data);
                         engineSetup.Start();
                         setupProcess = engineSetup;
                         cancelSetup.Show();
@@ -472,6 +477,7 @@ internal sealed class DownloadWindow : Form
             }
             catch (Exception error)
             {
+                PowerShellHost.LogSetup(error.Message);
                 ShowSetupError(error.Message);
             }
             finally
@@ -774,7 +780,7 @@ internal sealed class DownloadWindow : Form
             if (IsDisposed) return;
             string scriptPolicy = Regex.IsMatch(reply.nonce ?? "", "^[0-9a-f]{32}$")
                 ? "'nonce-" + reply.nonce + "'" : "'none'";
-            string headers = "Content-Type: " + reply.type + "; charset=utf-8\r\n"
+            string headers = "Content-Type: " + reply.type + "\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
                 + "Content-Security-Policy: default-src 'self'; script-src " + scriptPolicy + "; "
                 + "style-src 'self' 'unsafe-inline'; img-src data: https://ar-gcp-cdn.bistudio.com/image/ https://reforger.armaplatform.com/_next/static/media/; frame-ancestors 'none'; base-uri 'none'\r\n";

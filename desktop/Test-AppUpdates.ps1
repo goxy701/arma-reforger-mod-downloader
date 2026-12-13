@@ -98,7 +98,35 @@ try {
   }
 } finally { Remove-Item -LiteralPath (Join-Path $testFolder 'ArmaReforgerServer.exe') -ErrorAction SilentlyContinue }
 'Existing server discovery checks passed.'
+$portable = Join-Path $fixture 'portable'
+$portableData = Join-Path $portable 'data'
+[void][IO.Directory]::CreateDirectory($portableData)
+$hasInstall = $discover.GetMethod('HasDownloaderInstall', $flags)
+if ($hasInstall.Invoke($null,@($portable.PSObject.BaseObject))) { throw 'An unrelated data folder was accepted as a downloader installation.' }
+[IO.File]::WriteAllText((Join-Path $portableData 'batch1-serverconfig.json'), '{}')
+if (!$hasInstall.Invoke($null,@($portable.PSObject.BaseObject))) { throw 'A portable downloader with a saved queue was not discovered.' }
 $installPayload = $assembly.GetType('Program', $true).GetMethod('InstallPayload', $flags)
+$prunePayloads = $assembly.GetType('Program', $true).GetMethod('PrunePayloads', $flags)
+$cache = Join-Path $fixture 'prune-app'
+$current = 'A' * 20
+$stale = 'B' * 20
+$busy = 'C' * 20
+$legacy = 'D' * 20
+$cutoff = [datetime]::UtcNow.AddDays(-14)
+foreach ($revision in $current,$stale,$busy,$legacy) {
+  $folder = Join-Path $cache $revision
+  [void][IO.Directory]::CreateDirectory($folder)
+  [IO.File]::WriteAllText((Join-Path $folder 'page.html'), 'fixture')
+  if ($revision -ne $legacy) { [IO.File]::WriteAllText((Join-Path $cache "$revision.lease"), '') }
+  [IO.Directory]::SetLastWriteTimeUtc($folder, $cutoff.AddDays(-1))
+}
+$liveLease = [IO.File]::Open((Join-Path $cache "$busy.lease"), 'Open', 'ReadWrite', 'None')
+try { $prunePayloads.Invoke($null,@($cache.PSObject.BaseObject,$current.PSObject.BaseObject,$cutoff)) | Out-Null }
+finally { $liveLease.Dispose() }
+if ((Test-Path -LiteralPath (Join-Path $cache $stale)) -or
+    @($current,$busy,$legacy | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $cache $_) 'page.html') }).Count -ne 3) {
+  throw 'Runtime pruning must preserve the current, leased, and legacy revisions.'
+}
 $testLocation = Join-Path $fixture 'extracted-package'
 $installArguments = [object[]]@($testLocation.PSObject.BaseObject)
 $extracted = $installPayload.Invoke($null, $installArguments)
@@ -132,8 +160,11 @@ $echoRuntime = Join-Path $fixture 'utf8-worker'
 @'
 $utf8 = [Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = [Console]::OutputEncoding = $utf8
-$request = [Console]::ReadLine().TrimStart([char]0xFEFF) | ConvertFrom-Json
-[Console]::WriteLine('RFMM ' + (@{ status=200; body=$request.path } | ConvertTo-Json -Compress))
+while ($null -ne ($line = [Console]::ReadLine())) {
+  $request = $line.TrimStart([char]0xFEFF) | ConvertFrom-Json
+  if ($request.path -eq '/slow') { Start-Sleep -Milliseconds 450 }
+  [Console]::WriteLine('RFMM ' + (@{ status=200; body=$request.path } | ConvertTo-Json -Compress))
+}
 '@ | Set-Content -LiteralPath (Join-Path $echoRuntime 'download-web.ps1') -Encoding Ascii
 $savedInput = [Console]::InputEncoding
 $reader = $null
@@ -146,11 +177,25 @@ try {
   if (!$replyTask.Wait(15000) -or $replyTask.Result.body -cne $sample) {
     throw 'The Windows desktop transport did not round-trip UTF-8 under a legacy console code page.'
   }
+  $slow = $hostType.GetMethod('SendWithTimeoutAsync', $instanceFlags).Invoke($reader, @('/slow','POST',[timespan]::FromMilliseconds(50)))
+  $expired = $false
+  try { $null = $slow.GetAwaiter().GetResult() } catch { $expired = $_.Exception.ToString() -match 'still working' }
+  if (!$expired) { throw 'The slow request did not return a recoverable timeout.' }
+  Start-Sleep -Milliseconds 650
+  $next = $hostType.GetMethod('SendAsync', $instanceFlags).Invoke($reader, @('/next','GET'))
+  if (!$next.Wait(5000) -or $next.Result.body -cne '/next') { throw 'The timeout consumed or misrouted a later reply.' }
 } finally {
   if ($reader) { $reader.Dispose() }
   [Console]::InputEncoding = $savedInput
 }
 'Windows desktop request and response UTF-8 checks passed.'
+$skipVersion = [version]'4.5.6'
+$argsSkip = [object[]]@($fixture.PSObject.BaseObject, $skipVersion)
+$feature.GetMethod('RememberSkip', $flags).Invoke($null, $argsSkip) | Out-Null
+$remembered = $feature.GetMethod('WasSkipped', $flags)
+if (!$remembered.Invoke($null,$argsSkip) -or $remembered.Invoke($null,@($fixture.PSObject.BaseObject,[version]'4.5.7'))) {
+  throw 'The saved skip did not apply only to the selected version.'
+}
 $notice = Join-Path $extracted 'NOTICE'
 $expectedNotice = (Get-FileHash -LiteralPath $notice -Algorithm SHA256).Hash
 [IO.File]::WriteAllBytes($notice, (New-Object byte[] (Get-Item -LiteralPath $notice).Length))

@@ -17,7 +17,8 @@ internal static class AppUpdates
     private const long RepoId = 1459406111;
     private const string Api = "https://api.github.com/";
     private const string AssetName = "ReforgerModDownloader.exe";
-    private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient Http = CreateClient(30);
+    private static readonly HttpClient AssetHttp = CreateClient(180);
 
     internal sealed class Release
     {
@@ -54,12 +55,12 @@ internal static class AppUpdates
         internal Asset Asset;
     }
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(int timeoutSeconds)
     {
         // This executable uses the .NET Framework compiler, whose legacy TLS defaults can reject GitHub.
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.Timeout = TimeSpan.FromSeconds(30);
+        client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
         client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ReforgerModDownloader/1.0");
         return client;
@@ -74,6 +75,20 @@ internal static class AppUpdates
             return null;
         version = new Version(version.Major, version.Minor, version.Build, 0);
         return version > current ? version : null;
+    }
+
+    internal static bool WasSkipped(string folder, Version version)
+    {
+        try { return File.ReadAllText(Path.Combine(folder, "skipped-app-update.txt")).Trim() == version.ToString(3); }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal static void RememberSkip(string folder, Version version)
+    {
+        try { File.WriteAllText(Path.Combine(folder, "skipped-app-update.txt"), version.ToString(3)); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static void ValidateRepository(Repository repository)
@@ -150,7 +165,7 @@ internal static class AppUpdates
                 : uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com";
             if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || !trustedHost)
                 throw new InvalidDataException("GitHub redirected the update to an unexpected URL.");
-            using (HttpResponseMessage response = await Http.GetAsync(uri))
+            using (HttpResponseMessage response = await (asset ? AssetHttp : Http).GetAsync(uri))
             {
                 int status = (int)response.StatusCode;
                 if (status >= 300 && status < 400 && response.Headers.Location != null)

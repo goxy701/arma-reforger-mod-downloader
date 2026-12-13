@@ -16,6 +16,7 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 
 - **Windows** uses [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Run the EXE.
 - **Linux** requires PowerShell 7, GTK 3, and WebKitGTK 4.1. Extract the archive and run `./ReforgerModDownloader`.
+- **Linux engine setup** uses your distribution's SteamCMD package. Ubuntu provides it in multiverse, and Debian provides it in non-free. On 64-bit Debian or Ubuntu, enable i386 packages if the SteamCMD package requires them. Launching a local Windows copy of Reforger uses Wine.
 - **Mod downloads** use the free Arma Reforger dedicated server. Reuse an existing installation or select **Install engine**. Setup uses SteamCMD with anonymous login and requires about 20 GB.
 
 ## Use an existing game outside Steam

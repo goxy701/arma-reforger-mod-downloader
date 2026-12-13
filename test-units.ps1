@@ -82,23 +82,23 @@ $nometa = Join-Path $tmp 'Mod_DDDDDDDDDDDDDDDD'
 New-Item -ItemType Directory -Force $nometa | Out-Null
 
 Write-Host 'completion rule (the addon meta file list)'
-Check 'matching file list is complete'        (Test-AddonComplete $ok $null)
-Check 'wrong file size is not complete'       (-not (Test-AddonComplete $short $null))
-Check 'missing file is not complete'          (-not (Test-AddonComplete $gone $null))
-Check 'no meta at all is not complete'        (-not (Test-AddonComplete $nometa $null))
-Check 'cache returns the same answer'         ((Test-AddonComplete $ok $null) -eq $true)
+Check 'matching file list is complete'        (Test-AddonComplete $ok)
+Check 'wrong file size is not complete'       (-not (Test-AddonComplete $short))
+Check 'missing file is not complete'          (-not (Test-AddonComplete $gone))
+Check 'no meta at all is not complete'        (-not (Test-AddonComplete $nometa))
+Check 'cache returns the same answer'         ((Test-AddonComplete $ok) -eq $true)
 $metaPath = Join-Path $ok 'meta'
 $savedMeta = [IO.File]::ReadAllText($metaPath)
 [IO.File]::WriteAllText($metaPath, '{"meta":{"versions":[]}}')
-Check 'an in-place metadata rewrite invalidates completion' (!(Test-AddonComplete $ok $null))
+Check 'an in-place metadata rewrite invalidates completion' (!(Test-AddonComplete $ok))
 [IO.File]::WriteAllText($metaPath, $savedMeta)
-Check 'restoring metadata invalidates the negative result' (Test-AddonComplete $ok $null)
+Check 'restoring metadata invalidates the negative result' (Test-AddonComplete $ok)
 $pakPath = Join-Path $ok 'data.pak'
 [IO.File]::WriteAllText($pakPath, 'short')
 $script:exactCache[$ok].expires = [datetime]::MinValue
-Check 'the cache rechecks an in-place payload change after expiry' (!(Test-AddonComplete $ok $null))
+Check 'the cache rechecks an in-place payload change after expiry' (!(Test-AddonComplete $ok))
 [IO.File]::WriteAllText($pakPath, ('x' * 100))
-$null = Test-AddonComplete $ok $null -Fresh
+$null = Test-AddonComplete $ok -Fresh
 
 Write-Host 'state files (atomic write, tolerant read)'
 $f = Join-Path $tmp 'state.json'
@@ -119,6 +119,36 @@ $threw = $false
 try { Save-Json @{} 'notapath' } catch { $threw = $true }
 Check 'a non-path is refused loudly'          $threw
 Check 'missing file returns the default'      ((Read-Json (Join-Path $tmp 'nope.json') 'dflt') -eq 'dflt')
+Save-Json @{ a = 42 } $f
+$held = [IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
+try {
+  $failedRead = $false
+  try { $null = Read-Json $f @{ a = -1 } } catch [IO.IOException] { $failedRead = $true }
+  Check 'an unreadable existing state file never supplies defaults' $failedRead
+} finally { $held.Dispose() }
+Check 'a temporarily unreadable file survives without another corrupt backup' (
+  (Read-Json $f $null).a -eq 42 -and @(Get-ChildItem $tmp -Filter '*.corrupt-*').Count -eq 1)
+
+& {
+  $requestScript = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'download-web.ps1'), [ref]$null, [ref]$null)
+  foreach ($name in 'Write-DashboardError','Invoke-DashboardRequest') {
+    $definition = $requestScript.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    . ([scriptblock]::Create($definition.Extent.Text))
+  }
+  $Desktop = $true
+  $mutating = @()
+  $JsonType = 'application/json; charset=utf-8'
+  $stream = [pscustomobject]@{}
+  $stream | Add-Member ScriptMethod Write { throw [IO.IOException]::new('fixture response disconnected') }
+  $stream | Add-Member ScriptMethod Close { throw [IO.IOException]::new('fixture response already closed') }
+  $reply = [pscustomobject]@{ Headers = [Net.WebHeaderCollection]::new(); Nonce = $null; StatusCode = 200; ContentType = ''; OutputStream = $stream }
+  $ctx = [pscustomobject]@{ Request = [pscustomobject]@{ Url = [uri]'https://reforger.local/unavailable' }; Response = $reply }
+  $stayedUp = $true
+  try { Invoke-DashboardRequest $ctx } catch { $stayedUp = $false }
+  $reply.OutputStream = [IO.MemoryStream]::new()
+  Invoke-DashboardRequest $ctx
+  Check 'a disconnected response leaves the handler available for the next request' ($stayedUp -and $reply.StatusCode -eq 404)
+}
 
 Write-Host 'engine config (the engine refuses a config without these)'
 $stub = $CfgStub | ConvertFrom-Json
@@ -243,42 +273,44 @@ New-Item -ItemType Directory -Force $cd | Out-Null
 [IO.File]::WriteAllText((Join-Path $cd 'data001.pak'), ('y' * 20))
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "data.pak", "size": 10 }, { "name": "data001.pak", "size": 20 } ] } } ] } }' |
   Set-Content (Join-Path $cd 'meta')
-$cmt = (Get-Item $cd).LastWriteTime
-Check 'an addon whose files match its meta is complete' (Test-AddonComplete $cd $cmt)
+Check 'an addon whose files match its meta is complete' (Test-AddonComplete $cd)
 # the newest file does not change when an OLDER one is deleted, so the cache must
 # also look at the folder's own write time
 Start-Sleep -Milliseconds 60
 Remove-Item (Join-Path $cd 'data001.pak')
-Check 'deleting an older file invalidates the cached result' (-not (Test-AddonComplete $cd $cmt))
+Check 'deleting an older file invalidates the cached result' (-not (Test-AddonComplete $cd))
 
 $md = Join-Path $tmp 'complete\Add_EEEEFFFF00001111'
 New-Item -ItemType Directory -Force $md | Out-Null
 'x' | Set-Content (Join-Path $md 'data.pak')
 '{ "meta": { "versions": [ { "package": { } } ] } }' | Set-Content (Join-Path $md 'meta')
-Check 'meta without a file list is not complete' (-not (Test-AddonComplete $md (Get-Item $md).LastWriteTime))
+Check 'meta without a file list is not complete' (-not (Test-AddonComplete $md))
 '{ "meta": { "versions": [ { "package": { "files": [ { "size": 5 } ] } } ] } }' | Set-Content (Join-Path $md 'meta')
-Check 'meta entry without a name is not complete' (-not (Test-AddonComplete $md (Get-Item $md).LastWriteTime))
+Check 'meta entry without a name is not complete' (-not (Test-AddonComplete $md))
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "../outside.pak", "size": 5 } ] } } ] } }' | Set-Content (Join-Path $md 'meta')
-Check 'meta pointing outside the folder is not complete' (-not (Test-AddonComplete $md (Get-Item $md).LastWriteTime))
+Check 'meta pointing outside the folder is not complete' (-not (Test-AddonComplete $md))
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "C:\\Windows\\win.ini", "size": 5 } ] } } ] } }' | Set-Content (Join-Path $md 'meta')
-Check 'meta with an absolute path is not complete' (-not (Test-AddonComplete $md (Get-Item $md).LastWriteTime))
+Check 'meta with an absolute path is not complete' (-not (Test-AddonComplete $md))
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "data.pak", "size": -5 } ] } } ] } }' | Set-Content (Join-Path $md 'meta')
-Check 'meta with a negative size is not complete' (-not (Test-AddonComplete $md (Get-Item $md).LastWriteTime))
+Check 'meta with a negative size is not complete' (-not (Test-AddonComplete $md))
 
 $gd = Join-Path $tmp 'complete\Add_0000111122223333'
 New-Item -ItemType Directory -Force $gd | Out-Null
 [IO.File]::WriteAllText((Join-Path $gd 'a.pak'), 'x')
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "a.pak", "size": 1 }, { "name": "b.pak", "size": 2 } ] } } ] } }' |
   Set-Content (Join-Path $gd 'meta')
-Check 'a missing listed file is incomplete' (-not (Test-AddonComplete $gd (Get-Item (Join-Path $gd 'a.pak')).LastWriteTime))
+Check 'a missing listed file is incomplete' (-not (Test-AddonComplete $gd))
 Start-Sleep -Milliseconds 60
 [IO.File]::WriteAllText((Join-Path $gd 'b.pak'), 'yy')
-$newest = (Get-ChildItem $gd -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
-Check 'creating the missing file makes it complete' (Test-AddonComplete $gd $newest)
+Check 'creating the missing file makes it complete' (Test-AddonComplete $gd)
 Start-Sleep -Milliseconds 60
 [IO.File]::WriteAllText((Join-Path $gd 'a.pak'), 'zz')
-$newest2 = (Get-ChildItem $gd -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
-Check 'changing a file size invalidates completion' (-not (Test-AddonComplete $gd $newest2))
+Check 'a fresh verification catches a changed file length' (-not (Test-AddonComplete $gd -Fresh))
+$pruned = Join-Path $tmp 'expired-addon'
+$script:exactCache[$pruned] = @{ expires = [datetime]::MinValue }
+$script:exactCacheSweepAt = [datetime]::MinValue
+$null = Test-AddonComplete $gd
+Check 'the validation cache prunes expired addon paths' (!$script:exactCache.ContainsKey($pruned))
 
 Write-Host 'watchdog failure scan (resumable, no double counting)'
 $logLines = @(
@@ -298,6 +330,14 @@ $startupLog = @($startupRefusal, $startupRefusal, 'BACKEND (E): Failed to fetch 
 $startupScan = Get-WorkshopFailures $startupLog 0 'AAAABBBBCCCCDDDD'
 Check 'a startup refusal counts the reported ID once without blaming the previous download' (
   $startupScan.counts.Count -eq 1 -and $startupScan.counts['59664C0CB36501CD'] -eq 1)
+$engineLog = Join-Path $tmp 'watchdog-scan.log'
+[IO.File]::WriteAllLines($engineLog, [string[]]@($logLines[0]))
+$scan = Read-WorkshopFailureLog $engineLog 0 $null
+[IO.File]::AppendAllLines($engineLog, [string[]]@($logLines[1]))
+$next = Read-WorkshopFailureLog $engineLog $scan.offset $scan.current
+$same = Read-WorkshopFailureLog $engineLog $next.offset $next.current
+Check 'the watchdog resumes a completed engine log at its previous byte offset' (
+  $scan.counts.Count -eq 0 -and $next.counts['AAAABBBBCCCCDDDD'] -eq 1 -and $same.counts.Count -eq 0)
 
 Write-Host 'download checksum'
 $hf = Join-Path $tmp 'hash.bin'
@@ -571,6 +611,10 @@ Merge-ServerMods $sv @(
 ) $sz
 Check 'Merge keeps only the valid id' (@($sv.mods).Count -eq 1 -and $sv.mods[0].id -eq 'ABCDEF0123456789')
 Check 'invalid ids never reach the size map' ((-not $sizeMap.ContainsKey('*')) -and (-not $sizeMap.ContainsKey('..\x')))
+Set-WorkshopSize $sz 'ABCDEF0123456789' '' 90 $true
+Merge-ServerMods $sv @([pscustomobject]@{ id = 'ABCDEF0123456789'; name = 'Recovered name' }) $sz
+Check 'the refreshed server fills an unnamed size entry without losing the measured size' (
+  $sizeMap['ABCDEF0123456789'].name -ceq 'Recovered name' -and $sizeMap['ABCDEF0123456789'].bytes -eq 90)
 function Get-Detail {
   param($Id)
   [pscustomobject]@{ name = 'S'; passwordProtected = $false; mods = @(
@@ -624,11 +668,11 @@ $dots = Join-Path $tmp 'dots\Add_0A0B0C0D0E0F0102'
 New-Item -ItemType Directory -Force $dots | Out-Null
 [IO.File]::WriteAllText((Join-Path $dots 'a..b.pak'), 'abc')
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "a..b.pak", "size": 3 } ] } } ] } }' | Set-Content (Join-Path $dots 'meta')
-Check 'a name like a..b.pak is a legal file' (Test-AddonComplete $dots (Get-Item $dots).LastWriteTime)
+Check 'a name like a..b.pak is a legal file' (Test-AddonComplete $dots)
 $esc = Join-Path $tmp 'dots\Add_0A0B0C0D0E0F0304'
 New-Item -ItemType Directory -Force $esc | Out-Null
 '{ "meta": { "versions": [ { "package": { "files": [ { "name": "..\\outside.pak", "size": 3 } ] } } ] } }' | Set-Content (Join-Path $esc 'meta')
-Check 'a .. segment is still rejected' (-not (Test-AddonComplete $esc (Get-Item $esc).LastWriteTime))
+Check 'a .. segment is still rejected' (-not (Test-AddonComplete $esc))
 
 'not json' | Set-Content (Join-Path $Data 'skipped.json')
 $script:skippedAt = (Get-Date).AddMinutes(-10)
@@ -1129,7 +1173,11 @@ $null = Wait-Job $hold -Timeout 20000
 Remove-Job $hold -Force -ErrorAction SilentlyContinue
 $free = Lock-Engine 5000
 Check 'the lock is available again after the holder exits' ($null -ne $free)
-if ($free) { $free.ReleaseMutex() }
+if ($free) {
+  $handle = if (!$IsLinux) { $free.SafeWaitHandle }
+  Unlock-Engine $free
+  if (!$IsLinux) { Check 'releasing a Windows engine lock disposes its handle' $handle.IsClosed }
+}
 
 Write-Host 'engine ownership (only the engine we started)'
 $none = Get-OwnEngine (Join-Path $tmp 'no-such-config.json')
@@ -1252,7 +1300,7 @@ Write-Host 'server browser latency'
   $ping = [Threading.Tasks.TaskCompletionSource[object]]::new()
   $script:regionLatency = $null
   $script:regionProbes = @{ timer = [Diagnostics.Stopwatch]::StartNew()
-    pending = @{ london = @{ probe = [Net.NetworkInformation.Ping]::new(); task = $ping.Task } } }
+    pending = @{ london = $ping.Task } }
   $waiting = Measure-ServerRegions
   Check 'an unfinished regional ping returns control to the dashboard' ($waiting.pending -eq $true -and !$ping.Task.IsCompleted)
   $ping.SetResult([pscustomobject]@{ Status = 'Success'; RoundtripTime = 20 })
@@ -1294,6 +1342,9 @@ Write-Host 'server browser latency'
   $script:regionLatency = $null
   $fallback = Get-Browse @{ sort = 'ping' }
   Check 'missing ping measurements fall back to player order' ($fallback.servers[0].players -eq 27)
+  $withoutLimit = Get-Browse @{ maxPing = '50' }
+  Check 'an unavailable latency measurement shows servers and reports the skipped limit' (
+    $withoutLimit.servers.Count -gt 0 -and $withoutLimit.latencyUnavailable)
 }
 Write-Host 'population discovery'
 & {
