@@ -92,11 +92,13 @@ GameUserSettings {
   $token = $start.EnvironmentVariables['RFMM_DESKTOP_SESSION_TOKEN']
 
   Assert ((Ask '/edit-preset?action=create&name=Ignored' 'POST').status -eq 403) 'Preset writes require the desktop token'
+  $clean = (Ask '/custom-presets').json
+  Assert ($clean.presets.Count -eq 0 -and !$clean.PSObject.Properties['warning']) 'Opening a clean preset list returns no recovery warning'
   $brokenStore = Join-Path $data 'custom-presets.json'
   [IO.File]::WriteAllText($brokenStore, '{"presets":[')
   $recovered = (Ask '/custom-presets').json
   $backupStore = @(Get-ChildItem -LiteralPath $data -Filter 'custom-presets.json.corrupt-*')
-  Assert ($recovered.presets.Count -eq 0 -and $recovered.warning -and $backupStore.Count -eq 1 -and
+  Assert ($recovered.presets.Count -eq 0 -and $recovered.warning -is [string] -and $recovered.warning -and $backupStore.Count -eq 1 -and
     [IO.File]::ReadAllText($backupStore[0].FullName) -ceq '{"presets":[') 'Invalid saved presets are backed up and reported before opening an empty list'
   $preset = (Edit-Preset 'create' '&name=My%20loadout').json.preset
   $picker = Ask "/choose-preset-folder?id=$($preset.id)&revision=$($preset.revision)&t=$token" 'POST'

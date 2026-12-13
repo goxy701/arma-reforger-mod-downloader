@@ -1860,7 +1860,7 @@ async function loadPresetChoices(){
  presetSelect.hidden=!data.presets.length;
  document.getElementById('presetsEmpty').hidden=!!data.presets.length;
  presetServers=data.servers;
- return data.warning;
+ return typeof data.warning==='string'?data.warning:'';
 }
 function renderPreset(preset){
  if(selectedPreset?.id!==preset?.id)presetSearch.value='';

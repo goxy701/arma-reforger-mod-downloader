@@ -1355,6 +1355,7 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
   # Read measured regions in latency order. The final group retains the directory order for unmeasured servers.
   $wanted = $Page * 24 + 1
   $batchLimit = if ($CountMatches) { 2 } else { 5 }
+  $sortByPlayers = $Resource.StartsWith('servers?sort=players&')
   for ($step = 0; $step -lt $batchLimit -and $scan.group -lt $scan.groups.Count -and
       ($CountMatches -or $scan.rows.Count -lt $wanted); $step++) {
     $region = $scan.groups[$scan.group]
@@ -1372,11 +1373,18 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
     }
     # With descending player order, seek to the first page containing empty servers.
     # Keep the request size at 100 because larger page strides can omit results.
-    $lastServer = $batch.data | Select-Object -Last 1
-    $endsEmpty = $lastServer.online -and $null -ne $lastServer.players -and $lastServer.players -eq 0
-    if ($scan.seekEmpty -and ($scan.low -gt 0 -or ($scan.next -eq 1 -and !$endsEmpty -and $scan.last -gt 1))) {
+    $hasEmpty = $hasPlayers = $false
+    if ($sortByPlayers -and $Bands.Count) {
+      foreach ($server in $batch.data) {
+        if (!$server.online -or $null -eq $server.players) { continue }
+        if ($server.players -eq 0) { $hasEmpty = $true; break }
+        if ($server.players -gt 0) { $hasPlayers = $true }
+      }
+    }
+    if ($scan.seekEmpty -and ($scan.low -gt 0 -or ($scan.next -eq 1 -and $hasPlayers -and !$hasEmpty -and $scan.last -gt 1))) {
       if ($scan.low -eq 0) { $scan.low = 2; $scan.high = $scan.last }
-      elseif ($endsEmpty -or !$lastServer) { $scan.high = $scan.next }
+      # A page with only unreported counts may be past the empty servers.
+      elseif ($hasEmpty -or !$hasPlayers) { $scan.high = $scan.next }
       else { $scan.low = $scan.next + 1 }
       if ($scan.low -lt $scan.high) {
         $scan.next = [int][Math]::Floor(($scan.low + $scan.high) / 2)
@@ -1395,7 +1403,7 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
       $scan.seen[$server.id] = $true
       $scan.rows.Add($server)
     }
-    if ($Bands.Count -and $Resource.StartsWith('servers?sort=players&') -and 'none' -notin $Bands -and $endsEmpty) {
+    if ($hasEmpty -and 'none' -notin $Bands) {
       $scan.last = $scan.next
     }
     $scan.next++

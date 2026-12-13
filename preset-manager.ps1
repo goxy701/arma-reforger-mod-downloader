@@ -383,8 +383,10 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $state = Get-PresetStore ([ref]$backup)
   $warning = if ($backup) { "The saved presets file was invalid. Its backup is $backup. The preset list is empty." }
   if ($Read -and !$id) {
-    return @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId)
-      servers = @($serverList | Sort-Object name | Select-Object id,name); warning = $warning }
+    $choices = @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId)
+      servers = @($serverList | Sort-Object name | Select-Object id,name) }
+    if ($warning) { $choices.warning = $warning }
+    return $choices
   }
   $preset = $state.presets | Where-Object id -eq $id | Select-Object -First 1
   if (!$preset -and ($Read -or $action -ne 'create')) {

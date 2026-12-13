@@ -1352,13 +1352,16 @@ Write-Host 'population discovery'
   $script:populationRequests = [Collections.Generic.List[int]]::new()
   $script:filteredBrowse = $null
   $script:directoryCache = @{}
+  $populationHasUnknownTail = $false
   function Get-DirectoryResponse([string]$Resource, [int]$Ttl, [switch]$Refresh) {
     if ($Resource -notmatch 'perPage=100&page=([0-9]+)$') { throw "Unexpected request: $Resource" }
     $page = [int]$Matches[1]
     $script:populationRequests.Add($page)
     $rows = @(for ($i = 1; $i -le 30; $i++) {
       @{ id = ('00000000-0000-0000-{0:D4}-{1:D12}' -f $page,$i); online = $true; maxPlayers = 60
-         players = if ($page -lt 37 -or ($page -eq 37 -and $i -le 3)) { 1 } else { 0 } }
+         players = if ($page -lt 37 -or ($page -eq 37 -and $i -le 3)) { 1 }
+           elseif ($populationHasUnknownTail -and ($page -gt 37 -or $i -eq 30)) { $null }
+           else { 0 } }
     })
     @{ data = $rows; meta = @{ totalPages = 45 } }
   }
@@ -1372,6 +1375,13 @@ Write-Host 'population discovery'
   $next = Get-Browse $query
   Check 'empty results keep their place across pages' ($next.page -eq 2 -and
     $next.servers[0].id -eq '00000000-0000-0000-0037-000000000028')
+  $populationHasUnknownTail = $true
+  $script:filteredBrowse = $null
+  $query.page = 1
+  $reply = Get-Browse $query
+  for ($attempt = 0; $reply.pending -and $attempt -lt 10; $attempt++) { $reply = Get-Browse $query }
+  Check 'empty-only filtering keeps zero-player servers before unreported population' (
+    $reply.servers.Count -eq 24 -and $reply.servers[0].id -eq '00000000-0000-0000-0037-000000000004')
 }
 Write-Host 'server lock and deletion'
 & {

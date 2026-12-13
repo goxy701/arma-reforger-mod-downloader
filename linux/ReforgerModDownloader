@@ -114,7 +114,7 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
             "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "game-client.json", "server-collection.json",
             "engine-error.log", "engine-output.log", "engine-location.txt", "skip-engine-setup.flag",
             "mod-update-available.json", "mod-update-batch.json", "paused.flag", "preset-scenarios.log",
-            "queue-revision.txt", "redownload.json", "setup.log", "skipped.json", "update-progress.json",
+            "queue-blocked.flag", "queue-revision.txt", "redownload.json", "setup.log", "skipped.json", "update-progress.json",
             "preset-launch.out.log", "preset-launch.err.log", ".preset-state.lock",
             "verify.json", "watchdog-error.log", "watchdog-output.log", "watchdog.log",
         }

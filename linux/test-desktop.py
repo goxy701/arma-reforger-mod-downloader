@@ -248,6 +248,8 @@ time.sleep(60)
         data = home / "data"
         data.mkdir(parents=True)
         (data / "batch1-serverconfig.json").touch()
+        blocked_queue = data / "queue-blocked.flag"
+        blocked_queue.touch()
         unrelated = data / "keep.txt"
         unrelated.touch()
         engine = home / "armar-server/ArmaReforgerServer"
@@ -299,6 +301,7 @@ time.sleep(60)
                 assert_blocked("Unmount")
         app.uninstall_package(launcher, manifest, home, data, game, remove_engine, standalone)
         assert not launcher.exists() and not private.exists() and not (data / "batch1-serverconfig.json").exists()
+        assert not blocked_queue.exists()
         assert engine.exists() != remove_engine and (game / "keep.pak").is_file() and unrelated.is_file()
         assert server.exists() != remove_engine
 
