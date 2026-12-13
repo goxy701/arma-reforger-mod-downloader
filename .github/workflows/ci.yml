@@ -9,6 +9,7 @@ on:
 jobs:
   linux-desktop:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -18,7 +19,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gir1.2-gtk-3.0 gir1.2-webkit2-4.1 python3-gi xvfb xauth
       - name: Package Linux desktop app
-        run: sh linux/package.sh
+        run: |
+          sh linux/package.sh
+          sha256sum dist/ReforgerModDownloader-linux-x64.tar.gz > "$RUNNER_TEMP/linux-package.sha256"
+          sh linux/package.sh
+          sha256sum -c "$RUNNER_TEMP/linux-package.sha256"
       - name: Open the packaged app with a fixture queue
         env:
           RFMM_SCREENSHOTS: ${{ runner.temp }}/rfmm-ui
@@ -60,6 +65,7 @@ jobs:
 
   desktop:
     runs-on: windows-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -93,6 +99,7 @@ jobs:
   audit:
     # the tool targets Windows PowerShell 5.1, so the gate runs on Windows
     runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -101,8 +108,8 @@ jobs:
       - name: Install PSScriptAnalyzer for Windows PowerShell
         shell: powershell
         run: |
-          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber
-          (Get-Module -ListAvailable PSScriptAnalyzer | Select-Object -First 1).Version
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force -AllowClobber
+          (Get-Module -ListAvailable PSScriptAnalyzer | Where-Object Version -eq '1.25.0').Version
 
       - name: Audit (parse, analyzer, unit tests)
         shell: powershell

@@ -13,6 +13,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -32,6 +33,7 @@ jobs:
 
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,9 +57,11 @@ jobs:
   publish:
     needs: [windows, linux]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: publish-release
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
@@ -71,6 +75,16 @@ jobs:
           path: dist
           pattern: release-*
           merge-multiple: true
+      - name: Require passing main CI for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          result=$(gh api --method GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$sha" -f per_page=1 --jq '.workflow_runs[0].conclusion // ""')
+          [[ "$result" == "success" ]] || { echo "Main CI must pass for $sha before publishing."; exit 1; }
       - name: Check release version and prepare checksums
         run: |
           set -euo pipefail
@@ -88,7 +102,7 @@ jobs:
             dist/ReforgerModDownloader.exe
             dist/ReforgerModDownloader-linux-x64.tar.gz
             dist/ReforgerModDownloader-scripts.zip
-      - name: Publish, verify downloads, and retire the previous release
+      - name: Publish and verify downloads
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -123,7 +137,3 @@ jobs:
             digest=$(sha256sum "dist/$name" | cut -d ' ' -f 1)
             grep -Fxq "$name"$'\t'"sha256:$digest" <<< "$uploaded"
           done
-          if [[ -n "$previous" && "$previous" != "$GITHUB_REF_NAME" ]]; then
-            [[ $(gh api "$endpoint/latest" --jq .tag_name) == "$GITHUB_REF_NAME" ]]
-            gh release delete "$previous" --yes
-          fi
