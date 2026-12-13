@@ -144,7 +144,7 @@ while ($listener.IsListening) {
       $invite = @{ id = $fx.serverId; inviteToken = '' } | ConvertTo-Json -Compress
       $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($invite)).TrimEnd('=').Replace('+','-').Replace('/','_')
       $body = @{ server = @{ id = $fx.serverId; name = $fx.serverName; mods = $mods; online = $true; joinable = $true
-        joinUrl = "steam://run/1874880//$encoded/" } } | ConvertTo-Json -Depth 6
+        joinUrl = "steam://run/1874880//$encoded/"; host = '192.0.2.4'; port = 2401; directJoinCode = '0123456789' } } | ConvertTo-Json -Depth 6
     } elseif ($path -eq '/v2/servers' -and $query['page'] -eq '2' -and $query['sort'] -eq 'name' -and
         $query['region'] -eq 'new_york' -and $query['platform'] -eq 'psn' -and $query['includeOffline'] -eq 'true' -and
         $query['online'] -eq 'false' -and $query['locked'] -eq 'true' -and $query['official'] -eq 'false' -and
@@ -525,6 +525,26 @@ Check 'queued ids are unique and well formed' (@($ids).Count -eq @($ids | Select
 Check 'server ids are unique' (@(Get-ServersData | ForEach-Object { $_.id } | Select-Object -Unique).Count -eq @(Get-ServersData).Count)
 Check 'no job result files are left behind' (@(Get-ChildItem $data -Filter 'job-*.json' -ErrorAction SilentlyContinue).Count -eq 0)
 Check 'the action token did not change' ((Ask $read '/status').json.tok -eq $tok)
+
+"== local game join"
+$gameClientFile = Join-Path $data 'game-client.json'
+Save-Json @{ executable = (Join-Path $tmp 'Removed Game/ArmaReforger.exe') } $gameClientFile
+$local = Start-Worker ''
+try {
+  $localToken = (Ask $local '/status').json.tok
+  $direct = Ask $local "/join-server?id=$($fixture.serverId)&t=$localToken" 'POST'
+  Check 'the local worker returns Direct Join details without a Steam URL' ($direct.status -eq 200 -and !$direct.json.url -and
+    $direct.json.directJoin.code -ceq '0123456789' -and $direct.json.directJoin.address -eq '192.0.2.4' -and
+    $direct.json.directJoin.port -ceq '2401') $direct.body
+  if (!$script:gameRunning) {
+    Check 'Direct Join remains available when the configured game cannot launch' ($direct.json.directJoin.launchError -match 'selected game is unavailable') $direct.body
+  }
+} finally {
+  $local.StandardInput.Close()
+  if (!$local.WaitForExit(3000)) { $local.Kill() }
+  $local.Dispose()
+  Remove-Item -LiteralPath $gameClientFile -ErrorAction SilentlyContinue
+}
 
 if ($RunHttpSuites) {
   $null = Ask $main "/pause?t=$tok" 'POST'

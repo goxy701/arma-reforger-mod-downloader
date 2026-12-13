@@ -1389,7 +1389,7 @@ function Get-ServerPreview($Server) {
     platform = $Server.platform; official = $Server.official; locked = $Server.passwordProtected
     battleye = $Server.battlEye; queue = $Server.queue; queueMax = $Server.queueMax
     gameVersion = $Server.gameVersion; lastSeen = $Server.lastSeen; image = $Server.scenarioThumbnailUrl
-    joinable = [bool]($Server.online -and $Server.joinable -ne $false -and $Server.joinUrl)
+    joinable = [bool]($Server.online -and $Server.joinable -ne $false -and ($script:localGameExecutable -or $Server.joinUrl))
   }
 }
 function Get-ServerPopulation($Server) {
@@ -1584,7 +1584,7 @@ function Save-ServerCollectionEntry($Entry, [string]$Id, [switch]$Recent) {
     $saved
   } finally { Unlock-WorkshopState $lock }
 }
-function Get-LibraryJoin([string]$Id, [switch]$Browser) {
+function Get-LibraryJoin([string]$Id, [switch]$Browser, [switch]$Local) {
   $collection = Get-ServerCollection
   if (!(Test-DirectoryServerId $Id) -or
       ($Id -notin $serverList.id -and $Id -notin $collection.favorites.id -and $Id -notin $collection.recent.id -and
@@ -1592,7 +1592,23 @@ function Get-LibraryJoin([string]$Id, [switch]$Browser) {
     throw 'This server is not in your Library.'
   }
   $server = (Invoke-WorkshopApi "$ApiBase/servers/$Id" -Headers $ApiH -TimeoutSec 10).server
-  if ($server.id -ne $Id -or !$server.online -or !$server.joinable) { throw 'This server is unavailable. Try again later.' }
+  if ($server.id -ne $Id -or !$server.online -or $server.joinable -eq $false -or (!$Local -and !$server.joinable)) {
+    throw 'This server is unavailable. Try again later.'
+  }
+  if ($Local) {
+    $code = [string]$server.directJoinCode
+    $ip = $null
+    $port = 0
+    $address = if ([Net.IPAddress]::TryParse([string]$server.host, [ref]$ip) -and
+        $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and
+        [int]::TryParse([string]$server.port, [ref]$port) -and $port -ge 1 -and $port -le 65535) {
+      $ip.ToString()
+    } else { '' }
+    return @{ server = Get-ServerPreview $server; directJoin = @{
+      name = [string]$server.name; code = if ($code -cmatch '\A[0-9]{10}\z') { $code } else { '' }
+      address = $address; port = if ($address) { [string]$port } else { '' }
+    } }
+  }
   $url = [string]$server.joinUrl
   if ($url -cnotmatch '^steam://run/1874880//([A-Za-z0-9_-]{16,2048})={0,2}/$') {
     throw 'The server directory did not provide a valid Steam invite.'

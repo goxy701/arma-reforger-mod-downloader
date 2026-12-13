@@ -109,7 +109,7 @@ def uninstall_package(launcher, manifest, home, data, game_profile, remove_engin
         targets.append(home / "serverprofile")
         owned = {
             "actions.log", "batch1-serverconfig.json", "batch1-servers.json", "batch1-sizes.json", "custom-presets.json",
-            "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "server-collection.json",
+            "desktop-owner.json", "desktop-token.json", "desktop.log", "download-folder.json", "game-client.json", "server-collection.json",
             "engine-error.log", "engine-output.log", "engine-location.txt", "skip-engine-setup.flag",
             "mod-update-available.json", "mod-update-batch.json", "paused.flag", "preset-scenarios.log",
             "queue-revision.txt", "redownload.json", "setup.log", "skipped.json", "update-progress.json",
@@ -174,7 +174,7 @@ def find_game_profile():
     for library in libraries:
         if (library / proton).is_dir():
             return library / proton
-    return next((library for library in libraries if (library / "steamapps").is_dir()), libraries[0]) / proton
+    return DATA / "game-profile"
 
 
 def engine_is_installed(engine):
@@ -820,18 +820,20 @@ class Downloader(Gtk.Application):
                     reply["body"] = json.dumps({"ok": True, "opened": opened, "prefilled": prefilled, "copied": copied})
                 if PACKAGE_FILES.is_file() and route.path in ("/uninstall-app", "/uninstall-app-and-engine"):
                     GLib.idle_add(self.confirm_uninstall, route.path == "/uninstall-app-and-engine")
-            if reply["status"] == 200 and method == "POST" and route.path in ("/choose-download-folder", "/choose-preset-folder"):
+            if reply["status"] == 200 and method == "POST" and route.path in ("/choose-download-folder", "/choose-preset-folder", "/choose-game-client"):
                 location = json.loads(reply["body"])
                 preset = route.path == "/choose-preset-folder"
-                title = "Choose the folder containing your packed mods" if preset else "Choose where to store the addons folder"
+                game = route.path == "/choose-game-client"
+                title = "Choose the installed Arma Reforger game folder" if game else (
+                    "Choose the folder containing your packed mods" if preset else "Choose where to store the addons folder")
                 picker = Gtk.FileChooserNative.new(title, self.window, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel")
-                folder = Path(location["folder"]) if preset else Path(location["next"]).parent
-                if folder.is_dir():
+                folder = location.get("folder") if preset or game else Path(location["next"]).parent
+                if folder and Path(folder).is_dir():
                     picker.set_current_folder(str(folder))
                 chosen = picker.get_filename() if picker.run() == Gtk.ResponseType.ACCEPT else None
                 picker.destroy()
                 if chosen:
-                    target = "/edit-preset?" if preset else "/save-download-folder?"
+                    target = "/save-game-client?" if game else ("/edit-preset?" if preset else "/save-download-folder?")
                     action = "&action=folder" if preset else ""
                     path = target + route.query + action + "&folder=" + quote(chosen, safe="")
                     self.pool.submit(self.worker.request, path, "POST").add_done_callback(
@@ -840,21 +842,23 @@ class Downloader(Gtk.Application):
                     return False
             if reply["status"] == 200 and method == "POST" and route.path in ("/join-server", "/open-addons-folder"):
                 action = json.loads(reply["body"])
-                if route.path == "/join-server":
+                direct = action.get("directJoin")
+                destination = None
+                if route.path == "/join-server" and not direct:
                     destination = action["url"]
                     if not re.fullmatch(r"steam://run/1874880//[A-Za-z0-9_-]{16,2048}={0,2}/", destination):
                         raise ValueError("The Steam invite was invalid.")
-                else:
+                elif route.path == "/open-addons-folder":
                     folder = Path(action["folder"])
                     if not folder.is_absolute() or not folder.is_dir():
                         raise ValueError("The addons folder is unavailable.")
                     destination = folder.as_uri()
-                if not Gio.AppInfo.launch_default_for_uri(destination, None):
+                if destination and not Gio.AppInfo.launch_default_for_uri(destination, None):
                     raise OSError("Could not open the destination.")
                 receipt = action.get("receipt", "")
                 if route.path == "/join-server" and re.fullmatch(r"[0-9a-f]{32}", receipt):
                     self.pool.submit(self.worker.request, "/record-server-join?" + route.query + "&receipt=" + receipt, "POST")
-                reply["body"] = json.dumps({"msg": action["msg"]})
+                reply["body"] = json.dumps({"msg": action["msg"], "directJoin": direct})
         except Exception as error:
             reply = {"status": 503, "type": "application/json; charset=utf-8", "body": json.dumps({"error": str(error)})}
         self.view.evaluate_javascript(f"window.receiveReply({identity}, {json.dumps(reply)})",

@@ -4,6 +4,7 @@
 | --- | --- |
 | `test-units.ps1` | State, path rules, queue and preset behavior, progress, and Workshop UTF-8. Windows-only checks report explicit skips on Linux. |
 | `tools/Test-StateWrites.ps1` | Atomic swaps, cleanup on failure, normalized engine paths, and two processes making 200 writes each. |
+| `tools/Test-Presets.ps1` | Preset editing, local launch arguments and Direct Join details, and repair of scenario entries for the selected Workshop revision. |
 | `tools/Test-Stress.ps1` | Worker requests against a mock Workshop API, including queue edits, server refresh, cancellation, and state checks. `-RunHttpSuites` also runs the rules and torture suites against an isolated legacy dashboard. |
 | `test-rules.ps1` | Completed addon integrity, recoverable partials, dashboard JavaScript syntax, and malformed-state recovery. |
 | `test-torture.ps1` | Legacy session and request rules, parallel polling, start and pause, and server/refresh workflows. |

@@ -177,7 +177,7 @@ sys.exit(3)
             assert app.find_custom_engine(app.Event(), (standalone.parent,)) is None
         assert app.find_custom_engine(app.Event(), (standalone.parent,)) == binary
         proton = "steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger"
-        assert app.find_game_profile() == profile / ".local/share/Steam" / proton
+        assert app.find_game_profile() == app.DATA / "game-profile"
         (other / "steamapps/appmanifest_1874880.acf").touch()
         assert app.find_game_profile() == other / proton and not app.find_game_profile().exists()
 

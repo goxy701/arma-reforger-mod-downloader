@@ -1,4 +1,5 @@
 $script:presetGameAddons = '58D0FB3206B6F859','5614BBCCBB55ED1C','6566A2D70498DA6B' # Reforger, Enfusion core, and Rally DLC ship with the game.
+. (Join-Path $PSScriptRoot 'preset-scenarios.ps1')
 
 function Get-PresetAddon($Directory) {
   $project = Get-Item -LiteralPath (Join-Path $Directory.FullName 'addon.gproj') -ErrorAction SilentlyContinue
@@ -194,17 +195,20 @@ function Get-PresetDetails($Preset, [hashtable]$Inventory, $Graph) {
     installed = @($Inventory.Values | Sort-Object name,id | Select-Object id,name,author); revision = $Preset.revision }
 }
 
-function Get-PresetFolder([string]$Folder) {
+function Get-PresetFolder([string]$Folder, [switch]$GameFolder) {
   if (!$Folder) { return '' }
   if (($IsLinux -and !$Folder.StartsWith('/')) -or (!$IsLinux -and $Folder -notmatch '^[a-zA-Z]:[\\/]') -or
-      $Folder -match '^[\\/]{2}|[\x00-\x1f,"]') { throw 'Choose an absolute local addons folder without commas or quotes.' }
+      $Folder -match '^[\\/]{2}|[\x00-\x1f"]') { throw 'Choose an absolute local folder without quotes.' }
+  if (!$GameFolder -and $Folder.Contains(',')) { throw 'Choose an addons folder without commas.' }
   $folderPath = Get-NormalizedFilePath $Folder
-  if (![IO.Directory]::Exists($folderPath)) { throw 'That addons folder is unavailable.' }
+  if (![IO.Directory]::Exists($folderPath)) { throw 'The selected folder is unavailable.' }
   $folderPath
 }
 
-function ConvertTo-PresetGamePath([string]$Path) {
-  if ($Path -match '[\x00-\x1f,"]') { throw 'An addons folder contains a character that Reforger cannot accept in its launch options.' }
+function ConvertTo-PresetGamePath([string]$Path, [switch]$DirectoryList) {
+  if ($Path -match '[\x00-\x1f"]' -or ($DirectoryList -and $Path.Contains(','))) {
+    throw 'A folder path contains a character that Reforger cannot accept in its launch options.'
+  }
   if ($IsLinux) { $Path = 'Z:' + $Path.Replace('/', '\') }
   if ($Path.EndsWith('\')) { $Path += '.' }
   $Path
@@ -214,24 +218,94 @@ function Get-PresetMissingMods($Graph) {
   $Graph.rows | Where-Object { !$_.installed -or ($_.requiredVersion -and $_.version -ne $_.requiredVersion) }
 }
 
-function Get-PresetLaunchArguments($Graph, [hashtable]$Inventory) {
+function Get-GameDownloadArguments([switch]$Local) {
+  if ($Local) {
+    $profile = Get-GameProfile
+    if ($profile) { '-profile'; ConvertTo-PresetGamePath $profile }
+    $root = Split-Path -Parent (Get-ClientAddons $DsProfile)
+    '-addonDownloadDir'; ConvertTo-PresetGamePath $root
+  } elseif ($env:RFMM_DOWNLOAD_ROOT) {
+    '-addonDownloadDir'; ConvertTo-PresetGamePath $env:RFMM_DOWNLOAD_ROOT
+  }
+}
+
+function Get-PresetLaunchArguments($Graph, [hashtable]$Inventory, [switch]$Local) {
   $blocking = @(Get-PresetMissingMods $Graph)
   if ($blocking.Count) { throw 'Install the missing mods and required versions before playing this preset.' }
   if ($Graph.cycles) { throw 'This preset has a circular dependency. Fix the mods before launching it.' }
   if (!$Graph.rows.Count) { throw 'Add a mod to this preset before launching it.' }
-  $arguments = @('-applaunch', '1874880', '-addons', ($Graph.rows.id -join ','))
+  $arguments = @('-addons', ($Graph.rows.id -join ','))
   $dirs = @($Graph.rows | ForEach-Object { Split-Path -Parent $Inventory[$_.id].directory } | Select-Object -Unique)
+  if ($Local -or $env:RFMM_DOWNLOAD_ROOT) {
+    $downloadAddons = Get-ClientAddons $DsProfile
+    $dirs = @($dirs | Where-Object { if ($IsLinux) { $_ -cne $downloadAddons } else { $_ -ne $downloadAddons } })
+  }
   if ($dirs.Count) {
-    $dirs = @($dirs | ForEach-Object { ConvertTo-PresetGamePath $_ })
+    $dirs = @($dirs | ForEach-Object { ConvertTo-PresetGamePath $_ -DirectoryList })
     $arguments += @('-addonsDir', ($dirs -join ','))
   }
-  if ($env:RFMM_DOWNLOAD_ROOT) { $arguments += @('-addonDownloadDir', (ConvertTo-PresetGamePath $env:RFMM_DOWNLOAD_ROOT)) }
-  $arguments
+  if (!$Local) { '-applaunch'; '1874880' }
+  $arguments + @(Get-GameDownloadArguments -Local:$Local)
+}
+
+function Test-GameClient([string]$Executable) {
+  ([IO.Path]::IsPathRooted($Executable) -and $Executable -notmatch '[\x00-\x1f"]' -and
+    [IO.Path]::GetFileName($Executable) -in 'ArmaReforger.exe','ArmaReforgerSteam.exe' -and
+    (Test-EngineInstallation $Executable) -and (!$IsLinux -or (Test-WindowsEngineImage $Executable)))
+}
+
+function Set-GameClient([string]$Folder) {
+  $executable = ''
+  if ($Folder) {
+    $folderPath = Get-PresetFolder $Folder -GameFolder
+    $executable = @('ArmaReforger.exe', 'ArmaReforgerSteam.exe') | ForEach-Object { Join-Path $folderPath $_ } |
+      Where-Object { Test-GameClient $_ } | Select-Object -First 1
+    if (!$executable) { throw 'Choose the Arma Reforger game folder containing the game executable and its addons.' }
+  }
+  Save-Json @{ executable = $executable } $GameClientFile
+  $script:localGameExecutable = $executable
+}
+
+function Start-LocalReforger([string[]]$GameArguments) {
+  $executable = $script:localGameExecutable
+  if (!(Test-GameClient $executable)) { throw 'The selected game is unavailable. Choose its folder again in App settings.' }
+  $working = Split-Path -Parent $executable
+  if ($IsLinux) {
+    $wine = Get-Command wine -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$wine) { throw 'Install Wine to open the selected Windows game.' }
+    $GameArguments = @($executable) + $GameArguments
+    $executable = $wine.Source
+  }
+  $commandLine = ($GameArguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  if ($commandLine.Length -gt 30000) { throw 'This preset is too large to pass to the game. Use Save to game and select it in Workshop.' }
+  if ($IsLinux) {
+    Start-Process -FilePath $executable -WorkingDirectory $working -ArgumentList $commandLine -RedirectStandardInput '/dev/null' `
+      -RedirectStandardOutput (Join-Path $Data 'preset-launch.out.log') -RedirectStandardError (Join-Path $Data 'preset-launch.err.log')
+  } else {
+    Start-Process -FilePath $executable -WorkingDirectory $working -ArgumentList $commandLine
+  }
+}
+
+function Get-PresetScenarioDirectories($Graph, [hashtable]$Inventory) {
+  $directories = @{}
+  foreach ($mod in $Graph.rows) {
+    if ($mod.installed -and (!$mod.requiredVersion -or $mod.version -eq $mod.requiredVersion)) {
+      $directories[$mod.id] = $Inventory[$mod.id].directory
+    }
+  }
+  $directories
 }
 
 function Start-PresetGame($Graph, [hashtable]$Inventory) {
   Assert-ReforgerClientClosed
-  $arguments = @(Get-PresetLaunchArguments $Graph $Inventory)
+  $local = [bool]$script:localGameExecutable
+  $arguments = @(Get-PresetLaunchArguments $Graph $Inventory -Local:$local)
+  if ($local) {
+    $scenarios = Sync-PresetScenarioCatalogs $Graph.rows (Get-PresetScenarioDirectories $Graph $Inventory) -Summary
+    Assert-ReforgerClientClosed
+    Start-LocalReforger $arguments
+    return 'Opening Arma Reforger with this preset.' + $scenarios.warning
+  }
   $words = @($arguments | ForEach-Object { '"' + $_ + '"' })
   if (($words -join ' ').Length -gt 30000) { throw 'This preset is too large for the Steam launch command. Save it to the game and select it in Workshop.' }
   if ($IsLinux) {
@@ -244,13 +318,18 @@ function Start-PresetGame($Graph, [hashtable]$Inventory) {
     } elseif ($steam) { $executable = $steam.Source }
     else { throw 'Steam was not found. Install Steam and open Reforger once before playing a preset.' }
     # Keep Steam's output out of the worker protocol.
-    Start-Process -FilePath $executable -ArgumentList ($words -join ' ') -RedirectStandardInput '/dev/null' `
-      -RedirectStandardOutput (Join-Path $Data 'preset-launch.out.log') -RedirectStandardError (Join-Path $Data 'preset-launch.err.log')
   } else {
     $steam = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamExe -ErrorAction SilentlyContinue).SteamExe
     if (!$steam -or ![IO.File]::Exists($steam)) { throw 'Steam was not found. Install Steam and open Reforger once before playing a preset.' }
-    Start-Process -FilePath $steam -ArgumentList ($words -join ' ')
+    $executable = $steam
   }
+  $scenarios = Sync-PresetScenarioCatalogs $Graph.rows (Get-PresetScenarioDirectories $Graph $Inventory) -Summary
+  Assert-ReforgerClientClosed
+  if ($IsLinux) {
+    Start-Process -FilePath $executable -ArgumentList ($words -join ' ') -RedirectStandardInput '/dev/null' `
+      -RedirectStandardOutput (Join-Path $Data 'preset-launch.out.log') -RedirectStandardError (Join-Path $Data 'preset-launch.err.log')
+  } else { Start-Process -FilePath $executable -ArgumentList ($words -join ' ') }
+  'Opening Arma Reforger in Steam with this preset.' + $scenarios.warning
 }
 
 function Add-MissingPresetDownloads($Graph, [switch]$KeepQueuedVersions) {
@@ -324,7 +403,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
     return @{ msg = 'Preset deleted from the manager.' }
   }
   $inventory = Get-PresetInventory $preset.folder
-  $graph = if ($action -in 'remove-preview','remove','queue','export','play') { Get-PresetGraph $preset.mods $inventory $preset.workshop }
+  $graph = if ($action -in 'remove-preview','remove','queue','export','play','launch-options') { Get-PresetGraph $preset.mods $inventory $preset.workshop }
   $message = $null
   $autoInstall = $null
   switch ($action) {
@@ -385,12 +464,22 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
     'export' {
       if ($graph.cycles) { throw 'This preset has a circular dependency. Fix the mods before saving it to the game.' }
       $mods = @($graph.rows | Select-Object id,name)
-      $out = & (Join-Path $PSScriptRoot 'make-preset.ps1') -ModList $mods -PresetId $preset.id -Name $preset.name -PreviousName $preset.exportedName -Summary
+      $out = & (Join-Path $PSScriptRoot 'make-preset.ps1') -ModList $mods -PresetId $preset.id -Name $preset.name -PreviousName $preset.exportedName `
+        -ScenarioDirectories (Get-PresetScenarioDirectories $graph $inventory) -Summary
       $preset.exportedName = $preset.name
       $message = ($out | Out-String).Trim()
       if (Get-PresetMissingMods $graph) { $message += ' Install the missing mods or required versions before playing.' }
     }
-    'play' { Start-PresetGame $graph $inventory; return @{ msg = 'Opening Arma Reforger in Steam with this preset.' } }
+    'play' { return @{ msg = Start-PresetGame $graph $inventory } }
+    'launch-options' {
+      Assert-ReforgerClientClosed
+      $arguments = @(Get-PresetLaunchArguments $graph $inventory -Local)
+      $scenarios = Sync-PresetScenarioCatalogs $graph.rows (Get-PresetScenarioDirectories $graph $inventory) -Summary
+      return @{
+        arguments = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+        msg = 'Add these arguments to your game launcher.' + $scenarios.warning
+      }
+    }
     default { throw 'Unknown preset action.' }
   }
   $preset.revision = [guid]::NewGuid().ToString('N')

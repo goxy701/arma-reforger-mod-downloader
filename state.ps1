@@ -54,10 +54,15 @@ function Get-GameProfile {
   if ($IsLinux) { return $null }
   Join-Path ([Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')) 'My Games/ArmaReforger'
 }
+function Get-ReforgerClientProcess {
+  Get-Process -Name 'ArmaReforger*' -ErrorAction SilentlyContinue |
+    Where-Object {
+      # Linux truncates Wine's process names to 15 characters.
+      $_.ProcessName -match '^ArmaReforger(?:Steam|Ste)?(?:\.exe)?$' -or ($IsLinux -and $_.ProcessName -eq 'ArmaReforger.ex')
+    } | Select-Object -First 1
+}
 function Assert-ReforgerClientClosed {
-  $client = Get-Process -Name 'ArmaReforger*' -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProcessName -match '^ArmaReforger(?:Steam|Ste$|$)' } | Select-Object -First 1
-  if ($client) { throw 'Close Arma Reforger first. The game saves its current settings when it exits.' }
+  if (Get-ReforgerClientProcess) { throw 'Close Arma Reforger first. The game saves its current settings when it exits.' }
 }
 function Get-ClientAddons([string]$EngineProfile) {
   if ($env:RFMM_DOWNLOAD_ROOT) { return [IO.Path]::Combine($env:RFMM_DOWNLOAD_ROOT, 'addons') }

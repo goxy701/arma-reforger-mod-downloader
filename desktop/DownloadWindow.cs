@@ -604,19 +604,22 @@ internal sealed class DownloadWindow : Form
                             BeginInvoke((Action)(() => ConfirmUninstall(uri.AbsolutePath == "/uninstall-app-and-engine")));
                     }
                     if (reply.status == 200 && args.Request.Method == "POST" &&
-                        (uri.AbsolutePath == "/choose-download-folder" || uri.AbsolutePath == "/choose-preset-folder"))
+                        (uri.AbsolutePath == "/choose-download-folder" || uri.AbsolutePath == "/choose-preset-folder" ||
+                         uri.AbsolutePath == "/choose-game-client"))
                     {
                         var location = new JavaScriptSerializer().Deserialize<DesktopAction>(reply.body);
                         bool preset = uri.AbsolutePath == "/choose-preset-folder";
-                        string description = preset ? "Choose a packed mod folder or a folder containing several."
+                        bool game = uri.AbsolutePath == "/choose-game-client";
+                        string description = game ? "Choose the installed Arma Reforger game folder."
+                            : preset ? "Choose a packed mod folder or a folder containing several."
                             : "Choose where to store the addons folder. Applies after reopening the downloader.";
-                        using (var picker = new FolderBrowserDialog { Description = description, ShowNewFolderButton = !preset })
+                        using (var picker = new FolderBrowserDialog { Description = description, ShowNewFolderButton = !preset && !game })
                         {
-                            string folder = preset ? location.folder : Path.GetDirectoryName(location.next);
+                            string folder = preset || game ? location.folder : Path.GetDirectoryName(location.next);
                             if (Directory.Exists(folder)) picker.SelectedPath = folder;
                             if (picker.ShowDialog(this) == DialogResult.OK)
                             {
-                                string route = preset ? "/edit-preset" : "/save-download-folder";
+                                string route = game ? "/save-game-client" : preset ? "/edit-preset" : "/save-download-folder";
                                 string action = preset ? "&action=folder" : "";
                                 reply = await host.SendAsync(route + uri.Query + action + "&folder=" + Uri.EscapeDataString(picker.SelectedPath), "POST");
                             }
@@ -626,26 +629,26 @@ internal sealed class DownloadWindow : Form
                         (uri.AbsolutePath == "/join-server" || uri.AbsolutePath == "/open-addons-folder"))
                     {
                         var action = new JavaScriptSerializer().Deserialize<DesktopAction>(reply.body);
-                        string destination;
-                        if (uri.AbsolutePath == "/join-server")
+                        if (uri.AbsolutePath == "/join-server" && action.directJoin == null)
                         {
-                            destination = action.url ?? "";
+                            string destination = action.url ?? "";
                             if (!Regex.IsMatch(destination, @"\Asteam://run/1874880//[A-Za-z0-9_-]{16,2048}={0,2}/\z"))
                                 throw new InvalidDataException("The Steam invite was invalid.");
+                            Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
                         }
-                        else
+                        else if (uri.AbsolutePath == "/open-addons-folder")
                         {
-                            destination = action.folder;
+                            string destination = action.folder;
                             if (String.IsNullOrEmpty(destination) || !Path.IsPathRooted(destination) || !Directory.Exists(destination))
                                 throw new DirectoryNotFoundException("The addons folder is unavailable.");
+                            Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
                         }
-                        Process.Start(new ProcessStartInfo(destination) { UseShellExecute = true });
                         if (uri.AbsolutePath == "/join-server" && Regex.IsMatch(action.receipt ?? "", @"\A[0-9a-f]{32}\z"))
                         {
                             try { await host.SendAsync("/record-server-join" + uri.Query + "&receipt=" + action.receipt, "POST"); }
                             catch (Exception error) { PowerShellHost.Log("Recent server: " + error.Message); }
                         }
-                        reply.body = new JavaScriptSerializer().Serialize(new { msg = action.msg });
+                        reply.body = new JavaScriptSerializer().Serialize(new { msg = action.msg, directJoin = action.directJoin });
                     }
                 }
             }
@@ -678,6 +681,7 @@ internal sealed class DownloadWindow : Form
         public string msg { get; set; }
         public string next { get; set; }
         public string receipt { get; set; }
+        public Dictionary<string, string> directJoin { get; set; }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs args)

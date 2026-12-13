@@ -24,6 +24,8 @@ $JsonType = 'application/json; charset=utf-8'
 . (Join-Path $PSScriptRoot 'preset-manager.ps1')
 $project = Get-ProjectRepository
 $DownloadFolderFile = Join-Path $Data 'download-folder.json'
+$GameClientFile = Join-Path $Data 'game-client.json'
+$script:localGameExecutable = [string](Read-Json $GameClientFile $null).executable
 $ServerCollectionFile = Join-Path $Data 'server-collection.json'
 $script:joinReceipts = @{}
 
@@ -147,7 +149,7 @@ if ($Check) {
 }
 
 $mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
-$mutating += '/report-issue','/install-engine'
+$mutating += '/report-issue','/install-engine','/choose-game-client','/save-game-client'
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
 
@@ -247,11 +249,19 @@ function Invoke-DashboardRequest($ctx) {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'; return }
         $payload = if ($path -eq '/join-server') {
           $browser = $ctx.Request.QueryString['source'] -eq 'browser'
-          $join = Get-LibraryJoin $ctx.Request.QueryString['id'] -Browser:$browser
+          $join = Get-LibraryJoin $ctx.Request.QueryString['id'] -Browser:$browser -Local:([bool]$script:localGameExecutable)
+          if ($join.directJoin -and !(Get-ReforgerClientProcess)) {
+            try { Start-LocalReforger @(Get-GameDownloadArguments -Local) }
+            catch { $join.directJoin.launchError = $_.Exception.Message }
+          }
           $receipt = [guid]::NewGuid().ToString('N')
           if ($script:joinReceipts.Count -ge 25) { $script:joinReceipts.Clear() }
           $script:joinReceipts[$receipt] = @{ server = $join.server; until = [datetime]::UtcNow.AddMinutes(2) }
-          @{ url = $join.url; receipt = $receipt; msg = 'Opening Arma Reforger through Steam...' }
+          if ($join.directJoin) {
+            @{ directJoin = $join.directJoin; receipt = $receipt; msg = 'Opened Direct Join details for Arma Reforger.' }
+          } else {
+            @{ url = $join.url; receipt = $receipt; msg = 'Opening Arma Reforger through Steam...' }
+          }
         } else {
           if ($env:RFMM_DOWNLOAD_ROOT -and ![IO.Directory]::Exists($env:RFMM_DOWNLOAD_ROOT)) { throw 'The selected download folder is unavailable.' }
           [void][IO.Directory]::CreateDirectory($Addons)
@@ -269,6 +279,17 @@ function Invoke-DashboardRequest($ctx) {
         }
         Write-DirectoryJson $ctx.Response (Get-DownloadLocation)
       }
+      { $_ -in '/game-client','/choose-game-client','/save-game-client' } {
+        if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Open the desktop app to configure the local game.'; return }
+        if ($path -eq '/save-game-client') {
+          if ($ctx.Request.QueryString['default'] -eq '1') { Set-GameClient '' }
+          elseif ($ctx.Request.QueryString['folder']) { Set-GameClient $ctx.Request.QueryString['folder'] }
+          else { throw 'Choose the Arma Reforger game folder.' }
+        }
+        Write-DirectoryJson $ctx.Response @{
+          folder = if ($script:localGameExecutable) { Split-Path -Parent $script:localGameExecutable } else { '' }
+        }
+      }
       '/server-collection' { Write-DirectoryJson $ctx.Response (Get-ServerCollection) }
       '/favorite-server' {
         $id = $ctx.Request.QueryString['id']
@@ -280,7 +301,7 @@ function Invoke-DashboardRequest($ctx) {
         if (!$Desktop) { Write-DashboardError $ctx.Response 403 'Desktop only.'; return }
         $receipt = [string]$ctx.Request.QueryString['receipt']
         $record = $script:joinReceipts[$receipt]
-        if (!$record -or $record.until -lt [datetime]::UtcNow) { throw 'This Steam join has expired.' }
+        if (!$record -or $record.until -lt [datetime]::UtcNow) { throw 'This server join has expired.' }
         $script:joinReceipts.Remove($receipt)
         $record.server.joinedAt = [datetime]::UtcNow.ToString('o')
         Write-DirectoryJson $ctx.Response (Save-ServerCollectionEntry $record.server $record.server.id -Recent)
@@ -402,7 +423,7 @@ function Invoke-DashboardRequest($ctx) {
           Write-DashboardError $ctx.Response 403 'Open the desktop app to use this action.'
           return
         }
-        if ($query['action'] -in 'queue','play','remove-preview','sync-preview') {
+        if ($query['action'] -in 'queue','play','launch-options','remove-preview','sync-preview') {
           $result = Invoke-CustomPreset $query
         } else {
           $lock = Lock-WorkshopState $Data -Scope preset

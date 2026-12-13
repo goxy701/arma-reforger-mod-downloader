@@ -104,6 +104,13 @@ GameUserSettings {
   $launchFixture = $preset.mods | ForEach-Object { [pscustomobject]@{ id = $_.id; installed = $true } }
   . (Join-Path $Source 'state.ps1')
   . (Join-Path $Source 'preset-manager.ps1')
+  & {
+    function Get-Process {
+      [pscustomobject]@{ ProcessName = 'ArmaReforgerServer' }
+      [pscustomobject]@{ ProcessName = if ($IsLinux) { 'ArmaReforger.ex' } else { 'ArmaReforger.exe' } }
+    }
+    Assert ((Get-ReforgerClientProcess).ProcessName -in 'ArmaReforger.ex','ArmaReforger.exe') 'Running local clients are detected without mistaking the downloader engine for a client'
+  }
   $pinned = @([pscustomobject]@{ id = $root; name = 'Pinned pack'; version = '2.0.0'; source = 'server' })
   $wrongVersion = @{}
   $wrongVersion[$root] = @{ known = $true; version = '1.0.0'; dependencies = @($left) }
@@ -114,11 +121,21 @@ GameUserSettings {
   $DsProfile = $addons
   $launch = @(Get-PresetLaunchArguments @{ rows = @($launchFixture) } $launchInventory)
   Assert ($launch[3] -ceq "$shared,$left,$right,$root" -and $launch[4] -eq '-addonsDir' -and $launch[5].Contains('Local Mods')) 'Steam receives the addon order and the extra path with spaces as one argument'
+  $manualLaunch = (Edit-Preset 'launch-options').json.arguments
+  Assert ($manualLaunch.StartsWith('"-addons" "' + "$shared,$left,$right,$root" + '"') -and
+    $manualLaunch.Contains('Local Mods"') -and
+    $manualLaunch.Contains('"-profile"') -and $manualLaunch.Contains('"-addonDownloadDir"') -and
+    !$manualLaunch.Contains('-applaunch')) 'Manual launch uses the same profile, download directory and dependency order without Steam'
   $previousDownloadRoot = $env:RFMM_DOWNLOAD_ROOT
   try {
     $env:RFMM_DOWNLOAD_ROOT = Join-Path $fixture 'Custom Downloads'
     $launch = @(Get-PresetLaunchArguments @{ rows = @($launchFixture) } $launchInventory)
     Assert ($launch[6] -eq '-addonDownloadDir' -and $launch[7].EndsWith('Custom Downloads')) 'Preset launches use the configured Workshop download location'
+    $env:RFMM_DOWNLOAD_ROOT = Join-Path $fixture 'Custom, Downloads'
+    $activeAddon = @{ directory = Join-Path $env:RFMM_DOWNLOAD_ROOT "addons/$shared" }
+    $single = @{}; $single[$shared] = $activeAddon
+    $localLaunch = @(Get-PresetLaunchArguments @{ rows = @($launchFixture | Where-Object id -eq $shared) } $single -Local)
+    Assert ($localLaunch[-1].EndsWith('Custom, Downloads') -and $localLaunch -notcontains '-addonsDir') 'The active download folder with a comma is used as a single path'
   } finally { $env:RFMM_DOWNLOAD_ROOT = $previousDownloadRoot }
   $export = Edit-Preset 'export'
   $preset = $export.json.preset
@@ -157,6 +174,76 @@ GameUserSettings {
   $null = Edit-Preset 'delete'
   Assert ((Ask '/custom-presets').json.presets.Count -eq 2) 'Deleting a preset removes just that saved entry'
   Assert ((Get-ChildItem -LiteralPath $settings -Filter '*.tmp').Count -eq 0) 'Native writes leave no temporary settings files'
+
+  . (Join-Path $Source 'dashboard-core.ps1')
+  $ServerCollectionFile = Join-Path $data 'server-collection.json'
+  $serverList = $tracked.servers
+  $serverState = @{ id = $server; name = 'Test server'; online = $true; joinable = $true
+    host = '192.0.2.4'; port = 2001; directJoinCode = '0123456789' }
+  function Invoke-WorkshopApi { @{ server = $serverState } }
+  $direct = (Get-LibraryJoin $server -Local).directJoin
+  Assert ($direct.code -ceq '0123456789' -and $direct.address -eq '192.0.2.4' -and $direct.port -eq '2001') 'Direct Join returns the code, IP address and port as separate fields without a Steam invite'
+  $serverState.host = '2001:db8::4'; $serverState.directJoinCode = 'invalid'
+  $direct = (Get-LibraryJoin $server -Local).directJoin | ConvertTo-Json | ConvertFrom-Json
+  Assert ($direct.name -eq 'Test server' -and $direct.code -ceq '' -and $direct.address -ceq '' -and $direct.port -ceq '') 'Invalid join details fall back to the server name'
+
+  $oldProfile = $env:RFMM_GAME_PROFILE
+  $env:RFMM_GAME_PROFILE = $profile
+  $oldData = $env:RFMM_DATA
+  $env:RFMM_DATA = $data
+  try {
+    $localDirectory = Join-Path $extra 'Local pack'
+    $scenarioPath = 'Missions/ProceduralCombat_Arland.conf'
+    $scenarioId = '{7D69C49ABD9B239E}' + $scenarioPath
+    $index = [byte[]]([Text.Encoding]::ASCII.GetBytes($scenarioPath) + [byte[]]::new(7) +
+      [BitConverter]::GetBytes([Convert]::ToUInt64('7D69C49ABD9B239E', 16)))
+    [IO.File]::WriteAllBytes((Join-Path $localDirectory 'resourceDatabase.rdb'), $index)
+    $metaPath = Join-Path $localDirectory 'meta'
+    $metadata = @{ meta = @{ id = $root; selectedRev = 1; versions = @(
+      @{ version = '1.0.0'; scenarios = @() }, @{ version = '1.92.7' }
+    ) } } | ConvertTo-Json -Depth 7
+    [IO.File]::WriteAllText($metaPath, $metadata)
+    $catalog = @{ props = @{ pageProps = @{
+      asset = @{ id = $root; currentVersionNumber = '1.92.7' }
+      assetVersionDetail = @{ scenarios = @(
+        @{ gameId = $scenarioId; name = 'Procedural Combat - Arland'; authorName = 'Hushmodee'; playerCount = 6 },
+        @{ gameId = '{673D8A05197B13E6}Missions/ProceduralCombat_Cain.conf'; name = 'Missing payload' }
+      ) }
+    } } }
+    function Invoke-WebRequest { @{ Content = '<script id="__NEXT_DATA__">' + ($catalog | ConvertTo-Json -Depth 9 -Compress) + '</script>' } }
+    $savedPreset = (Get-PresetStore).presets | Where-Object serverId -eq $server
+    $query = @{ action = 'export'; id = $savedPreset.id; revision = $savedPreset.revision }
+    $catalog.props.pageProps.asset.id = $missing
+    $result = Invoke-CustomPreset $query
+    Assert ($result.msg -match "Couldn't check scenarios" -and [IO.File]::ReadAllText($metaPath) -ceq $metadata) 'Game export rejects an unrelated Workshop catalog and preserves local metadata'
+    $catalog.props.pageProps.asset.id = $root
+    $catalog.props.pageProps.asset.currentVersionNumber = '2.0.0'
+    $query.revision = $result.preset.revision
+    $result = Invoke-CustomPreset $query
+    $repaired = ([IO.File]::ReadAllText($metaPath) | ConvertFrom-Json).meta.versions
+    Assert ($repaired[1].scenarios.Count -eq 1 -and $repaired[1].scenarios[0].gameId -ceq $scenarioId -and
+      $repaired[0].scenarios.Count -eq 0 -and [IO.File]::ReadAllText("$metaPath.before-preset-scenarios") -ceq $metadata) 'Custom preset export restores only installed missions on the selected revision and backs up the catalog'
+    $query.revision = $result.preset.revision
+    [void](Invoke-CustomPreset $query)
+    Assert ([IO.File]::ReadAllText("$metaPath.before-preset-scenarios") -ceq $metadata) 'Preparing the same catalog again leaves its backup intact'
+    $catalog.props.pageProps.asset.currentVersionNumber = '1.92.7'
+    [IO.File]::WriteAllText($metaPath, $metadata)
+    $query.revision = (Get-PresetStore).presets.Where({ $_.id -eq $query.id })[0].revision
+    $result = Invoke-CustomPreset $query
+    Assert ($result.msg -match "Couldn't check scenarios") 'An official mission missing from the installed index is reported'
+    $catalog.props.pageProps.assetVersionDetail.scenarios = @($catalog.props.pageProps.assetVersionDetail.scenarios[0])
+    [IO.File]::WriteAllText($metaPath, $metadata)
+    $inventory = Get-PresetInventory $extra
+    $graph = Get-PresetGraph @(@{ id = $root }) $inventory @()
+    $script:localGameExecutable = 'fixture'
+    function Start-LocalReforger([string[]]$GameArguments) {
+      $catalogAtLaunch = ([IO.File]::ReadAllText($metaPath) | ConvertFrom-Json).meta.versions[1].scenarios
+      if ($GameArguments -contains '-applaunch' -or $catalogAtLaunch[0].gameId -cne $scenarioId) {
+        throw 'The local client was called with Steam arguments or a missing scenario catalog.'
+      }
+    }
+    Assert ((Start-PresetGame $graph $inventory) -eq 'Opening Arma Reforger with this preset.') 'Playing the local preset repairs its scenario catalog before starting the game'
+  } finally { $env:RFMM_GAME_PROFILE = $oldProfile; $env:RFMM_DATA = $oldData }
 } finally {
   if ($worker) {
     $worker.StandardInput.Close()

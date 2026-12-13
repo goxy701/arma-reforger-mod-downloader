@@ -392,8 +392,8 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
     <button data-action="reset-download-location" id="resetLocation" hidden>Use default</button>
    </div>
    <div id="steamDownloadOption" hidden>
-    <p class="dim">To use this location in Arma Reforger, add this to the game’s Steam Launch Options.</p>
-    <input id="steamDownloadArgument" aria-label="Steam launch option" readonly>
+    <p class="dim">The downloader passes this option when launching a local game. For Steam, add it to Launch Options.</p>
+    <input id="steamDownloadArgument" aria-label="Game download launch option" readonly>
     <button class="mini" data-action="copy-download-option">Copy</button>
    </div>
   </details>
@@ -417,7 +417,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
   <div class="controls server-scope" role="group" aria-label="Server list">
    <button type="button" data-action="server-scope" data-scope="all" aria-pressed="true">All servers</button>
    <button type="button" data-action="server-scope" data-scope="favorites" aria-pressed="false">Favorites</button>
-   <button type="button" class="desktop-only" data-action="server-scope" data-scope="recent" aria-pressed="false" hidden>Recently joined</button>
+   <button type="button" class="desktop-only" data-action="server-scope" data-scope="recent" aria-pressed="false" hidden>Recent servers</button>
   </div>
  </div>
  <div id="serverDirectory">
@@ -483,7 +483,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <div id="srv" class="dim">Loading tracked servers…</div></details>
 <details class="card" id="favoriteServers"><summary><h2>Favorites <span class="dim" id="favoriteCount"></span></h2></summary><ul id="favorites"></ul></details>
 <details class="card desktop-only" id="recentServers" hidden><summary><h2>Recent servers</h2></summary>
- <p class="dim">Steam joins started from this app.</p><ul id="recentServerList"></ul></details>
+ <p class="dim">Servers you opened from the downloader.</p><ul id="recentServerList"></ul></details>
 <details class="card wide"><summary><h2>Installed mods <span id="reccount" class="dim"></span></h2></summary>
  <input class="f" id="fr" type="search" aria-label="Filter installed mods" placeholder="Filter by name or mod ID" data-filter="rec">
  <ul id="rec"></ul></details>
@@ -503,11 +503,16 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
      <button data-action="preset-export">Save to game</button>
      <details class="preset-menu" id="presetMore"><summary>More</summary><div class="preset-menu-items">
       <button data-action="preset-sync" hidden>Check server changes</button>
+      <button data-action="preset-launch-options">Get local launch options</button>
       <button data-action="preset-reload">Refresh installed mods</button>
       <button data-action="preset-rename">Rename preset</button>
       <button data-action="preset-delete">Delete preset</button>
      </div></details>
     </div>
+   </div>
+   <div id="presetLaunchOptions" class="controls" hidden>
+    <input id="presetLaunchArguments" class="f" aria-label="Local game launch options" readonly>
+    <button data-action="copy-preset-options">Copy</button>
    </div>
    <div class="controls" id="presetReadinessBar" hidden><p id="presetReadiness" class="dim"></p><button data-action="preset-queue" hidden>Queue missing mods</button></div>
    <div class="preset-list-head">
@@ -531,6 +536,13 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <a id="reportIssueLink" href="https://github.com/__REPO__/issues/new" target="_blank" rel="noopener noreferrer" hidden>Open new GitHub issue</a>
   </li>
   <li><button data-action="settings-download-location">Download location</button></li>
+  <li class="desktop-only" hidden>
+   <div class="controls">
+    <button data-action="choose-game-client">Choose local game folder…</button>
+    <button data-action="reset-game-client" id="resetGameClient" hidden>Use Steam</button>
+   </div>
+   <p id="gameClientStatus" class="dim" role="status"></p>
+  </li>
   <li class="packaged-only" hidden><button class="bad" data-action="uninstall-app">Uninstall downloader…</button></li>
   <li class="packaged-only" hidden><button class="bad" data-action="uninstall-app-and-engine">Uninstall downloader and engine…</button></li>
  </ul>
@@ -563,6 +575,29 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 <dialog class="inspection" id="inspection" aria-labelledby="inspectionTitle">
  <header><h2 id="inspectionTitle"></h2><form method="dialog"><button autofocus>Close</button></form></header>
  <div id="inspectionBody" class="inspection-body"></div>
+</dialog>
+<dialog class="preset-dialog" id="directJoin" aria-labelledby="directJoinTitle">
+ <h2 id="directJoinTitle">Direct Join</h2>
+ <p id="directJoinLaunchError" class="bad" hidden></p>
+ <p id="directJoinHelp" class="dim"></p>
+ <div class="controls" id="directJoinCodeRow" hidden>
+  <label class="preset-search">Join code<input id="directJoinCode" readonly></label>
+  <button data-action="copy-direct-join" data-id="directJoinCode">Copy code</button>
+ </div>
+ <div class="controls" id="directJoinAddressRow" hidden>
+  <label class="preset-search">IP address<input id="directJoinAddress" readonly></label>
+  <button data-action="copy-direct-join" data-id="directJoinAddress">Copy IP address</button>
+ </div>
+ <div class="controls" id="directJoinPortRow" hidden>
+  <label class="preset-search">Port<input id="directJoinPort" readonly></label>
+  <button data-action="copy-direct-join" data-id="directJoinPort">Copy port</button>
+ </div>
+ <div class="controls" id="directJoinNameRow" hidden>
+  <label class="preset-search">Server name<input id="directJoinName" readonly></label>
+  <button data-action="copy-direct-join" data-id="directJoinName">Copy name</button>
+ </div>
+ <p id="directJoinStatus" role="status" class="dim preset-feedback"></p>
+ <form method="dialog"><button autofocus>Done</button></form>
 </dialog>
 <dialog id="confirmAction" aria-labelledby="confirmTitle" aria-describedby="confirmCopy"><h2 id="confirmTitle"></h2><p id="confirmCopy"></p><form method="dialog"><button value="cancel" autofocus>Cancel</button><button id="confirmSubmit" value="confirm">Continue</button></form></dialog><script nonce="__NONCE__">
 function showView(){
@@ -1511,6 +1546,42 @@ function showDownloadLocation(location){
  document.getElementById('steamDownloadOption').hidden=!location.steamOption;
  document.getElementById('steamDownloadArgument').value=location.steamOption||'';
 }
+function showGameClient(result){
+ const status=document.getElementById('gameClientStatus');
+ document.getElementById('resetGameClient').hidden=!result.folder;
+ status.textContent=result.folder||'Steam handles game launches.';
+}
+async function changeGameClient(button,reset){
+ button.disabled=true;
+ try{
+  const result=await post(reset?'save-game-client?default=1':'choose-game-client',{quiet:true});
+  if(!result||result.error)throw new Error(result?.error||'Could not change the game folder.');
+  showGameClient(result);
+  browserLoaded=false;
+  if(location.hash==='#servers')browse();
+ }catch(error){document.getElementById('gameClientStatus').textContent=error.message;}
+ finally{button.disabled=false;}
+}
+function showDirectJoin(join){
+ for(const [field,value] of [['Code',join.code],['Address',join.address],['Port',join.port],['Name',!join.code&&!join.address&&join.name]]){
+  document.getElementById('directJoin'+field+'Row').hidden=!value;
+  document.getElementById('directJoin'+field).value=value||'';
+ }
+ const launchError=document.getElementById('directJoinLaunchError');
+ launchError.textContent=join.launchError||'';
+ launchError.hidden=!join.launchError;
+ document.getElementById('directJoinHelp').textContent=join.code||join.address?
+  'In Arma Reforger, open Multiplayer → Direct Join and enter the details below.':
+  'Search for this server by name in Arma Reforger’s Multiplayer menu.';
+ document.getElementById('directJoinStatus').textContent='';
+ const dialog=document.getElementById('directJoin');
+ if(!dialog.open)dialog.showModal();
+}
+function copyField(id){
+ const input=document.getElementById(id);
+ input.focus();input.select();
+ return document.execCommand('copy');
+}
 async function changeDownloadLocation(button,reset){
  button.disabled=true;
  try{
@@ -1681,6 +1752,7 @@ function renderPreset(preset){
  if(selectedPreset?.id!==preset?.id)presetSearch.value='';
  selectedPreset=preset;
  presetEditor.hidden=!preset;
+ document.getElementById('presetLaunchOptions').hidden=true;
  if(!preset)return;
  if([...presetSelect.options].some(option=>option.value===preset.id))presetSelect.value=preset.id;
  document.getElementById('presetEditorTitle').textContent=preset.name;
@@ -1693,8 +1765,10 @@ function renderPreset(preset){
  if(renamed)readiness.textContent+=(readiness.textContent?' ':'')+'Use Save to game to update the in-game name.';
  document.getElementById('presetReadinessBar').hidden=!readiness.textContent;
  const play=presetEditor.querySelector('[data-action="preset-play"]');
+ const options=presetEditor.querySelector('[data-action="preset-launch-options"]');
  const save=presetEditor.querySelector('[data-action="preset-export"]');
- for(const [button,disabled] of [[play,!!(missing.length||preset.cycles||!preset.mods.length)],[save,!!preset.cycles]]){
+ const blocked=!!(missing.length||preset.cycles||!preset.mods.length);
+ for(const [button,disabled] of [[play,blocked],[options,blocked],[save,!!preset.cycles]]){
   if(presetBusy)button.dataset.presetDisabled=String(disabled);
   else button.disabled=disabled;
  }
@@ -1941,6 +2015,14 @@ async function presetAction(action,mod){
    return;
   }
   if(action==='queue')presetMessage('Finding missing mods in Workshop…');
+  if(action==='launch-options'){
+   presetMessage('Preparing installed mods…');
+   const result=await sendPreset(action);
+   document.getElementById('presetLaunchArguments').value=result.arguments;
+   document.getElementById('presetLaunchOptions').hidden=false;
+   applyPresetResult(result);
+   return document.getElementById('presetLaunchArguments');
+  }
   applyPresetResult(await sendPreset(action));
   if(action==='queue')tick(true);
  });
@@ -2045,18 +2127,34 @@ document.addEventListener('click',event=>{
   case 'change-download-location': return changeDownloadLocation(button,false);
   case 'reset-download-location': return changeDownloadLocation(button,true);
   case 'copy-download-option': {
-   const input=document.getElementById('steamDownloadArgument');
-   input.focus();input.select();
-   if(document.execCommand('copy'))say('Steam launch option copied.',true);
+   if(copyField('steamDownloadArgument'))say('Game download option copied.',true);
    return;
   }
+  case 'copy-preset-options':
+   if(copyField('presetLaunchArguments'))presetMessage('Launch options copied.');
+   return;
   case 'favorite-server': return toggleFavorite(button);
   case 'join-server':
    button.disabled=true;
    return post('join-server?id='+encodeURIComponent(id)+(source==='browser'?'&source=browser':''))
-    .then(async result=>{detailMessage(button,result);if(result&&!result.error)await loadServerCollection();})
+    .then(async result=>{
+     detailMessage(button,result);
+     if(result?.directJoin)showDirectJoin(result.directJoin);
+     if(result&&!result.error)await loadServerCollection();
+    })
     .finally(()=>{button.disabled=false;});
-  case 'app-settings': return document.getElementById('appSettings').showModal();
+  case 'copy-direct-join': {
+   document.getElementById('directJoinStatus').textContent=copyField(id)?'Copied.':'Copy the selected text.';
+   return;
+  }
+  case 'app-settings':
+   document.getElementById('appSettings').showModal();
+   if(desktopTransport)return directoryGet('/game-client').then(showGameClient).catch(error=>{
+    document.getElementById('gameClientStatus').textContent=error.message;
+   });
+   return;
+  case 'choose-game-client': return changeGameClient(button,false);
+  case 'reset-game-client': return changeGameClient(button,true);
   case 'install-engine': {
    document.getElementById('appSettings').close();
    button.disabled=true;

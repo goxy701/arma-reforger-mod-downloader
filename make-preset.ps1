@@ -6,6 +6,7 @@ param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Custom')][AllowEmptyCollection()][object[]]$ModList,
   [Parameter(Mandatory = $true, ParameterSetName = 'Custom')][string]$PresetId,
   [Parameter(ParameterSetName = 'Custom')][AllowEmptyString()][string]$PreviousName,
+  [Parameter(ParameterSetName = 'Custom')][hashtable]$ScenarioDirectories = @{},
   [string]$ConfPath,
   [string]$Name,                 # preset name (default: the server's short name)
   [string[]]$Exclude = @(),      # regex patterns: mods whose name matches are left out
@@ -90,7 +91,7 @@ if ($presetField.Success) {
 }
 
 $installed = @{}
-$directories = @{}
+$directories = $ScenarioDirectories
 if ($custom) {
   if ($PresetId -notmatch '\A[0-9a-f]{32}\z' -or !$Name) { throw 'A custom preset needs a name and a valid ID.' }
   $presetName = $Name
@@ -226,21 +227,9 @@ Get-ChildItem (Split-Path $conf -Parent) -Filter "$([IO.Path]::GetFileName($conf
   Remove-Item -Force -ErrorAction SilentlyContinue
 if (!$Summary) { "OK - preset '$presetName' $action with $($mods.Count) installed mods" }
 
-$scenarioCount = 0
-$scenarioFailures = 0
-foreach ($mod in $mods) {
-  if ($custom) { continue } # The manager can include local packs with no Workshop scenario metadata.
-  try { $scenarioCount += Sync-PresetScenarios $directories[$mod.id] $mod.id }
-  catch {
-    $scenarioFailures++
-    $details = "Scenario check incomplete for $($mod.name): $($_.Exception.Message)"
-    if ($Summary) { Add-Content -LiteralPath (Join-Path $Data 'preset-scenarios.log') -Value $details -Encoding UTF8 -ErrorAction SilentlyContinue }
-    else { $details }
-  }
-}
+$scenarios = Sync-PresetScenarioCatalogs $mods $directories -Summary:$Summary
 if ($Summary) {
   $message = "Preset '$presetName' $action ($($mods.Count) mods)."
   if ($missingCount) { $message += " $missingCount required mod versions are still missing." }
-  if ($scenarioFailures) { $message += " Couldn't check scenarios for $scenarioFailures mods." }
-  $message
-} else { "Local scenarios confirmed: $scenarioCount" }
+  $message + $scenarios.warning
+} else { "Local scenarios confirmed: $($scenarios.count)" }

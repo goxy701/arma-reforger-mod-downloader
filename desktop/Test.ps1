@@ -77,7 +77,7 @@ try {
       (Send-Request "/install-engine?t=$($before.tok)" 'POST').status -ne 200) {
     throw 'Engine setup must be available inside Downloads and Verify results must appear before the queue.'
   }
-  $customEngine = Join-Path $fixture 'Standalone Server\ArmaReforgerServer.exe'
+  $customEngine = Join-Path $fixture 'Standalone, Server\ArmaReforgerServer.exe'
   [void][IO.Directory]::CreateDirectory((Split-Path $customEngine -Parent))
   [IO.File]::WriteAllText($customEngine, 'fixture')
   $engineLocation = Join-Path $data 'engine-location.txt'
@@ -103,6 +103,20 @@ try {
   $engineStatus = (Send-Request '/status').body | ConvertFrom-Json
   if (!$engineStatus.engineInstalled) {
     throw "The open dashboard did not detect the selected standalone engine. $($engineStatus.error)"
+  }
+  $gameFolder = [IO.Path]::GetFullPath((Split-Path -Parent $customEngine))
+  $gamePick = Send-Request "/choose-game-client?t=$($before.tok)" 'POST'
+  $saveClient = "/save-game-client?t=$($before.tok)&folder=$([uri]::EscapeDataString($gameFolder))"
+  if ($gamePick.status -ne 200 -or (Send-Request '/save-game-client?default=1' 'POST').status -ne 403 -or
+      (Send-Request $saveClient 'POST').status -eq 200) {
+    throw 'The local game picker must require the token and reject a server-only folder.'
+  }
+  [IO.File]::Copy($customEngine, (Join-Path $gameFolder 'ArmaReforger.exe'))
+  $selected = Send-Request $saveClient 'POST'
+  $current = (Send-Request '/game-client').body | ConvertFrom-Json
+  $reset = (Send-Request "/save-game-client?t=$($before.tok)&default=1" 'POST').body | ConvertFrom-Json
+  if ($selected.status -ne 200 -or $current.folder -ne $gameFolder -or $reset.folder) {
+    throw "Selecting a local client must persist until the user switches back to Steam. Saved: $($selected.body) Read: $($current | ConvertTo-Json -Compress) Reset: $($reset | ConvertTo-Json -Compress)"
   }
   Remove-Item -LiteralPath $engineLocation
   $retiredBatch = Get-Content -LiteralPath $legacyBatch -Raw | ConvertFrom-Json

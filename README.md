@@ -9,14 +9,23 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 - Server search, filters, favorites, and player history
 - Workshop search, mod details, and version history
 - Server mod queues, pause and resume, and file verification
-- Custom download folders and mod presets with Steam launch support
+- Custom download folders, mod presets, and launch support for Steam and local PC installations
 - App updates and GitHub issue reporting with privacy-safe diagnostics
 
 ## Requirements
 
 - **Windows** uses [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Run the EXE.
 - **Linux** requires PowerShell 7, GTK 3, and WebKitGTK 4.1. Extract the archive and run `./ReforgerModDownloader`.
-- **Mod downloads** use the free Arma Reforger dedicated server. Reuse an existing installation or select **Install engine**. Engine setup requires about 20 GB and uses SteamCMD on Linux.
+- **Mod downloads** use the free Arma Reforger dedicated server. Reuse an existing installation or select **Install engine**. Setup uses SteamCMD with anonymous login and requires about 20 GB.
+
+## Use an existing game outside Steam
+
+1. Open **App settings → Choose local game folder** and select the folder with your Arma Reforger executable. On Linux, this opens the Windows game with `wine` using the launcher's Wine environment.
+2. Download your mods and dependencies. In **Presets**, add the mods and select **Play preset**. For a separate launcher, select **More → Get local launch options** and copy the arguments.
+3. To play a map or mission, open **Scenarios** in the game. The downloader checks Workshop scenario entries against the installed mod version and its local mission files when saving or preparing a preset.
+4. To join a server, select **Join** in the downloader. Enter the code or the IP address and port in the game's **Multiplayer → Direct Join** screen. The game and server handle authentication, passwords, and client compatibility.
+
+Use Workshop versions that support your game build, including the required dependencies and DLC.
 
 ## Screenshots
 
