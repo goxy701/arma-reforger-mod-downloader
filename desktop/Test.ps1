@@ -120,7 +120,8 @@ try {
   }
   Remove-Item -LiteralPath $engineLocation
   $retiredBatch = Get-Content -LiteralPath $legacyBatch -Raw | ConvertFrom-Json
-  if ($before.queue.Count -ne 1 -or $before.queue[0].version -ne '1.0.0' -or $before.totalB -ne 1048576 -or $before.running -or
+  if ($before.queue.Count -ne 1 -or $before.queue[0].id -ne 'ABCDEF0123456789' -or $before.queue[0].PSObject.Properties['version'] -or
+      $before.totalB -ne 1048576 -or $before.running -or
       !$before.queueRevision -or !$retiredBatch.retired -or
       [IO.File]::ReadAllText((Join-Path $legacyFolder 'keep.pak')) -ne 'installed') {
     throw 'Retiring mod updates changed unrelated queue entries or addon files.'

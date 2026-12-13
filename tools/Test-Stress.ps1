@@ -607,9 +607,10 @@ if ($RunHttpSuites) {
   }
   Update-Cfg {
     param($config)
-    $config.game.mods = @([pscustomobject]@{
-      modId = 'AAAAAAAAAAAAAAA2'; name = 'Beta'; version = '1.1.0'; size = 2097152
-    })
+    $config.game.mods = @(
+      [pscustomobject]@{ modId = 'AAAAAAAAAAAAAAA2'; name = 'Beta'; version = '1.1.0'; size = 2097152 },
+      [pscustomobject]@{ modId = $newMod; name = 'Missing Workshop mod' }
+    )
   } $configFile | Out-Null
   foreach ($file in Get-ChildItem -LiteralPath $keep -File) { $file.LastWriteTime = (Get-Date).AddMinutes(-5) }
   $httpPort = Get-FixturePort

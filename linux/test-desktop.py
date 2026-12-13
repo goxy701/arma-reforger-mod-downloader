@@ -719,8 +719,8 @@ time.sleep(60)
                         if(presetNeedsDownload(addon)||presetModDetails(addon,pending).includes('Downloading')) {
                           throw new Error('An installed mod is presented as an update.');
                         }
-                        if(document.querySelector('[data-action="preset-export"]').disabled || !document.querySelector('[data-action="preset-play"]').disabled) {
-                          throw new Error('A missing mod should block Play and allow Save to game.');
+                        if(document.querySelector('[data-action="preset-export"]').disabled || document.querySelector('[data-action="preset-play"]').disabled) {
+                          throw new Error('An installed preset mod should allow Play and Save to game.');
                         }
                         (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
                         await waitFor('#presetStatus','Disabled 1 mod');
