@@ -1379,7 +1379,8 @@ function Invoke-AddMod([string]$Id) {
   $msg + $queueChange.note
 }
 function Test-DirectoryServerId([string]$Id) {
-  $Id -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  # Official Nitrado servers use numeric IDs prefixed by the hosting provider.
+  $Id -match '\A(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|nitrado_[0-9]{1,16})\z'
 }
 function Get-ServerPreview($Server) {
   @{
@@ -1403,7 +1404,8 @@ function Get-ServerPopulation($Server) {
   'high'
 }
 function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
-    [string[]]$RegionsFirst, [string[]]$EligibleRegions, [switch]$LimitLatency, [switch]$Refresh) {
+    [string[]]$RegionsFirst, [string[]]$EligibleRegions, [switch]$LimitLatency, [switch]$Refresh,
+    [switch]$CountMatches) {
   $key = "$Resource|$($Bands -join ',')|$($RegionsFirst -join ',')|$($EligibleRegions -join ',')|$LimitLatency"
   $scan = $script:filteredBrowse
   if ($Refresh -or !$scan -or $scan.key -ne $key -or $scan.expires -lt [datetime]::UtcNow) {
@@ -1418,7 +1420,9 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
   $scan.expires = [datetime]::UtcNow.AddSeconds(60)
   # Read measured regions in latency order. The final group retains the directory order for unmeasured servers.
   $wanted = $Page * 24 + 1
-  for ($step = 0; $step -lt 5 -and $scan.group -lt $scan.groups.Count -and $scan.rows.Count -lt $wanted; $step++) {
+  $batchLimit = if ($CountMatches) { 2 } else { 5 }
+  for ($step = 0; $step -lt $batchLimit -and $scan.group -lt $scan.groups.Count -and
+      ($CountMatches -or $scan.rows.Count -lt $wanted); $step++) {
     $region = $scan.groups[$scan.group]
     $query = if ($region) { "$Resource&region=$region" } else { $Resource }
     $batchResource = "$query&perPage=100&page=$($scan.next)"
@@ -1468,7 +1472,7 @@ function Get-FilteredServerPage([string]$Resource, [string[]]$Bands, [int]$Page,
     }
   }
   $complete = $scan.group -ge $scan.groups.Count
-  if (!$complete -and $scan.rows.Count -lt $wanted) { return @{ pending = $true } }
+  if (!$complete -and ($CountMatches -or $scan.rows.Count -lt $wanted)) { return @{ pending = $true } }
   $pages = if ($complete) { [int][Math]::Ceiling($scan.rows.Count / 24.0) } else { $null }
   if ($complete) { $Page = [Math]::Min($Page,[Math]::Max(1,$pages)) }
   @{ data = @($scan.rows | Select-Object -Skip (($Page - 1)*24) -First 24)
@@ -1510,9 +1514,12 @@ function Get-Browse($Query) {
       Sort-Object Value, Key | ForEach-Object { $_.Key }
   })
   $refresh = $Query['refresh'] -eq '1'
+  $countMatches = $bands.Count -gt 0 -and $Query['countMatches'] -eq '1'
   if ($bands.Count -or $regionsFirst.Count -or ($limitLatency -and !$region)) {
-    $r = Get-FilteredServerPage $resource $bands $page $regionsFirst $eligible -LimitLatency:$limitLatency -Refresh:$refresh
+    $r = Get-FilteredServerPage $resource $bands $page $regionsFirst $eligible -LimitLatency:$limitLatency -Refresh:$refresh `
+      -CountMatches:$countMatches
     if ($r.pending) { return $r }
+    if ($countMatches) { return @{ total = $r.meta.totalServers; pages = $r.meta.totalPages; page = $r.meta.currentPage } }
   } else {
     $r = Get-DirectoryResponse "$resource&perPage=24&page=$page" -Refresh:$refresh
   }

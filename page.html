@@ -849,6 +849,8 @@ let browserLoaded=false,workshopLoaded=false;
 function filterParams(list){
  const params=new URLSearchParams(new FormData(list.form));
  params.set('q',(params.get('q')||'').trim());
+ const bands=params.getAll('population');
+ if(bands.length)params.set('population',bands.join(','));
  if(params.has('tags')){
   const category=params.get('category');
   const tags=[category,...params.get('tags').split(',')].map(t=>t.trim().toUpperCase()).filter(Boolean);
@@ -914,10 +916,14 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
   else if(r.dataset?.stale)snapshot='Server snapshot is stale.';
   else if(r.dataset?.lastCollectionAt)snapshot='Updated '+fmtDate(r.dataset.lastCollectionAt,true);
   const hasMore=r.pages===null;
-  const countText=hasMore?resultCount(r[list.rows].length,'matching server')+' on this page':resultCount(count,kind==='servers'?'server':'mod');
-  status.innerHTML='<span>'+countText+'</span>'+(snapshot?'<span>'+esc(snapshot)+'</span>':'');
+  const counting=hasMore&&kind==='servers'&&params.has('population');
+  const countText=counting?'Showing '+resultCount(r.servers.length,'matching server'):
+   hasMore?resultCount(r[list.rows].length,'matching server')+' on this page':resultCount(count,kind==='servers'?'server':'mod');
+  status.innerHTML='<span>'+countText+'</span>'+(counting?'<span data-counting>Counting all matches…</span>':'')+
+   (snapshot?'<span>'+esc(snapshot)+'</span>':'');
   list.page=Number(r.page)||1;
   renderPager(list.pager,kind,list.page,hasMore?null:Number(r.pages)||0);
+  if(counting)countPopulationMatches(list,params,revision,status);
  }catch(error){
   if(revision!==list.revision)return;
   if(kind==='servers')BR=null;else MRES=null;
@@ -926,6 +932,27 @@ async function loadDirectoryList(kind,page,fromPager=false,refresh=false){
   content.classList.remove('workshop-grid');
   content.innerHTML='<p class="browser-empty"><span class="bad">'+esc(error.message)+'</span> <button class="mini" data-action="retry-list" data-kind="'+kind+'" data-result-page="'+(page||1)+'">Try again</button></p>';
  }finally{if(revision===list.revision)content.removeAttribute('aria-busy');}
+}
+async function countPopulationMatches(list,params,revision,status){
+ params.set('countMatches','1');
+ let result;
+ try{
+  do{
+   const request=list.request=directoryGet(list.route,params);
+   try{result=await request;}
+   finally{if(list.request===request)list.request=null;}
+   if(revision!==list.revision)return;
+  }while(result.pending);
+  status.firstElementChild.textContent=resultCount(result.total,'server');
+  const pager=document.getElementById(list.pager);
+  const focusedPage=pager.contains(document.activeElement)?document.activeElement.dataset.resultPage:null;
+  renderPager(list.pager,'servers',list.page,Number(result.pages)||0);
+  if(focusedPage)(pager.querySelector('[data-result-page="'+focusedPage+'"]:enabled')||status).focus();
+ }catch{
+  if(revision===list.revision)status.querySelector('[data-counting]').textContent='Total unavailable';
+  return;
+ }
+ status.querySelector('[data-counting]').remove();
 }
 function renderPager(id,kind,page,pages){
  const pager=document.getElementById(id);

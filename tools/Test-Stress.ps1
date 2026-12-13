@@ -132,6 +132,8 @@ while ($listener.IsListening) {
         $mod | Add-Member -NotePropertyName screenshots -NotePropertyValue @('https://ar-gcp-cdn.bistudio.com/image/mock/1.jpg')
       }
       $body = @{ mod = $mod } | ConvertTo-Json -Depth 5
+    } elseif ($path -eq '/v2/servers/nitrado_17516005') {
+      $body = '{"server":{"id":"nitrado_17516005","name":"Official Vanilla","online":true,"official":true,"modCount":0}}'
     } elseif ($path -eq "/v2/servers/$($fx.vanillaId)") {
       $body = @{ server = @{ id = $fx.vanillaId; name = 'Vanilla Server'; online = $true; modCount = 0 } } | ConvertTo-Json
     } elseif ($path -eq "/v2/servers/$($fx.serverId)/history" -and $query['range'] -eq '7d') {
@@ -153,6 +155,17 @@ while ($listener.IsListening) {
         @{ id = $fx.serverId; name = $fx.serverName; region = 'new_york'; platforms = @('pc','psn')
            online = $false; passwordProtected = $true; scenarioName = 'Test'; modCount = $fx.mods.Count }
       ) } | ConvertTo-Json -Depth 5
+    } elseif ($path -eq '/v2/servers' -and $query['official'] -eq 'true' -and $query['hasMods'] -eq 'false') {
+      $body = '{"meta":{"totalPages":1,"totalServers":1,"currentPage":1},"data":[{"id":"nitrado_17516005","name":"Official Vanilla","online":true,"official":true,"modCount":0,"players":48,"maxPlayers":48}]}'
+    } elseif ($path -eq '/v2/servers' -and $query['search'] -eq 'Population totals' -and $query['perPage'] -eq '100') {
+      $page = [int]$query['page']
+      $count = @(25,12,12,4)[$page - 1]
+      $players = if ($page -in 1,4) { 60 } else { 5 }
+      $rows = @(foreach ($i in 1..$count) {
+        @{ id = ('11111111-0000-0000-{0:D4}-{1:D12}' -f $page,$i); name = "Server $page-$i"
+           players = $players; maxPlayers = 60; online = $true }
+      })
+      $body = @{ meta = @{ totalServers = 53; totalPages = 4; currentPage = $page }; data = $rows } | ConvertTo-Json -Depth 5
     } elseif ($path -eq '/v2/servers' -and $query['search'] -eq 'Population fixture' -and
         $query['perPage'] -eq '100' -and $query['online'] -eq 'true' -and $query['sort'] -eq 'name') {
       $page = [int]$query['page']
@@ -276,6 +289,16 @@ $history = Ask $main "/server-history?id=$($fixture.serverId)&range=7d"
 Check 'server history returns the requested range' ($history.status -eq 200 -and $history.json.points[0].avg -eq 25)
 $vanilla = Ask $main "/browse-server?id=$($fixture.vanillaId)"
 Check 'a vanilla server has an empty public mod list' ($vanilla.status -eq 200 -and $vanilla.json.hasModList -and $vanilla.json.mods.Count -eq 0)
+$officialPath = '/browse?sort=players&online=true&official=true&hasMods=false'
+foreach ($filter in '', '&population=full') {
+  $officialVanilla = Ask $main ($officialPath + $filter)
+  Check "official vanilla servers with Nitrado IDs are visible $filter" (
+    $officialVanilla.json.total -eq 1 -and $officialVanilla.json.servers[0].id -eq 'nitrado_17516005') $officialVanilla.body
+}
+$officialDetail = Ask $main '/browse-server?id=nitrado_17516005'
+Check 'official servers with Nitrado IDs can be opened' (
+  $officialDetail.status -eq 200 -and $officialDetail.json.id -eq 'nitrado_17516005') $officialDetail.body
+Check 'malformed Nitrado IDs are refused' ((Ask $main '/browse-server?id=nitrado_17516005%2Fhistory').status -ne 200)
 Check 'regional ping requires the action token' ((Ask $main '/measure-ping' 'POST').status -eq 403)
 $population = '/browse?q=Population%20fixture&sort=name&population=none&population=full'
 Check 'population filtering yields between batches when matches are on later pages' ((Ask $main $population).json.pending -eq $true)
@@ -292,6 +315,21 @@ foreach ($band in 'low','medium','high') {
   $bandResult = Ask $main $filter
   Check "population classifies $number of 60 as $band" ($bandResult.json.total -eq 1 -and $bandResult.json.servers[0].players -eq $number) $bandResult.body
 }
+$filteredPopulation = '/browse?q=Population%20totals&sort=name&population=full'
+$firstPopulation = Ask $main $filteredPopulation
+Check 'population results appear before their entire directory has been counted' (
+  $firstPopulation.json.servers.Count -eq 24 -and $null -eq $firstPopulation.json.pages) $firstPopulation.body
+$countPath = "$filteredPopulation&countMatches=1"
+Check 'counting all population matches yields between directory batches' ((Ask $main $countPath).json.pending -eq $true)
+$exactCount = Ask $main $countPath
+Check 'the completed population count includes matches beyond the first page' (
+  $exactCount.json.total -eq 29 -and $exactCount.json.pages -eq 2) $exactCount.body
+$mixedPopulation = "$filteredPopulation,low"
+$null = Ask $main $mixedPopulation
+$null = Ask $main "$mixedPopulation&countMatches=1"
+$mixedCount = Ask $main "$mixedPopulation&countMatches=1"
+Check 'changing the selected population bands produces a different full count' (
+  $mixedCount.json.total -eq 53 -and $mixedCount.json.pages -eq 3) $mixedCount.body
 $catalog = Ask $main '/search-mods'
 Check 'Workshop opens a populated catalogue without a search query' ($catalog.status -eq 200 -and $catalog.json.mods.Count -eq 3)
 $filtered = Ask $main '/search-mods?q=Alpha+%26+co&tags=WEAPONS,TERRAINS&page=2&sort=largest'
