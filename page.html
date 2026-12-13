@@ -295,6 +295,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 .preset-dialog .controls{justify-content:flex-end;margin-top:12px}
 .preset-dialog p{margin:8px 0}
 #modVersionCheck{overflow-wrap:anywhere}
+#modVersionRows{max-height:45vh;overflow:auto;padding-inline:3px}
 #presetAddList{margin-top:8px;max-height:min(42vh,380px);overflow:auto;padding-inline:3px}
 #presetAddList:not(:empty){border-block:1px solid var(--line)}
 #presetFolder{overflow-wrap:anywhere}
@@ -539,7 +540,10 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    </div>
    <div class="controls" id="presetReadinessBar" hidden><p id="presetReadiness" class="dim"></p><button data-action="preset-queue" hidden>Queue missing mods</button></div>
    <div class="preset-list-head">
-    <div class="row"><h3 id="presetEnabledTitle">Mods</h3><button data-action="preset-add" class="primary">Add mods</button></div>
+    <div class="row"><h3 id="presetEnabledTitle">Mods</h3><div class="controls">
+     <button data-action="check-preset-versions" hidden>Check preset versions</button>
+     <button data-action="preset-add" class="primary">Add mods</button>
+    </div></div>
     <label id="presetSearchField" class="preset-search">Search preset mods<input id="presetSearch" type="search" placeholder="Name or mod ID" autocomplete="off"></label>
    </div>
    <p id="presetEmpty" role="status" class="dim" hidden></p>
@@ -549,6 +553,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
 <dialog id="modVersionCheck" aria-labelledby="modVersionTitle">
  <header class="row"><h2 id="modVersionTitle"></h2><form method="dialog"><button class="mini" autofocus>Done</button></form></header>
  <p id="modVersionResult" role="status"></p>
+ <ul id="modVersionRows" aria-label="Mod version results" hidden></ul>
 </dialog>
 <dialog class="app-settings" id="appSettings" aria-labelledby="appSettingsTitle">
  <header><h2 id="appSettingsTitle">App settings</h2><form method="dialog"><button class="mini" autofocus>Done</button></form></header>
@@ -1092,24 +1097,52 @@ function localVersionButton(mod){
   'aria-label="'+escAttr('Check version for '+(mod.name||mod.id))+'"'):'';
 }
 let localVersionRequest=0;
-async function checkLocalVersion(button,id){
+function checkLocalVersion(button,id){
  const mod=button.closest('#presetMods')
   ? (!selectedPreset?.serverId&&selectedPreset?.mods.find(row=>row.id===id&&row.installed))
   : button.closest('#rec')&&RECENT.find(row=>row.id===id);
- const installed=mod?.version?.trim();
- if(!installed)return;
+ if(mod?.version?.trim())return showVersionChecks(mod.name||mod.id,[mod]);
+}
+async function compareInstalledVersion(mod){
+ if(mod.installed===false)return {text:'Mod is missing.'};
+ const installed=mod.version?.trim();
+ if(!installed)return {text:'Installed version is unavailable.'};
+ try{
+  const details=await directoryGet('/mod-details',{id:mod.id,refresh:'1'});
+  const published=details.version?.trim();
+  if(!published)return {text:'Installed version '+installed+'. Workshop version is unavailable.'};
+  const differs=installed!==published;
+  return {differs,text:'Installed '+installed+' · Workshop '+published+'. '+(differs?'Versions differ.':'Versions match.')};
+ }catch{return {text:'Installed version '+installed+'. Could not check the Workshop version.'};}
+}
+async function showVersionChecks(title,mods,preset=false){
  const request=++localVersionRequest;
  const dialog=document.getElementById('modVersionCheck'), result=document.getElementById('modVersionResult');
- const show=message=>{if(dialog.open&&request===localVersionRequest)result.textContent=message;};
- document.getElementById('modVersionTitle').textContent=mod.name||mod.id;
- result.textContent='Checking Workshop…';
+ const rows=document.getElementById('modVersionRows');
+ const active=()=>dialog.open&&request===localVersionRequest;
+ document.getElementById('modVersionTitle').textContent=title;
+ rows.replaceChildren();
+ rows.hidden=!preset;
+ result.textContent=preset?'Checking '+resultCount(mods.length,'mod')+'…':'Checking Workshop…';
  if(!dialog.open)dialog.showModal();
- try{
-  const details=await directoryGet('/mod-details',{id,refresh:'1'});
-  const published=details.version?.trim();
-  if(!published){show('Installed version '+installed+'. Workshop version is unavailable.');return;}
-  show('Installed '+installed+' · Workshop '+published+'. '+(installed===published?'Versions match.':'Versions differ.'));
- }catch{show('Installed version '+installed+'. Could not check the Workshop version.');}
+ let count=0, different=0, unavailable=0;
+ for(const mod of mods){
+  if(!active())return;
+  const comparison=await compareInstalledVersion(mod);
+  if(!active())return;
+  if(!preset){result.textContent=comparison.text;return;}
+  const row=document.createElement('li'), name=document.createElement('strong'), detail=document.createElement('span');
+  name.textContent=mod.name||mod.id;
+  detail.className='subline';
+  detail.textContent=comparison.text;
+  row.append(name,detail);
+  rows.append(row);
+  if(comparison.differs===undefined)unavailable++;
+  else if(comparison.differs)different++;
+  count++;
+  result.textContent=count<mods.length?'Checked '+count+' of '+resultCount(mods.length,'mod')+'…':
+   resultCount(mods.length-unavailable-different,'match')+' · '+different+' different · '+unavailable+' could not be compared';
+ }
 }
 let serverCollection={favorites:[],recent:[]},loadingCollection=null;
 function favoriteButton(id){
@@ -1848,6 +1881,7 @@ function renderPreset(preset){
  }
  presetEditor.querySelector('[data-action="preset-queue"]').hidden=!missing.length;
  presetEditor.querySelector('[data-action="preset-sync"]').hidden=!preset.serverId;
+ presetEditor.querySelector('[data-action="check-preset-versions"]').hidden=!!preset.serverId||!preset.mods.length;
  renderPresetMods();
  if(presetAddDialog.open)renderPresetAdd();
 }
@@ -2183,6 +2217,11 @@ document.addEventListener('click',event=>{
   case 'server-details': return inspect('server',id);
   case 'mod-details': return inspect('mod',id);
   case 'check-local-version': return checkLocalVersion(button,id);
+  case 'check-preset-versions':
+   if(selectedPreset&&!selectedPreset.serverId&&selectedPreset.mods.length){
+    return showVersionChecks(selectedPreset.name,selectedPreset.mods,true);
+   }
+   return;
   case 'inspect-back': return inspect(null,null,{back:true});
   case 'inspect-retry': return inspect(kind,id,{retry:true});
   case 'retry-history': return loadHistory(button.closest('#activity'));

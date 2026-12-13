@@ -719,7 +719,8 @@ time.sleep(60)
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','North Coast');
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods li','Field Radio');
-                        if (document.querySelector('#presetMods [data-action="check-local-version"]')) {
+                        if (document.querySelector('#presetMods [data-action="check-local-version"]') ||
+                            document.querySelector('[data-action="check-preset-versions"]:not([hidden])')) {
                           throw new Error('A server-linked preset exposes a mod version check.');
                         }
                         const search = (id, value) => {
@@ -789,8 +790,20 @@ time.sleep(60)
                         search('presetAddSearch','field radio');
                         (await waitFor('#presetAddList [data-action="preset-enable"][data-id="BBBBBBBBBBBBBBBB"]:enabled')).click();
                         await waitFor('#presetAddStatus','Mod enabled');
+                        search('presetAddSearch','radio patch');
+                        (await waitFor('#presetAddList [data-action="preset-enable"][data-id="AAAAAAAAAAAAAAAA"]:enabled')).click();
                         (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();
                         await checkFieldRadioVersion('#presetMods');
+                        const beforeVersions = JSON.stringify(LAST.queue);
+                        (await waitFor('[data-action="check-preset-versions"]:not([hidden])')).click();
+                        await waitFor('#modVersionCheck[open] #modVersionResult','1 different · 1 could not be compared');
+                        const versionRows = document.querySelectorAll('#modVersionRows li');
+                        if (versionRows.length!==2 || !versionRows[0].textContent.includes('Field Radio') ||
+                            !versionRows[1].textContent.includes('Installed version is unavailable.') ||
+                            JSON.stringify(LAST.queue)!==beforeVersions) {
+                          throw new Error('The comparison must cover only the selected preset and leave the queue intact.');
+                        }
+                        document.querySelector('#modVersionCheck form button').click();
                         document.querySelector('nav a[href="#library"]').click();
                         document.querySelector('[data-action="app-settings"]').click();
                         (await waitFor('#appSettings[open] [data-action="settings-download-location"]')).click();
