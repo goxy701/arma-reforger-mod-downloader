@@ -825,7 +825,7 @@ time.sleep(60)
                         await checkFieldRadioVersion('#presetMods');
                         const beforeVersions = JSON.stringify(LAST.queue);
                         (await waitFor('[data-action="check-preset-versions"]:not([hidden])')).click();
-                        await waitFor('#modVersionCheck[open] #modVersionResult','1 different · 1 could not be compared');
+                        await waitFor('#modVersionCheck[open] #modVersionResult','0 matching · 1 different · 1 could not be compared');
                         const versionRows = document.querySelectorAll('#modVersionRows li');
                         if (versionRows.length!==2 || !versionRows[0].textContent.includes('Field Radio') ||
                             !versionRows[1].textContent.includes('Installed version is unavailable.') ||

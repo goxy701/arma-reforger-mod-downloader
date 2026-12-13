@@ -1142,7 +1142,7 @@ async function showVersionChecks(title,mods,preset=false){
   else if(comparison.differs)different++;
   count++;
   result.textContent=count<mods.length?'Checked '+count+' of '+resultCount(mods.length,'mod')+'…':
-   resultCount(mods.length-unavailable-different,'match')+' · '+different+' different · '+unavailable+' could not be compared';
+   (mods.length-unavailable-different)+' matching · '+different+' different · '+unavailable+' could not be compared';
  }
 }
 let serverCollection={favorites:[],recent:[]},loadingCollection=null;
