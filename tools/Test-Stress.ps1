@@ -383,8 +383,8 @@ Check 'restoring the default cancels a staged folder change' ($restored.json.nex
 "== add server, auto-start, no duplicates"
 $add = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'adding a server queues its missing mods' (@(QueueIds).Count -eq 3 -and @((Get-Content (Join-Path $data 'batch1-servers.json') -Raw | ConvertFrom-Json).servers).Count -eq 1) "status=$($add.status) queue=$(@(QueueIds).Count) raw=$((Get-Content (Join-Path $data 'batch1-servers.json') -Raw))"
-Check 'the queue uses the server version instead of the newer Workshop version' (
-  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
+Check 'the queue sends Workshop IDs without version pins' (
+  'AAAAAAAAAAAAAAA2' -in (QueueIds) -and !((Cfg).game.mods | Where-Object version))
 Check 'adding a server starts the download' ((ReplyText $add) -match 'Downloads started') (ReplyText $add)
 $null = Ask $main "/add-server?id=$($fixture.serverId)&t=$tok" 'POST'
 Check 'adding the same server again keeps one entry' (@((Get-Content (Join-Path $data 'batch1-servers.json') -Raw | ConvertFrom-Json).servers).Count -eq 1) "raw=$((Get-Content (Join-Path $data 'batch1-servers.json') -Raw))"
@@ -417,6 +417,7 @@ Check 'queue first reports the download started' ((ReplyText $q) -match 'Downloa
 $batch = Get-Queued "$configFile.priority.json"
 Check 'the engine receives only the selected server batch while unrelated queued mods wait' (
   $batch.Count -eq $fixture.mods.Count -and @($batch.modId | Where-Object { $_ -notin $fixture.mods.id }).Count -eq 0 -and
+  !($batch | Where-Object version) -and
   $newMod -in (QueueIds) -and $newMod -notin $batch.modId)
 $priorityEngine = Get-OwnEngine $configFile
 $priorityPid = ($priorityEngine | Select-Object -First 1).Id
@@ -434,9 +435,9 @@ $copied = (Ask $main "/edit-preset?action=create&server=$($fixture.serverId)&t=$
 Check 'copying a server preset does not change the download queue' ($copied.serverId -eq $fixture.serverId -and
   @($copied.mods | Where-Object source -eq 'server').Count -eq @($fixture.mods).Count -and @(QueueIds).Count -eq 3)
 $edit = "/edit-preset?id=$($copied.id)&t=$tok"
-Check 'queueing a preset preserves the requested version and avoids duplicates' (
+Check 'queueing a preset shares existing downloads by Workshop ID' (
   (Ask $main "$edit&action=queue&revision=$($copied.revision)" 'POST').status -eq 200 -and @(QueueIds).Count -eq 3 -and
-  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.0')
+  !((Cfg).game.mods | Where-Object version))
 $gamma = $fixture.mods[2].id
 $presetRemoval = (Ask $main "$edit&action=remove-preview&mod=$gamma" 'POST').json
 $copied = (Ask $main "$edit&action=remove&mod=$gamma&key=$($presetRemoval.key)&revision=$($copied.revision)" 'POST').json.preset
@@ -450,12 +451,12 @@ Check 'adding a public Workshop mod enables it and automatically queues it with 
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $presetSync = (Ask $main "$edit&action=sync-preview" 'POST').json
-Check 'server sync previews the updated version before applying it' ($presetSync.changes.Count -eq 1 -and
-  $presetSync.changes[0].version -eq '1.0.1' -and ($copied.mods | Where-Object name -eq 'Beta').requiredVersion -eq '1.0.0')
+Check 'server sync ignores a version-only change' ($presetSync.changes.Count -eq 0)
 Check 'server sync rejects an outdated preview' ((Ask $main "$edit&action=sync&key=old&revision=$($copied.revision)" 'POST').status -ne 200)
 $copied = (Ask $main "$edit&action=sync&key=$($presetSync.key)&revision=$($copied.revision)" 'POST').json.preset
 Check 'server sync preserves manual additions and excluded mods' ($newMod -in $copied.mods.id -and $gamma -notin $copied.mods.id -and
-  ($copied.mods | Where-Object name -eq 'Beta').requiredVersion -eq '1.0.1')
+  'AAAAAAAAAAAAAAA2' -in $copied.mods.id)
+$queueBeforeRefresh = (Get-Content $configFile -Raw)
 $job = Ask $main "/refresh-servers?t=$tok" 'POST'
 $done = $null
 for ($i = 0; $i -lt 60; $i++) {
@@ -465,10 +466,10 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 Check 'the refresh job completes' ($done -and $done.state -eq 'done')
 Check 'refresh includes a vanilla server whose mod list was omitted' ($done.msg -match 'Refreshed 2 of 2 servers')
-Check 'refresh keeps the required version in the saved server list' (
+Check 'refresh keeps the reported version in the saved server list' (
   ((Get-ServersData).mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.1')
-Check 'refresh replaces the previously required version in the queue' (
-  ((Cfg).game.mods | Where-Object modId -eq 'AAAAAAAAAAAAAAA2').version -eq '1.0.1')
+Check 'refresh leaves the queue unchanged when only the reported version changes' (
+  (Get-Content $configFile -Raw) -ceq $queueBeforeRefresh -and $done.msg -notmatch 'Queued')
 $null = Ask $main "/remove-server?id=$($fixture.vanillaId)&t=$tok" 'POST'
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.0'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
@@ -507,8 +508,8 @@ try {
   Check 'tracked server counts include a complete mod at another Workshop version' (
     $tracked.json.servers[0].haveCount -eq 3 -and ($tracked.json.servers[0].mods | Where-Object id -eq 'AAAAAAAAAAAAAAA2').have)
   $live = (Ask $main "/browse-server?id=$($fixture.serverId)").json
-  Check 'live server readiness distinguishes the required version from the installed count' (
-    $live.onDiskCount -eq 3 -and $live.haveCount -eq 2) "ready=$($live.haveCount) installed=$($live.onDiskCount)"
+  Check 'live server readiness counts a complete mod at any Workshop version' (
+    $live.onDiskCount -eq 3 -and $live.haveCount -eq 3) "ready=$($live.haveCount) installed=$($live.onDiskCount)"
 } finally { [IO.File]::WriteAllText($betaMeta, $originalBeta) }
 
 "== retired mod update actions"
@@ -539,10 +540,12 @@ if ($gameNow) {
   } $configFile | Out-Null
   $null = Ask $main "/verify?t=$tok" 'POST'
   $afterVersion = (Ask $read '/status').json.verify
-  Check 'Verify keeps a queued exact version pending while an older copy is installed' (
-    $afterVersion.ok -eq ($beforeVersion.ok - 1) -and $afterVersion.pending -eq ($beforeVersion.pending + 1) -and
+  Check 'Verify counts an installed mod even with an old pin in the saved queue' (
+    $afterVersion.ok -eq $beforeVersion.ok -and $afterVersion.pending -eq $beforeVersion.pending -and
     $afterVersion.partial -eq $beforeVersion.partial)
-  $null = Ask $main "/clear-queue?t=$tok" 'POST'
+  $migrated = Ask $main "/start?t=$tok" 'POST'
+  Check 'starting a legacy queue skips the installed ID and does not start a download' (
+    (ReplyText $migrated) -match 'queue is empty' -and @(QueueIds).Count -eq 0)
 
   [void][IO.Directory]::CreateDirectory($partial)
   [IO.File]::WriteAllText((Join-Path $partial 'addon.gproj'), 'marker')

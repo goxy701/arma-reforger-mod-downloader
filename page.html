@@ -1276,14 +1276,13 @@ async function inspect(kind,id,{back=false,retry=false}={}){
  }
 }
 function renderServerDetails(server){
- const missing=server.unknownSizes?sz(server.missingBytes)+' known, '+server.unknownSizes+' unknown sizes':sz(server.missingBytes)+' to match the server';
+ const missing=server.unknownSizes?sz(server.missingBytes)+' known, '+server.unknownSizes+' unknown sizes':sz(server.missingBytes)+' to download';
  const mods=server.mods||[];
  const tracked=server.tracked?'<a href="#library">In Library</a>':'';
  const canQueue=server.hasModList&&!server.locked;
  const queue=canQueue?actionButton(mods.length?'Track & queue mod list':'Track server','add-server',server.id,'mini primary'):'';
- const mismatch=(server.onDiskCount??server.haveCount)-server.haveCount;
  const summary=server.hasModList
-  ? (mods.length?(server.onDiskCount??server.haveCount)+' of '+mods.length+' on disk'+(mismatch?' · '+mismatch+' need the server version':'')+' · '+missing:'This server runs without Workshop mods.')
+  ? (mods.length?server.haveCount+' of '+mods.length+' on disk'+(server.haveCount<mods.length?' · '+missing:''):'This server runs without Workshop mods.')
   : 'This server has no public mod list in the current snapshot.';
  const preset=canQueue?actionButton('Copy to preset','preset-from-server',server.id,'mini','data-source="browser"') : '';
  return serverOverview(server,favoriteButton(server.id)+joinButton(server)+queue+preset+tracked)+
@@ -1292,7 +1291,7 @@ function renderServerDetails(server){
   '<section><div class="detail-tools"><h3>Server mods</h3>'+(mods.length?'<button class="mini" data-action="export-config">Copy config JSON</button>':'')+'</div><p class="dim">'+esc(summary)+'</p>'+
   (mods.length?'<input type="search" class="f" id="serverModFilter" aria-label="Filter server mods" placeholder="Filter by mod name or ID"><ul class="mod-list">'+mods.map(mod=>
    '<li data-mod-row><div>'+actionButton(mod.name||mod.id,'mod-details',mod.id,'text-button')+
-   '<span class="subline"> · '+esc(mod.id)+(mod.version?' · v'+esc(mod.version):'')+'</span></div><span class="'+(mod.have?'ok':'dim')+'">'+(mod.have?'Ready · ':mod.onDisk?'Different version on disk · ':'')+workshopSize(mod.expB)+'</span></li>').join('')+'</ul>':'')+'</section>';
+   '<span class="subline"> · '+esc(mod.id)+'</span></div><span class="'+(mod.have?'ok':'dim')+'">'+(mod.have?'Installed':workshopSize(mod.expB))+'</span></li>').join('')+'</ul>':'')+'</section>';
 }
 async function loadHistory(section){
  const target=section.querySelector('#historyPlot'),range=section.querySelector('select').value;
@@ -1380,7 +1379,7 @@ function exportConfig(){
  if(!editor){
   const mods=kind==='server'?details.mods:[details,...(details.dependencies||[])];
   const unique=new Map(mods.map(mod=>[mod.id,mod]));
-  const config=Array.from(unique.values(),mod=>({modId:mod.id,name:mod.name,...(mod.version?{version:mod.version}:{})}));
+  const config=Array.from(unique.values(),mod=>({modId:mod.id,name:mod.name}));
   editor=document.createElement('textarea');editor.readOnly=true;editor.className='export-config';editor.setAttribute('aria-label','Exported mod configuration');
   editor.value=JSON.stringify({game:{mods:config}},null,2);
   inspectionBody.insertBefore(editor,inspectionBody.querySelector('[data-action-result]'));
@@ -1453,9 +1452,8 @@ async function refreshStatus(){
   }
   if(finishingBatch){
    const installed=new Set([...(s.installedIds||[]),...(s.cl||[])]);
-   const versions=new Map(RECENT.map(mod=>[mod.id,mod.version]));
    if(finishingBatch.revision!==s.queueRevision||finishingBatch.mods.some(mod=>(s.failed||[]).includes(mod.name)))finishingBatch=null;
-   else if(finishingBatch.mods.every(mod=>installed.has(mod.id)&&(!mod.version||versions.get(mod.id)===mod.version))){
+   else if(finishingBatch.mods.every(mod=>installed.has(mod.id))){
     showNotice('finished','Downloads finished.');
     finishingBatch=null;
    }
@@ -1792,7 +1790,7 @@ function renderPreset(preset){
  const readiness=document.getElementById('presetReadiness');
  const renamed=preset.exportedName&&preset.exportedName!==preset.name;
  readiness.textContent=preset.cycles?'Circular dependency. Update or remove the affected mods before playing.':
-  missing.length?resultCount(missing.length,'mod')+(missing.length===1?' needs':' need')+' installation or a different version.':'';
+  missing.length?resultCount(missing.length,'mod')+(missing.length===1?' needs':' need')+' installation.':'';
  if(renamed)readiness.textContent+=(readiness.textContent?' ':'')+'Use Save to game to update the in-game name.';
  document.getElementById('presetReadinessBar').hidden=!readiness.textContent;
  const play=presetEditor.querySelector('[data-action="preset-play"]');
@@ -1811,19 +1809,16 @@ function renderPreset(preset){
 function findPresetMods(mods,query){
  return mods.filter(mod=>match(mod.name,query)||match(mod.id,query)||(mod.author&&match(mod.author,query)));
 }
-function presetNeedsDownload(mod){return !mod.installed||!!(mod.requiredVersion&&mod.requiredVersion!==mod.version);}
+function presetNeedsDownload(mod){return !mod.installed;}
 function presetModDetails(mod,status=LAST){
  const details=[mod.author,mod.explicit?'':'Dependency'];
  if(mod.installed)details.push(mod.version?'v'+mod.version:'Installed');
  if(presetNeedsDownload(mod)){
   const queued=status?.queue.find(entry=>entry.id===mod.id);
-  if(!mod.requiredVersion||queued?.version===mod.requiredVersion){
-   if(status?.A[mod.id])details.push('Downloading');
-   else if(queued)details.push('Queued');
-   else if(!mod.installed)details.push('Missing');
-  }else if(!mod.installed){details.push('Missing');}
+  if(status?.A[mod.id])details.push('Downloading');
+  else if(queued)details.push('Queued');
+  else details.push('Missing');
  }
- if(mod.requiredVersion&&mod.requiredVersion!==mod.version)details.push('Requires v'+mod.requiredVersion);
  if(!mod.known)details.push('Dependencies unknown');
  return details.filter(Boolean).join(' · ');
 }
@@ -2024,7 +2019,7 @@ async function presetAction(action,mod){
    const plan=await sendPreset('sync-preview');
    presetMessage('');
    if(!plan.changes.length){presetMessage('The server list has no changes for this preset.');return;}
-   const copy=plan.changes.map(item=>[item.change,item.name,item.version?'v'+item.version:''].filter(Boolean).join(' · ')).join('\n');
+   const copy=plan.changes.map(item=>[item.change,item.name].join(' · ')).join('\n');
    if(await confirmAction('Update from server?',copy,'Apply changes'))applyPresetResult(await sendPreset('sync',{key:plan.key}));
    return;
   }

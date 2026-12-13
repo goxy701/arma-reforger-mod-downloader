@@ -207,7 +207,7 @@ while ($true) {
       foreach ($folder in (Get-AddonDirectories $Addons)) {
         if ($folder.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
         $id = $Matches[1]
-        if ($missing.ContainsKey($id) -and (Test-QueuedAddonComplete $folder $missing[$id])) {
+        if ($missing.ContainsKey($id) -and (Test-QueuedAddonComplete $folder)) {
           $missing.Remove($id)
           if (!$missing.Count) { break }
         }

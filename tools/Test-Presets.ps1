@@ -115,8 +115,8 @@ GameUserSettings {
   $wrongVersion = @{}
   $wrongVersion[$root] = @{ known = $true; version = '1.0.0'; dependencies = @($left) }
   $pinnedGraph = Get-PresetGraph $pinned $wrongVersion @()
-  Assert ($pinnedGraph.rows.Count -eq 1 -and $pinnedGraph.rows[0].requiredVersion -eq '2.0.0' -and
-    @((Get-PresetMissingMods $pinnedGraph)).Count -eq 1) 'A pinned mod never inherits dependencies from the wrong installed version'
+  Assert ($pinnedGraph.rows.Count -eq 2 -and @((Get-PresetMissingMods $pinnedGraph).id) -contains $left -and
+    @((Get-PresetMissingMods $pinnedGraph).id) -notcontains $root) 'A saved version pin uses the installed mod and its dependencies'
   $launchInventory = @{}; foreach ($mod in $launchFixture) { $launchInventory[$mod.id] = @{ directory = Join-Path $extra $mod.id } }
   $DsProfile = $addons
   $launch = @(Get-PresetLaunchArguments @{ rows = @($launchFixture) } $launchInventory)
@@ -161,7 +161,7 @@ GameUserSettings {
   $preset = (Edit-Preset 'add' "&mod=$cycleA").json.preset
   Assert ($preset.cycles -and $preset.mods.Count -eq 2 -and (Edit-Preset 'export' -ExpectError).json.error -match 'circular') 'Circular dependencies terminate and block native export'
   $preset = (Edit-Preset 'create' "&server=$server").json.preset
-  Assert ($preset.name -eq 'Test server' -and $preset.serverId -eq $server -and $missing -in $preset.mods.id) 'A tracked server can be copied with its missing mods and version requirements'
+  Assert ($preset.name -eq 'Test server' -and $preset.serverId -eq $server -and $missing -in $preset.mods.id) 'A tracked server can be copied with its missing mods'
   $preset = (Edit-Preset 'folder' ('&folder=' + [uri]::EscapeDataString($extra))).json.preset
   $copiedMod = $preset.mods | Where-Object id -eq $root
   Assert ($copiedMod.installed -and $copiedMod.name -eq 'Local pack from server') 'An installed server mod keeps its server display name'
@@ -232,6 +232,14 @@ GameUserSettings {
     $result = Invoke-CustomPreset $query
     Assert ($result.msg -match "Couldn't check scenarios") 'An official mission missing from the installed index is reported'
     $catalog.props.pageProps.assetVersionDetail.scenarios = @($catalog.props.pageProps.assetVersionDetail.scenarios[0])
+    $incomplete = $metadata | ConvertFrom-Json
+    $incomplete.meta.versions[1] | Add-Member -NotePropertyName package -NotePropertyValue @{
+      files = @(@{ name = 'missing.pak'; size = 42 })
+    }
+    $incompleteJson = $incomplete | ConvertTo-Json -Depth 8
+    [IO.File]::WriteAllText($metaPath, $incompleteJson)
+    $checked = Sync-PresetScenarioCatalogs @(@{ id = $root; name = 'Local pack' }) @{ $root = $localDirectory } -Summary
+    Assert ($checked.warning -and [IO.File]::ReadAllText($metaPath) -ceq $incompleteJson) 'Scenario repair leaves an incomplete selected revision untouched'
     [IO.File]::WriteAllText($metaPath, $metadata)
     $inventory = Get-PresetInventory $extra
     $graph = Get-PresetGraph @(@{ id = $root }) $inventory @()

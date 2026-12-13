@@ -157,11 +157,17 @@ function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
   }
   catch [IO.DirectoryNotFoundException] { } # The game profile can be removed between polls.
 }
-function Test-QueuedAddonComplete($Folder, $Mod) {
+function Test-QueuedAddonComplete([IO.DirectoryInfo]$Folder, [switch]$Fresh) {
   $temp = [IO.DirectoryInfo]::new((Join-Path $Folder.FullName 'temp'))
-  if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { return $false }
-  if ($Mod.version -and (Get-InstalledVersion $Folder.FullName) -ne $Mod.version) { return $false }
-  Test-AddonComplete $Folder.FullName $Folder.LastWriteTime
+  try {
+    if (!(Test-AddonComplete $Folder.FullName $Folder.LastWriteTime -Fresh:$Fresh)) {
+      return [bool](Find-CompleteAlternateAddon $Folder.FullName)
+    }
+    !($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1))
+  } catch [IO.IOException], [UnauthorizedAccessException] { $false }
+}
+function Remove-QueueVersionPins($Config) {
+  foreach ($mod in $Config.game.mods) { $mod.PSObject.Properties.Remove('version') }
 }
 function Start-DownloadEngine {
   $engine = Get-CurrentEngineExecutable
@@ -170,6 +176,10 @@ function Start-DownloadEngine {
   if (!$IsLinux -and $downloadRoot.EndsWith('\')) { $downloadRoot += '.' }
   $configPath = $Cfg
   $config = Read-EngineConfig $Cfg
+  if ($config.game.mods | Where-Object { $_.PSObject.Properties['version'] } | Select-Object -First 1) {
+    Remove-QueueVersionPins $config
+    Save-Json $config $Cfg
+  }
   if ($config.PSObject.Properties['rfmmPriority']) {
     $priority = @(Get-PriorityQueue $config)
     $config.PSObject.Properties.Remove('rfmmPriority')
@@ -509,13 +519,13 @@ function Get-AddonPayloadPath([string]$Folder, [string]$Name) {
   [IO.Path]::Combine($Folder, ($segments -join [IO.Path]::DirectorySeparatorChar))
 }
 
-function Get-TruncatedAddonPayload([string]$Path, [string]$Version) {
+function Get-TruncatedAddonPayload([string]$Path) {
   $temp = [IO.DirectoryInfo]::new((Join-Path $Path 'temp'))
   try {
     if ($temp.Exists -and ($temp.EnumerateFileSystemInfos() | Select-Object -First 1)) { return }
     $meta = ([IO.File]::ReadAllText((Join-Path $Path 'meta')) | ConvertFrom-Json -ErrorAction Stop).meta
     if (@($meta.versions).Count -ne 1 -or [int]$meta.selectedRev -ne 0 -or
-        !$meta.versions[0].version -or ($Version -and $meta.versions[0].version -ne $Version)) { return }
+        !$meta.versions[0].version) { return }
     foreach ($file in $meta.versions[0].package.files) {
       $payload = Get-AddonPayloadPath $Path $file.name
       $size = [long]0

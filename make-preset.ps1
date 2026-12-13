@@ -111,20 +111,23 @@ if ($custom) {
   if (!$srv) { throw "server $ServerId is not in batch1-servers.json" }
   $presetName = if ($Name) { $Name } elseif ($srv.key) { [string]$srv.key } else { ([string]$srv.name -split '\|')[0].Trim() }
   $source = $srv.id
-  $clAddons = if ($AddonsDir) { $AddonsDir } else { Get-ClientAddons '' }
+  $root = if ($env:RFMM_HOME) { $env:RFMM_HOME } else { $PSScriptRoot }
+  $profile = Join-Path $root 'serverprofile'
+  $clAddons = if ($AddonsDir) { $AddonsDir } else { Get-ClientAddons $profile }
   $required = @{}
   foreach ($mod in $srv.mods) {
     $id = Test-ModId $mod.id
-    if ($id) { $required[$id] = [string]$mod.version }
+    if ($id) { $required[$id] = $true }
   }
-  foreach ($directory in (Get-ChildItem -LiteralPath $clAddons -Directory -ErrorAction SilentlyContinue)) {
-    $match = [regex]::Match($directory.Name, '_([0-9A-Fa-f]{16})$')
+  $addonRoots = if ($AddonsDir) { @($clAddons) } else { @($clAddons, (Get-DefaultAddons $profile)) | Select-Object -Unique }
+  foreach ($directory in ($addonRoots | ForEach-Object { Get-AddonDirectories $_ })) {
+    $match = [regex]::Match($directory.Name, '(?:^|_)([0-9A-Fa-f]{16})$')
     if (!$match.Success) { continue }
     $id = $match.Groups[1].Value
-    if (!$required.ContainsKey($id) -or ($required[$id] -and (Get-InstalledVersion $directory.FullName) -ne $required[$id])) { continue }
-    if (Test-AddonComplete $directory.FullName $directory.LastWriteTime) {
+    if (!$required.ContainsKey($id) -or $installed.ContainsKey($id)) { continue }
+    if (Test-QueuedAddonComplete $directory) {
       $directories[$id] = $directory.FullName
-      $installed[$id] = $directory.Name.Substring(0, $match.Index)
+      $installed[$id] = $directory.Name -replace '_[0-9a-fA-F]{16}$', ''
     }
   }
   $mods = @($srv.mods | Where-Object { $installed.ContainsKey($_.id) })
@@ -230,6 +233,6 @@ if (!$Summary) { "OK - preset '$presetName' $action with $($mods.Count) installe
 $scenarios = Sync-PresetScenarioCatalogs $mods $directories -Summary:$Summary
 if ($Summary) {
   $message = "Preset '$presetName' $action ($($mods.Count) mods)."
-  if ($missingCount) { $message += " $missingCount required mod versions are still missing." }
+  if ($missingCount) { $message += " $missingCount required mods are still missing." }
   $message + $scenarios.warning
 } else { "Local scenarios confirmed: $($scenarios.count)" }

@@ -161,7 +161,7 @@ $out2 = try { (& (Join-Path $PSScriptRoot 'make-preset.ps1') -ServerId 'aaaaaaaa
 $presetText = Get-Content $conf -Raw
 Check 'storage ID survives preset creation' ($presetText -match '"\{6AEA4081FE80EE32\}"\s*\{\s*m_aPresets')
 Check 'creates a preset in an empty storage block' ($out1 -match 'created')
-Check 'the game preset excludes a complete addon with the wrong server version' ($presetText -notmatch '2222333344445555')
+Check 'the game preset includes a complete addon with a different server version' ($presetText -match '2222333344445555')
 Check 're-running updates instead of failing'     ($out2 -match 'updated')
 Check 'exactly one preset after both runs'        (([regex]::Matches($presetText, 'SCR_WorkshopAddonPreset "\{')).Count -eq 1)
 Check 'preset sits inside m_aPresets'             ($presetText.IndexOf('m_aPresets') -lt $presetText.IndexOf('SCR_WorkshopAddonPreset "'))
@@ -176,8 +176,8 @@ $updatedPreset = Get-Content $conf -Raw
 Check 'updates an existing preset whose server name contains a brace' ($out3 -match 'updated' -and $updatedPreset.Contains('m_sName "My(Server"'))
 Check 'a quoted brace leaves exactly one preset' (([regex]::Matches($updatedPreset, 'SCR_WorkshopAddonPreset "\{')).Count -eq 1)
 Check 'no temp file is left behind'               (-not (Test-Path "$conf.tmp"))
-Check 'an incomplete addon is kept out of the preset' ($out1 -match 'in this preset: 1')
-Check 'only the complete addon is written'        (([regex]::Matches($presetText, 'SCR_WorkshopAddonPresetAddonMeta')).Count -eq 1)
+Check 'an incomplete addon is kept out of the preset' ($out1 -match 'in this preset: 2' -and $presetText -notmatch '1111222233334444')
+Check 'only the complete addons are written'        (([regex]::Matches($presetText, 'SCR_WorkshopAddonPresetAddonMeta')).Count -eq 2)
 
 Write-Host 'trim: a partial that looks installed is deleted, one without markers is kept'
 $td = Join-Path $tmp 'trim'
@@ -212,24 +212,27 @@ foreach ($folder in $repair,$unrelated,$lockedPartial) {
   [IO.File]::WriteAllText((Join-Path $folder 'data.pak'), 'short')
   [IO.File]::WriteAllText((Join-Path $folder 'meta'), '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":10}]}}]}}')
 }
+[IO.File]::WriteAllText((Join-Path $unrelated 'data.pak'), '0123456789')
 $trimCfg = Join-Path $td 'data\batch1-serverconfig.json'
-[IO.File]::WriteAllText($trimCfg, '{"game":{"mods":[{"modId":"ABCDEF0123456789","version":"1.0.0"},{"modId":"EEEEFFFF00001111","version":"2.0.0"},{"modId":"0011223344556677"}]}}')
+[IO.File]::WriteAllText($trimCfg, '{"game":{"mods":[{"modId":"ABCDEF0123456789","version":"1.0.0"},{"modId":"ABCDEF0123456789","version":"2.0.0"},{"modId":"EEEEFFFF00001111","version":"2.0.0"},{"modId":"0011223344556677"}]}}')
 [IO.File]::WriteAllText((Join-Path $td 'data\batch1-servers.json'), '{"servers":[{"modListLocked":true,"mods":[{"id":"0011223344556677"}]}]}')
 try {
   $env:RFMM_HOME = $td; $env:RFMM_DATA = Join-Path $td 'data'
   $trimmed = & (Join-Path $PSScriptRoot 'trim-config.ps1')
   $backup = Join-Path (Split-Path $rootAddons -Parent) 'incomplete-addons'
   $savedPartial = @(Get-ChildItem -LiteralPath $backup -Recurse -Filter 'data.pak' -ErrorAction SilentlyContinue)
-  Check 'an exact-version truncated package is quarantined while its queue entry is retained' (
+  Check 'a truncated package is quarantined while its queue entry is retained' (
     $trimmed -match 'quarantined truncated package' -and !(Test-Path -LiteralPath $repair) -and
     $savedPartial.Count -eq 1 -and [IO.File]::ReadAllText($savedPartial[0].FullName) -eq 'short' -and
     'ABCDEF0123456789' -in (Get-Queued $trimCfg).modId)
-  Check 'recovery preserves a partial from a different version' (Test-Path -LiteralPath $unrelated)
+  Check 'trimming skips a complete copy at a different version and removes old pins and duplicates' (
+    (Test-Path -LiteralPath $unrelated) -and 'EEEEFFFF00001111' -notin (Get-Queued $trimCfg).modId -and
+    (Get-Queued $trimCfg).Count -eq 2 -and !(Get-Queued $trimCfg | Where-Object version))
   Check 'automatic recovery preserves a partial in a locked server list' (Test-Path -LiteralPath $lockedPartial)
   $manual = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId '0011223344556677'
   Check 'an explicit repair backs up a proven truncated locked package and keeps its queue entry' (
     $manual -match 'quarantined truncated package' -and !(Test-Path -LiteralPath $lockedPartial) -and
-    '0011223344556677' -in (Get-Queued $trimCfg).modId -and (Get-Queued $trimCfg).Count -eq 3)
+    '0011223344556677' -in (Get-Queued $trimCfg).modId -and (Get-Queued $trimCfg).Count -eq 2)
 } finally { $env:RFMM_HOME = $oldHome; $env:RFMM_DATA = $oldData }
 $env:RFMM_GAME_PROFILE = $trimGameProfile
 
@@ -798,29 +801,24 @@ Check 'adding an already queued server mod leaves the installed cache unchanged'
 Reset-State
 function Get-Detail { param($Id) [pscustomobject]@{ name = 'Pinned'; passwordProtected = $false; mods = @(
   [pscustomobject]@{ id = 'ABCDEF0123456789'; name = 'M'; version = '1.2.3'; size = 10; sizeKnown = $true }) } }
-$installedMod = Join-Path $tmp 'versioned-mod'
-$null = [IO.Directory]::CreateDirectory($installedMod)
-[IO.File]::WriteAllText((Join-Path $installedMod 'meta'), '{"meta":{"selectedRev":0,"versions":[{"version":"2.0.0"}]}}')
-$script:installedFixture = @{ 'ABCDEF0123456789' = $installedMod }
+$script:installedFixture = @{ 'ABCDEF0123456789' = $true }
 Update-Cfg { param($config) $config.game.mods = @([pscustomobject]@{ modId = 'ABCDEF0123456789'; name = 'Waiting' }) } $Cfg | Out-Null
 $null = Invoke-AddServer '55555555-5555-5555-5555-555555555555'
-$pinned = @((Get-Cfg).game.mods)
-Check 'tracking a server replaces an unpinned entry with its required version' ($pinned.Count -eq 1 -and $pinned[0].version -eq '1.2.3')
-Check 'tracking a server preserves its required version in the Library' ($serverList[0].mods[0].version -eq '1.2.3')
+$waiting = @((Get-Cfg).game.mods)
+Check 'tracking a server leaves the existing queue entry alone' ($waiting.Count -eq 1 -and $waiting[0].name -eq 'Waiting' -and !$waiting[0].version)
 $null = Invoke-ClearQueue
 $null = Invoke-ResumeAll
-Check 'resuming saved server mods queues the required version despite another version on disk' ((Get-Cfg).game.mods.version -eq '1.2.3')
-Update-Cfg { param($config) $config.game.mods[0].version = '2.0.0' } $Cfg | Out-Null
+Check 'resuming saved server mods skips an installed ID' (!(Get-Cfg).game.mods.Count)
 $null = Invoke-QueueServer '55555555-5555-5555-5555-555555555555'
-Check 'queue first replaces a conflicting queued mod version' ((Get-Cfg).game.mods.version -eq '1.2.3')
+Check 'queue first skips an installed ID' (!(Get-Cfg).game.mods.Count)
 
+$script:installedFixture = @{}
+$null = Invoke-QueueServer '55555555-5555-5555-5555-555555555555'
+Check 'queue first queues a missing ID without a version pin' ((Get-Cfg).game.mods.Count -eq 1 -and !(Get-Cfg).game.mods[0].version)
 $required = [ordered]@{ 'ABCDEF0123456789' = @{ id = 'ABCDEF0123456789'; name = 'M'; version = '2.0.0' } }
-$null = Add-MissingToQueue $required -ReplaceVersions @{ 'ABCDEF0123456789' = '1.2.3' }
-Check 'refresh replaces the old queued requirement even if the new version is installed' ((Get-Cfg).game.mods.version -eq '2.0.0')
-$required['ABCDEF0123456789'].version = '3.0.0'
-$result = Add-MissingToQueue $required -ReplaceVersions @{ 'ABCDEF0123456789' = '1.2.3' }
-Check 'refresh preserves a queued version that differs from the old requirement' (
-  $result.count -eq 0 -and (Get-Cfg).game.mods.version -eq '2.0.0')
+$result = Add-MissingToQueue $required
+Check 'a second server requesting a different version shares the existing queue entry' (
+  $result.count -eq 0 -and (Get-Cfg).game.mods.Count -eq 1 -and !(Get-Cfg).game.mods[0].version)
 $revisionBeforeRefresh = [string](Get-QueueRevision)
 $null = Invoke-ClearQueue
 $result = Add-MissingToQueue $required -QueueRevision $revisionBeforeRefresh
@@ -1010,18 +1008,13 @@ $script:fixtureComplete = $false
   Check 'a full-sized transfer still in temp stays queued' ((Get-Status).queue.Count -eq 2)
   Remove-Item -LiteralPath $tempDir
   $script:inventory.recent = @(@{ id = 'ABCDEF0123456789'; name = 'Fixture'; b = 4; version = '1.0.0' })
-  $beforeCompletion = Get-Status
-  Check 'an older installed revision stays queued' ($beforeCompletion.queue.Count -eq 2)
-  $olderLibrary = @(Get-RecentDownloads (Get-StatusInventory))
-  Check 'the Library still lists the installed revision while another revision downloads' ($olderLibrary[0].version -eq '1.0.0')
-  [IO.File]::WriteAllText($meta, ([IO.File]::ReadAllText($meta).Replace('1.0.0', '2.0.0')))
   $completed = Get-Status
-  Check 'the next status poll counts the finished mod before the full library scan' (
+  Check 'the next status poll counts a complete mod even with a legacy version pin' (
     $completed.doneCount -eq 1 -and $completed.queue.Count -eq 1 -and
     $completed.queue[0].id -eq '0011223344556677' -and 'ABCDEF0123456789' -in $completed.installedIds)
   $recentDownloads = @(Get-RecentDownloads (Get-StatusInventory))
-  Check 'recent downloads change on the same poll as the queue' (
-    $completed.recentRev -ne $beforeCompletion.recentRev -and $recentDownloads[0].id -eq 'ABCDEF0123456789')
+  Check 'recent downloads report the installed revision on the same poll' (
+    $recentDownloads[0].id -eq 'ABCDEF0123456789' -and $recentDownloads[0].version -eq '1.0.0')
 }
 $null = Invoke-ClearQueue
 $start = Invoke-StartQueue
@@ -1345,7 +1338,7 @@ Write-Host 'server lock and deletion'
   try {
     function Get-EngineProcesses {}
     function Assert-ReforgerClientClosed {}
-    function Get-ServerModsToQueue($Mods, [switch]$PreferRequestedVersion) { $Mods }
+    function Get-ServerModsToQueue($Mods, [switch]$Fresh) { $Mods }
     function Get-DS { param([switch]$Fresh) ,@() }
     function Stop-DS {}
     function Get-StartNote {}

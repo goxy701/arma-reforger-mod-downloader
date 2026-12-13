@@ -413,20 +413,15 @@ function Get-StatusInventory {
   if ($script:inventory) { return $script:inventory }
   @{ dirs = @{}; client = @(); installed = @{}; versions = @{}; recent = @(); bytes = 0; pending = $true }
 }
-function Update-StatusCompletions($Inventory, $Queued, [datetime]$Now, [bool]$Running) {
+function Update-StatusCompletions($Inventory, [datetime]$Now, [bool]$Running) {
   if (!$script:fastCompleted) { $script:fastCompleted = @{} }
   foreach ($id in @($script:fastCompleted.Keys)) {
     if ($Inventory.scannedAt -ge $script:fastCompleted[$id].at) { $script:fastCompleted.Remove($id) }
   }
   $candidates = $script:transferLogMetrics.candidates
   if (!$candidates.Count) { return }
-  $wantedVersions = @{}
-  foreach ($mod in $Queued) {
-    if ($mod.modId -and $mod.version) { $wantedVersions[$mod.modId] = [string]$mod.version }
-  }
   foreach ($id in @($candidates.Keys)) {
     $candidate = $candidates[$id]
-    $candidate.wantedVersion = $wantedVersions[$id]
     if (!$Running -and !$candidate.until) { $candidate.until = $Now.AddSeconds(15) }
     if ($candidate.until -and $Now -gt $candidate.until) {
       $candidates.Remove($id)
@@ -441,7 +436,6 @@ function Update-StatusCompletions($Inventory, $Queued, [datetime]$Now, [bool]$Ru
       # The engine may fill files to their final length before it finishes unpacking.
       if (!$folder -or [IO.Directory]::Exists((Join-Path $folder 'temp')) -or !(Test-AddonComplete $folder $null -Fresh)) { continue }
       $version = Get-InstalledVersion $folder
-      if ($wantedVersions[$id] -and $wantedVersions[$id] -ne $version) { continue }
       $bytes = [double]0
       foreach ($file in [IO.DirectoryInfo]::new($folder).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $bytes += $file.Length }
       $script:fastCompleted[$id] = @{ id = $id; name = $candidate.name; b = $bytes; version = $version; at = $Now }
@@ -462,8 +456,7 @@ function Get-RecentDownloads($Inventory) {
   }
   foreach ($entry in $Inventory.recent) {
     $transfer = if ($pending) { $pending[$entry.id] }
-    if ($transfer -and !$entry.libraryOnly -and (!$transfer.wantedVersion -or
-        !$entry.version -or $transfer.wantedVersion -eq $entry.version)) { continue }
+    if ($transfer -and !$entry.libraryOnly) { continue }
     if (!$script:fastCompleted -or !$script:fastCompleted.ContainsKey($entry.id)) { $entry }
   }
 }
@@ -602,23 +595,24 @@ function Get-Status {
   $inventory = Get-StatusInventory
   $dirs = $inventory.dirs
   $queued = @((Get-Cfg).game.mods)
-  Update-StatusCompletions $inventory $queued $now $runningNow
+  Update-StatusCompletions $inventory $now $runningNow
   $pending = $script:transferLogMetrics.candidates
   $clIds = $inventory.client
   $installedIds = @($inventory.installed.Keys)
+  if ($inventory.libraryOnly.Count) { $installedIds += @($inventory.libraryOnly.Keys) }
   $hidePending = $false
   foreach ($id in $pending.Keys) {
-    if ($inventory.installed.ContainsKey($id) -or $id -in $clIds) { $hidePending = $true; break }
+    if ($id -in $installedIds -or $id -in $clIds) { $hidePending = $true; break }
   }
   if ($hidePending) {
     $clIds = @($clIds | Where-Object { !$pending.ContainsKey($_) })
     $installedIds = @($installedIds | Where-Object { !$pending.ContainsKey($_) })
   }
-  $clSet = @{}
-  foreach ($i in $clIds) { $clSet[$i] = $true }
   if ($script:fastCompleted.Count) {
-    $installedIds += @($script:fastCompleted.Keys | Where-Object { !$inventory.installed.ContainsKey($_) })
+    $installedIds += @($script:fastCompleted.Keys | Where-Object { $_ -notin $installedIds })
   }
+  $installedSet = @{}
+  foreach ($i in $installedIds + @($clIds)) { if ($i) { $installedSet[$i] = $true } }
   # Keep batch progress steady when the engine removes temporary files during assembly.
   $qrev = [string](Get-QueueRevision)
   if ($null -eq $script:modHigh -or $null -eq $script:modSizes -or $script:batchRev -ne $qrev) {
@@ -653,15 +647,7 @@ function Get-Status {
     }
     $expected = if ($knownSize -gt 0) { $knownSize } elseif ($mod.size) { [double]$mod.size } else { [double]$sizeMap[$id].bytes }
     $finished = if ($script:fastCompleted) { $script:fastCompleted[$id] }
-    $complete = if ($pending -and $pending.ContainsKey($id)) {
-      $false
-    } elseif ($finished) {
-      !$mod.version -or $finished.version -eq $mod.version
-    } elseif ($mod.version) {
-      $inventory.versions[$id] -eq $mod.version
-    } else {
-      $clSet.ContainsKey($id) -or $inventory.installed.ContainsKey($id)
-    }
+    $complete = (!$pending -or !$pending.ContainsKey($id)) -and $installedSet.ContainsKey($id)
     if ($transfer.current.id -eq $id) {
       $currentQueued = $true
       $currentExpected = $expected
@@ -683,7 +669,7 @@ function Get-Status {
             pct = if ($report.expB) { [Math]::Round(100 * $report.b / $report.expB, 1) } else { 0 } }
         }
       }
-      $row = @{ id = $id; name = $mod.name; version = $mod.version; expB = $expected; estimated = !$knownSize }
+      $row = @{ id = $id; name = $mod.name; expB = $expected; estimated = !$knownSize }
       $queueRows[$id] = $row
       $row
     }
@@ -880,12 +866,11 @@ function Invoke-Verify {
     $id = Test-ModId $mod.modId
     if ($id) { $queued[$id] = $mod }
   }
-  $exactCopies = if ($queued.Values | Where-Object version | Select-Object -First 1) { Get-HaveIds -Fresh } else { @{} }
   $engine = Get-DS -Fresh | Select-Object -First 1
   if ($engine -and $engine.StartTime) {
     $now = Get-Date
     $null = Get-TransferSnapshot (Get-Log) $now $engine.StartTime
-    Update-StatusCompletions $inventory $mods $now $true
+    Update-StatusCompletions $inventory $now $true
   }
   $installed = @{}
   foreach ($entry in (Get-RecentDownloads $inventory)) { $installed[$entry.id] = $true }
@@ -893,14 +878,12 @@ function Invoke-Verify {
   foreach ($id in $sizeMap.Keys) {
     $sm = $sizeMap[$id]; $exp = [double]$sm.bytes
     $d = $inventory.dirs[$id]
-    $wantedVersion = $queued[$id].version
-    if ($installed.ContainsKey($id) -and
-        (!$wantedVersion -or (Test-InstalledServerMod @{ id = $id; version = $wantedVersion } $exactCopies))) {
+    if ($installed.ContainsKey($id)) {
       $ok++
       continue
     }
     if (!$d) { $pending++; continue }
-    $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path $wantedVersion }
+    $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path }
     if ($queued.ContainsKey($id) -and !$truncated) { $pending++; continue }
     $partial++
     $suspects += @{ id = $id; name = $d.name; expB = $exp; actB = [double]$d.bytes; truncated = $truncated }
@@ -931,10 +914,8 @@ function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
       }
       Assert-ReforgerClientClosed
       $entry = (Get-Cfg).game.mods | Where-Object modId -eq $Id | Select-Object -First 1
-      $complete = if ($entry.version) {
-        Test-InstalledServerMod @{ id = $Id; version = $entry.version } (Get-HaveIds -Fresh)
-      } else { $Id -in $inventory.recent.id }
-      if ($complete -or !(Get-TruncatedAddonPayload $dir.path $entry.version)) { throw 'This package is no longer eligible for repair.' }
+      $have = Get-HaveIds -Fresh
+      if ($have.ContainsKey($Id) -or !(Get-TruncatedAddonPayload $dir.path)) { throw 'This package is no longer eligible for repair.' }
       New-Item -ItemType File -Force (Join-Path $Data 'paused.flag') | Out-Null
       if (!$entry) { Add-QueuedMods @([pscustomobject]@{ modId = $Id; name = $dir.name }) -KeepPaused | Out-Null }
       $trim = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId $Id
@@ -968,13 +949,9 @@ function Get-IssueReport {
     '### Downloader diagnostics', '', '~~~text',
     "App $version | $platform $([Environment]::OSVersion.Version) | PowerShell $($PSVersionTable.PSVersion)",
     "Engine installed: $([IO.File]::Exists((Get-CurrentEngineExecutable))); process running: $([bool]$engine)",
-    "Queue: $queueState; entries: $($queue.Count); exact versions requested: $(@($queue | Where-Object version).Count)",
+    "Queue: $queueState; entries: $($queue.Count)",
     "Addons: directory available $([IO.Directory]::Exists($Addons)); custom location $([bool]$env:RFMM_DOWNLOAD_ROOT)",
-    "Library: validated mods $($inventory.recent.Count); scan pending $([bool]$inventory.pending); tracked servers $($serverList.Count)",
-    "Queue: installed with a different selected version $(@($queue | Where-Object {
-      $id = Test-ModId $_.modId
-      $id -and $_.version -and $inventory.versions[$id] -and $inventory.versions[$id] -ne $_.version
-    }).Count)"
+    "Library: validated mods $($inventory.recent.Count); scan pending $([bool]$inventory.pending); tracked servers $($serverList.Count)"
   )
   if ($verify) { $lines += "Last Verify: $([int]$verify.ok) complete, $([int]$verify.partial) partial, $([int]$verify.pending) pending" }
   $checks = [ordered]@{
@@ -1030,15 +1007,14 @@ function Get-IssueReport {
   ($lines + '~~~') -join [Environment]::NewLine
 }
 function Get-HaveIds([switch]$Fresh) {
-  # Keep all validated copies in the active download folder for exact version checks.
   if (!$Fresh -and ((Get-Date) - $script:haveAt).TotalSeconds -lt 3) { return $script:haveCache }
   $have = @{}
-  foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    if ($d.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
-    $id = $Matches[1].ToUpperInvariant()
-    if (!(Test-AddonComplete $d.FullName $d.LastWriteTime)) { continue }
-    if (!$have.ContainsKey($id)) { $have[$id] = [Collections.Generic.List[string]]::new() }
-    $have[$id].Add($d.FullName)
+  foreach ($path in @((Get-ClientAddons $DsProfile), (Get-DefaultAddons $DsProfile)) | Select-Object -Unique) {
+    foreach ($d in (Get-AddonDirectories $path)) {
+      if ($d.Name -notmatch '(?:^|_)([0-9a-f]{16})$') { continue }
+      $id = $Matches[1].ToUpperInvariant()
+      if (!$have.ContainsKey($id) -and (Test-QueuedAddonComplete $d -Fresh:$Fresh)) { $have[$id] = $true }
+    }
   }
   $script:haveCache = $have; $script:haveAt = Get-Date
   $have
@@ -1051,34 +1027,17 @@ function Get-UiHaveIds {
   $have
 }
 
-function Test-InstalledServerMod($Mod, [hashtable]$Have) {
-  if (!$Mod.id -or !$Have.ContainsKey($Mod.id)) { return $false }
-  if (!$Mod.version) { return $true }
-  foreach ($path in $Have[$Mod.id]) {
-    if ($path -is [string] -and (Get-InstalledVersion $path) -eq $Mod.version) { return $true }
-  }
-  $false
-}
-
 function ConvertTo-ServerQueueMod($Mod) {
   $entry = [pscustomobject]@{ modId = $Mod.id; name = $Mod.name }
-  if ($Mod.version) { $entry | Add-Member -NotePropertyName version -NotePropertyValue $Mod.version }
   $size = if ($Mod.size) { $Mod.size } else { $Mod.e }
   if ($size -gt 0) { $entry | Add-Member -NotePropertyName size -NotePropertyValue ([double]$size) }
   $entry
 }
 
-function Get-ServerModsToQueue($Mods, [switch]$PreferRequestedVersion, [switch]$Fresh) {
+function Get-ServerModsToQueue($Mods, [switch]$Fresh) {
   $have = Get-HaveIds -Fresh:$Fresh
-  $queued = @{}
-  if ($PreferRequestedVersion) {
-    foreach ($entry in (Get-Cfg).game.mods) { if ($entry.modId) { $queued[$entry.modId] = $entry } }
-  }
   foreach ($mod in $Mods) {
-    if (!$mod.id) { continue }
-    $entry = $queued[$mod.id]
-    if (!(Test-InstalledServerMod $mod $have) -or
-        ($entry -and $mod.version -and $mod.version -ne $entry.version)) { $mod }
+    if ($mod.id -and !$have.ContainsKey($mod.id)) { $mod }
   }
 }
 
@@ -1090,7 +1049,7 @@ function Invoke-QueueServer([string]$Id) {
   if (!$ctl) { throw 'The downloader is busy. Try reordering the queue again.' }
   try {
     $firstIds = @{}
-    $first = @(foreach ($mod in (Get-ServerModsToQueue $srv.mods -PreferRequestedVersion -Fresh)) {
+    $first = @(foreach ($mod in (Get-ServerModsToQueue $srv.mods -Fresh)) {
       $id = Test-ModId $mod.id
       if (!$id -or $firstIds.ContainsKey($id)) { continue }
       $firstIds[$id] = $true
@@ -1106,7 +1065,7 @@ function Invoke-QueueServer([string]$Id) {
       foreach ($mod in $cfg.game.mods) { $existing[$mod.modId] = $mod }
       $priority = @($first | ForEach-Object {
         $queued = $existing[$_.modId]
-        if ($queued -and (!$_.version -or $_.version -eq $queued.version)) { $queued } else { $_ }
+        if ($queued) { $queued } else { $_ }
       })
       $rest = @($cfg.game.mods | Where-Object { !$_.modId -or !$firstIds.ContainsKey($_.modId) })
       $cfg.game.mods = @($priority + $rest)
@@ -1270,8 +1229,7 @@ function Get-StartNote {
   try { " ($(Start-DS))" } catch { " (could not start: $($_.Exception.Message))" }
 }
 
-function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision,
-    [switch]$KeepPaused) {
+function Add-QueuedMods($Mods, [string]$QueueRevision, [switch]$KeepPaused) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try adding the mods again.' }
   try {
@@ -1279,54 +1237,30 @@ function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$Repl
       return @{ count = 0; queueChanged = $true }
     }
     $config = Get-Cfg
-    $priorityIds = @{}
-    if ([IO.File]::Exists("$Cfg.priority.json")) {
-      foreach ($mod in (Get-PriorityQueue $config)) { $priorityIds[$mod.modId] = $true }
-    }
-    $shouldReplace = {
-      param($requested, $queued)
-      !$priorityIds.ContainsKey($requested.modId) -and $requested.version -and $requested.version -ne $queued.version -and
-        ($PreferRequestedVersion -or ($ReplaceVersions.ContainsKey($requested.modId) -and
-          $queued.version -eq $ReplaceVersions[$requested.modId]))
-    }
     $existing = @{}
-    foreach ($mod in $config.game.mods) { $existing[$mod.modId] = $mod }
-    if (!($Mods | Where-Object { !$existing.ContainsKey($_.modId) -or
-      (& $shouldReplace $_ $existing[$_.modId]) } | Select-Object -First 1)) {
+    foreach ($mod in $config.game.mods) { $existing[$mod.modId] = $true }
+    $add = @(foreach ($mod in $Mods) {
+      if ($existing.ContainsKey($mod.modId)) { continue }
+      $existing[$mod.modId] = $true
+      $mod
+    })
+    if (!$add.Count) {
       return @{ count = 0; note = '' }
     }
     $engine = Get-DS -Fresh
     if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try again.' }
     $wasRunning = @($engine).Count -gt 0
     # A priority engine uses its own config, so appending to the waiting queue cannot overwrite its batch.
-    if ($wasRunning -and (!$priorityIds.Count -or $KeepPaused)) { Stop-DS | Out-Null }
+    $priorityRunning = [IO.File]::Exists("$Cfg.priority.json") -and @(Get-PriorityQueue $config).Count
+    if ($wasRunning -and (!$priorityRunning -or $KeepPaused)) { Stop-DS | Out-Null }
     $count = Update-Cfg {
       param($cfg)
-      $queue = [Collections.Generic.List[object]]::new()
-      $positions = @{}
-      foreach ($mod in $cfg.game.mods) {
-        $positions[$mod.modId] = $queue.Count
-        $queue.Add($mod)
-      }
-      $changed = 0
-      $replaced = $false
-      foreach ($mod in $Mods) {
-        if (!$positions.ContainsKey($mod.modId)) {
-          $positions[$mod.modId] = $queue.Count
-          $queue.Add($mod)
-          $changed++
-        } else {
-          $index = $positions[$mod.modId]
-          if (& $shouldReplace $mod $queue[$index]) {
-            $queue[$index] = $mod
-            $changed++
-            $replaced = $true
-          }
-        }
-      }
-      $cfg.game.mods = $queue.ToArray()
-      if ($replaced) { Reset-QueueRevision }
-      $changed
+      # Read again after stopping the engine, which can write the config as it exits.
+      $existing = @{}
+      foreach ($mod in $cfg.game.mods) { $existing[$mod.modId] = $true }
+      $new = @($add | Where-Object { !$existing.ContainsKey($_.modId) })
+      $cfg.game.mods = @($cfg.game.mods) + $new
+      $new.Count
     } $Cfg
     $note = if (!$KeepPaused -and ($count -gt 0 -or $wasRunning)) { Get-StartNote } else { '' }
     @{ count = $count; note = $note }
@@ -1660,7 +1594,7 @@ function Invoke-AddServer([string]$Id) {
     if (-not $mid) { Write-Host "ignoring a mod with an invalid id from the API: $($_.id)" -ForegroundColor Yellow; return }
     [PSCustomObject]@{ id = $mid; name = $_.name; version = [string]$_.version; size = [double]$_.size; sizeKnown = [bool]$_.sizeKnown }
   })
-  $new = @(Get-ServerModsToQueue $want -PreferRequestedVersion)
+  $new = @(Get-ServerModsToQueue $want)
 
   $server = [PSCustomObject]@{
     id = $Id; name = $s.name; mods = @($want | ForEach-Object {
@@ -1673,7 +1607,7 @@ function Invoke-AddServer([string]$Id) {
     Save-TrackedServers (@($current | Where-Object id -ne $Id) + $server)
   } finally { Unlock-WorkshopState $mutex }
   if ($new.Count) {
-    $queueChange = Add-QueuedMods @($new | ForEach-Object { ConvertTo-ServerQueueMod $_ }) -PreferRequestedVersion
+    $queueChange = Add-QueuedMods @($new | ForEach-Object { ConvertTo-ServerQueueMod $_ })
     Merge-NewWorkshopSizes $new
     if ($queueChange.count) { return "Queued $($queueChange.count) mods for '$name'$($queueChange.note)." }
   }
@@ -1775,28 +1709,22 @@ function Save-RefreshState($Payload) {
     $ok = 0
     $changed = 0
     $want = [ordered]@{}
-    $replaceVersions = @{}
     foreach ($incoming in $Payload.servers) {
       $server = $servers | Where-Object id -eq $incoming.id | Select-Object -First 1
       if (!$server -or $incoming.error -or $server.modListLocked -eq $true) { continue }
       if ($incoming.name) { $server.name = $incoming.name }
       $previous = @{}
-      foreach ($mod in $server.mods) { $previous[$mod.id] = [string]$mod.version }
+      foreach ($mod in $server.mods) { $previous[$mod.id] = $true }
       Merge-ServerMods $server @($incoming.mods) $document
       foreach ($mod in $server.mods) {
-        $oldVersion = $previous[$mod.id]
-        if (!$previous.ContainsKey($mod.id) -or ($mod.version -and $mod.version -ne $oldVersion)) {
-          $want[$mod.id] = $mod
-          $replaceVersions.Remove($mod.id)
-          if ($oldVersion -and $mod.version) { $replaceVersions[$mod.id] = $oldVersion }
-        }
+        if (!$previous.ContainsKey($mod.id)) { $want[$mod.id] = $mod }
       }
       if ($server.changed) { $changed++ }
       $ok++
     }
     Save-WorkshopSizes $document
     Save-TrackedServers $servers
-    @{ ok = $ok; changed = $changed; want = $want; replaceVersions = $replaceVersions }
+    @{ ok = $ok; changed = $changed; want = $want }
   } finally { Unlock-WorkshopState $mutex }
 }
 function Complete-RefreshJob([string]$Id) {
@@ -1828,7 +1756,7 @@ function Complete-RefreshJob([string]$Id) {
       $script:dirCacheAt = (Get-Date).AddMinutes(-10)
       $script:clCacheAt = (Get-Date).AddMinutes(-10)
       $saved = Save-RefreshState $payload
-      $q = Add-MissingToQueue $saved.want -ReplaceVersions $saved.replaceVersions -QueueRevision $rj.queueRevision
+      $q = Add-MissingToQueue $saved.want -QueueRevision $rj.queueRevision
       $summary = "Refreshed $($saved.ok) of $(@($payload.servers).Count) servers."
       if ($q.count) { $summary += " Queued $($q.count) mods$($q.note)." }
       if ($q.queueChanged) { $summary += ' Skipped automatic queueing because the queue changed during refresh.' }
@@ -1846,8 +1774,8 @@ function Complete-RefreshJob([string]$Id) {
   $script:lastRefreshResult = $result
   $result
 }
-function Add-MissingToQueue($want, [hashtable]$ReplaceVersions = @{}, [string]$QueueRevision) {
-  $new = @(Get-ServerModsToQueue $want.Values -PreferRequestedVersion:($ReplaceVersions.Count -gt 0) |
+function Add-MissingToQueue($want, [string]$QueueRevision) {
+  $new = @(Get-ServerModsToQueue $want.Values |
     ForEach-Object { ConvertTo-ServerQueueMod $_ })
   if (!$new.Count) { return @{ count = 0; note = '' } }
   $PSBoundParameters.Remove('want') | Out-Null
@@ -2037,6 +1965,7 @@ function Invoke-CancelDownloads {
         try {
           $previous = Get-Content -LiteralPath $metadata -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
           $keepPackage = !$previous.meta -or @($previous.meta.versions).Count -gt 1
+          # Old queues may have started a patch against an existing package.
           if (!$keepPackage -and $queuedVersions.ContainsKey($id)) {
             $installedVersion = Get-InstalledVersion $folder.FullName
             $keepPackage = [bool]($installedVersion -and $installedVersion -ne $queuedVersions[$id])

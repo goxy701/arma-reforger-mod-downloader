@@ -201,13 +201,14 @@ def test_priority_queue(lib, root, env, binary, worker, replies, token, logs):
     batch["game"]["mods"] = first + [waiting]
     batch["rfmmPriority"] = [mod["modId"] for mod in first]
     config.write_text(json.dumps(batch), encoding="utf-8")
+    unpinned = [{"modId": mod["modId"], "name": mod["name"]} for mod in first]
     assert request(worker, replies, f"/start?t={token}", "POST")["status"] == 200
     pid = wait_for("Priority engine did not start", lambda: next(fixture_engines(binary), None))
     args = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
     priority_config = Path(os.fsdecode(args[args.index(b"-config") + 1]))
     assert priority_config != config
-    assert json.loads(priority_config.read_text(encoding="utf-8-sig"))["game"]["mods"] == first
-    assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == first + [waiting]
+    assert json.loads(priority_config.read_text(encoding="utf-8-sig"))["game"]["mods"] == unpinned
+    assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == unpinned + [waiting]
     watchdog = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(lib / "watchdog.ps1")],
                                 env=env, stdout=logs, stderr=logs)
     try:
@@ -216,7 +217,7 @@ def test_priority_queue(lib, root, env, binary, worker, replies, token, logs):
             addon.mkdir()
             (addon / "data.pak").write_bytes(b"x")
             (addon / "meta").write_text(
-                '{"meta":{"selectedRev":0,"versions":[{"version":"1.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
+                '{"meta":{"selectedRev":0,"versions":[{"version":"2.0.0","package":{"files":[{"name":"data.pak","size":1}]}}]}}',
                 encoding="utf-8",
             )
         advanced = wait_for("Watchdog did not advance the priority queue",
@@ -224,7 +225,7 @@ def test_priority_queue(lib, root, env, binary, worker, replies, token, logs):
         args = (Path("/proc") / str(advanced) / "cmdline").read_bytes().split(b"\0")
         assert args[args.index(b"-config") + 1] == os.fsencode(config), args
         assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == [waiting]
-        print("PASS Queue priority finishes the selected batch and automatically resumes other downloads.")
+        print("PASS Priority downloads use IDs and advance after the installed copies pass validation.")
     finally:
         stop(watchdog)
 
@@ -335,14 +336,16 @@ def run(lib, root):
             location = json.loads(request(worker, replies, "/download-location")["body"])
             assert location["current"] == str(custom / "addons") and addons.is_dir(), location
             queued = json.loads(config.read_text(encoding="utf-8-sig"))
-            queued["game"]["mods"] = [valid]
+            new_mod = {"modId": "2222222222222222", "name": "Missing in both locations"}
+            queued["game"]["mods"] = [dict(valid, version="2.0.0"), new_mod]
             config.write_text(json.dumps(queued), encoding="utf-8")
             start = request(worker, replies, f"/start?t={token}", "POST")
             assert start["status"] == 200, start["body"]
             relocated = wait_for("Custom folder did not start the engine", lambda: next(fixture_engines(binary), None))
             args = (Path("/proc") / str(relocated) / "cmdline").read_bytes().split(b"\0")
             assert args[args.index(b"-addonDownloadDir") + 1] == os.fsencode(custom), args
-            print("PASS Reopening applies the custom folder to the worker and engine without moving the old addons.")
+            assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == [new_mod]
+            print("PASS Reopening applies the custom folder and reuses complete mods from the game profile.")
         except Exception:
             logs.seek(0)
             print(logs.read(), end="")

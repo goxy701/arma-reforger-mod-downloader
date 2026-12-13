@@ -627,7 +627,7 @@ time.sleep(60)
                         filter.dispatchEvent(new Event('input', {bubbles:true}));
                         document.querySelector('[data-action=export-config]').click();
                         const config = JSON.parse(document.querySelector('.export-config').value);
-                        if (config.game.mods[0].version !== '1.4.0') throw new Error('Export changed the server version.');
+                        if (config.game.mods.some(mod=>'version' in mod)) throw new Error('Export pinned a mod version.');
                         document.querySelector('[data-mod-row] [data-action=mod-details]').click();
                         const description = await waitFor('#inspection .description');
                         if (description.querySelector('[data-rfmm-fixture]') || !description.textContent.includes('<em ') ||
@@ -708,15 +708,19 @@ time.sleep(60)
                         search('presetSearch','bbbbbbbbbbbbbbbb');
                         await waitFor('#presetMods li','Field Radio');
                         search('presetSearch','radio');
-                        const upgrade={id: 'BBBBBBBBBBBBBBBB', installed:true, version:'1.0.0', requiredVersion:'1.4.0', explicit:true, known:true};
-                        const pending={queue:[{id:upgrade.id,version:'1.4.0'}],A:{}};
-                        if(!presetModDetails(upgrade,pending).includes('Queued')) throw new Error('Queued preset upgrade looks idle.');
-                        pending.A[upgrade.id]=1;
-                        if(!presetModDetails(upgrade,pending).includes('Downloading')) throw new Error('Active preset upgrade looks idle.');
-                        pending.queue[0].version='1.2.0';
-                        if(presetModDetails(upgrade,pending).includes('Downloading')) throw new Error('Wrong queued version appears to satisfy the preset.');
+                        const addon={id:'BBBBBBBBBBBBBBBB', installed:false, explicit:true, known:true};
+                        const pending={queue:[{id:addon.id}],A:{}};
+                        if(!presetModDetails(addon,pending).includes('Queued')) throw new Error('Queued preset mod looks idle.');
+                        pending.A[addon.id]=1;
+                        if(!presetModDetails(addon,pending).includes('Downloading')) throw new Error('Active preset mod looks idle.');
+                        addon.installed=true;
+                        addon.version='1.0.0';
+                        addon.requiredVersion='1.4.0';
+                        if(presetNeedsDownload(addon)||presetModDetails(addon,pending).includes('Downloading')) {
+                          throw new Error('An installed mod is presented as an update.');
+                        }
                         if(document.querySelector('[data-action="preset-export"]').disabled || !document.querySelector('[data-action="preset-play"]').disabled) {
-                          throw new Error('A missing version should block Play and allow Save to game.');
+                          throw new Error('A missing mod should block Play and allow Save to game.');
                         }
                         (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
                         await waitFor('#presetStatus','Disabled 1 mod');

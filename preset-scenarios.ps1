@@ -16,6 +16,9 @@ function Sync-PresetScenarios([string]$Directory, [string]$Id, [datetime]$Deadli
       (Test-ModId $doc.meta.id) -ne $Id) { throw 'Invalid local revision metadata' }
   $revision = $doc.meta.versions[$selected]
   if (!$revision.version) { throw 'Invalid local revision metadata' }
+  if ($revision.package -and !(Test-AddonFiles $Directory @($revision.package.files))) {
+    throw 'The selected mod revision is still incomplete'
+  }
   $known = @{}
   foreach ($row in $revision.scenarios) { if ($row.gameId) { $known[$row.gameId] = $true } }
   # Skip the remote lookup when every local mission path already has a record.
