@@ -5,7 +5,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -225,8 +224,10 @@ sys.exit(3)
             mixed.touch()
             assert_blocked("also contains the playable game")
             mixed.unlink()
-            shutil.copyfile(shutil.which("sleep"), standalone)
-            with subprocess.Popen(["sleep", "30"], executable=standalone) as process:
+            source = uninstall / "standalone-fixture.c"
+            source.write_text("#include <unistd.h>\nint main(void) { for (;;) pause(); }\n", encoding="utf-8")
+            subprocess.run(["cc", "-o", standalone, source], check=True)
+            with subprocess.Popen([standalone]) as process:
                 try:
                     assert os.readlink(f"/proc/{process.pid}/exe") == str(standalone)
                     assert_blocked("Close the selected dedicated server")
