@@ -216,7 +216,8 @@ while ($true) {
         $ctl = Lock-Engine 0
         if (!$ctl) { continue }
         try {
-          $same = Get-OwnEngine $Cfg | Where-Object Id -eq $runningEngine.Id
+          $owners = Get-OwnEngine $Cfg
+          $same = $owners | Where-Object Id -eq $runningEngine.Id | Select-Object -First 1
           if (!$same -or (Test-Path -LiteralPath $PauseFlag)) { continue }
           # The engine stays running after downloads finish. Stop it before releasing the rest of the queue.
           $same | Stop-Process -Force

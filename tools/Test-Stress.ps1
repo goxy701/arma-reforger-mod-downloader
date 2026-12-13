@@ -380,6 +380,14 @@ $batch = Get-Queued "$configFile.priority.json"
 Check 'the engine receives only the selected server batch while unrelated queued mods wait' (
   $batch.Count -eq $fixture.mods.Count -and @($batch.modId | Where-Object { $_ -notin $fixture.mods.id }).Count -eq 0 -and
   $newMod -in (QueueIds) -and $newMod -notin $batch.modId)
+$priorityEngine = Get-OwnEngine $configFile
+$priorityPid = ($priorityEngine | Select-Object -First 1).Id
+$lateMod = 'ABABABABABABA001'
+$late = Ask $main "/add-mod?id=$lateMod&t=$tok" 'POST'
+$priorityEngine = Get-OwnEngine $configFile
+Check 'adding another mod leaves the active priority engine running' (
+  $late.status -eq 200 -and $lateMod -in (QueueIds) -and $lateMod -notin (Get-Queued "$configFile.priority.json").modId -and
+  $priorityPid -and ($priorityEngine | Select-Object -First 1).Id -eq $priorityPid)
 Check 'clear queue empties it' ((Ask $main "/clear-queue?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -eq 0)
 Check 'resume all requeues missing mods' ((Ask $main "/resume-all?t=$tok" 'POST').status -eq 200 -and @(QueueIds).Count -gt 0)
 

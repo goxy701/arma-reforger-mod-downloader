@@ -1298,8 +1298,8 @@ function Add-QueuedMods($Mods, [switch]$PreferRequestedVersion, [hashtable]$Repl
     $engine = Get-DS -Fresh
     if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try again.' }
     $wasRunning = @($engine).Count -gt 0
-    # Stop the current engine before appending so it cannot overwrite the updated queue on exit.
-    if ($wasRunning) { Stop-DS | Out-Null }
+    # A priority engine uses its own config, so appending to the waiting queue cannot overwrite its batch.
+    if ($wasRunning -and (!$priorityIds.Count -or $KeepPaused)) { Stop-DS | Out-Null }
     $count = Update-Cfg {
       param($cfg)
       $queue = [Collections.Generic.List[object]]::new()
