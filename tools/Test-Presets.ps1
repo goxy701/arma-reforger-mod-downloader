@@ -121,9 +121,11 @@ GameUserSettings {
   Write-Addon $addons 'Local mod without an ID suffix' 'ABCDEF1234567892' @()
   $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=true&t=$token" 'POST'
   $cleanup = Ask "/delete-unprotected-mods?t=$token" 'POST'
-  Assert ($cleanup.status -eq 200 -and !(Test-Path -LiteralPath $loose) -and (Test-Path -LiteralPath $keep) -and
+  Assert ($cleanup.status -eq 200 -and $cleanup.json.msg -match 'Removed 2 addon folders' -and
+    !(Test-Path -LiteralPath $loose) -and (Test-Path -LiteralPath $keep) -and
     !(Test-Path -LiteralPath (Join-Path $addons 'Local mod without an ID suffix')) -and
     (Test-Path -LiteralPath $protectedCopy) -and (Ask '/servers').json.lockedMods -contains 'ABCDEF1234567891') 'Bulk deletion preserves individual locks and overlapping preset dependencies'
+  Assert ((Ask "/delete-unprotected-mods?t=$token" 'POST').json.msg -eq 'No unprotected mods to delete.') 'Repeating cleanup gives an explicit no-op result'
   $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=false&t=$token" 'POST'
   $preset = (Edit-Preset 'lock' '&locked=false').json.preset
   Assert (!$preset.locked -and (Ask '/servers').json.listProtectedMods -notcontains $shared) 'Unlocking the preset removes its dependency protection'

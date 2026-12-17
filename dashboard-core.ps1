@@ -1912,6 +1912,12 @@ function Remove-UnprotectedMods([string]$ServerId, [switch]$All) {
         if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder contains a link. No mods were deleted.' }
         $folder
       })
+      if ($All -and !$folders.Count) {
+        $config = Get-Cfg
+        $queuedTarget = @($config.game.mods.modId) + @($config.rfmmPriority) |
+          Where-Object { & $remove (Test-ModId $_) } | Select-Object -First 1
+        if (!$queuedTarget) { return 'No unprotected mods to delete.' }
+      }
       $queued = Update-Cfg {
         param($cfg)
         $before = @($cfg.game.mods).Count
@@ -1936,7 +1942,10 @@ function Remove-UnprotectedMods([string]$ServerId, [switch]$All) {
         Remove-Item -LiteralPath (Join-Path $Data 'verify.json') -Force -ErrorAction SilentlyContinue
       }
       if (!$All) { Save-TrackedServers @($servers | Where-Object id -ne $ServerId) }
-      $summary = "Removed $removed addon folders and $queued queue entries. Kept $($kept.Count) protected mods."
+      $folderLabel = if ($removed -eq 1) { 'addon folder' } else { 'addon folders' }
+      $queueLabel = if ($queued -eq 1) { 'queue entry' } else { 'queue entries' }
+      $protectedLabel = if ($kept.Count -eq 1) { 'protected mod' } else { 'protected mods' }
+      $summary = "Removed $removed $folderLabel and $queued $queueLabel. Kept $($kept.Count) $protectedLabel."
       if ($All) { return $summary }
       "Deleted the server mod list. $summary"
     } finally { Unlock-WorkshopState $mutex }
