@@ -55,6 +55,7 @@ class SlowWorkshop(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        status = 200
         if query.get("search") == ["latency-test"]:
             time.sleep(2)
         routes = {
@@ -72,9 +73,12 @@ class SlowWorkshop(BaseHTTPRequestHandler):
             search = query["search"][0].casefold()
             found = [mod for mod in MODS if search in mod["name"].casefold() or search in mod["author"].casefold()]
             routes[url.path] = {"data": found, "meta": {"totalMods": len(found), "totalPages": 1}}
+            if not found:
+                status = 503 if search == "directory outage" else 404
+                routes[url.path] = {"error": {"code": "UNAVAILABLE" if status == 503 else "NOT_FOUND"}}
         reply = json.dumps(routes.get(url.path, {}), ensure_ascii=False).encode("utf-8")
         try:
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
@@ -802,20 +806,39 @@ time.sleep(60)
                         if(document.getElementById('confirmAction').open) throw new Error('Disabling one mod should apply directly.');
                         await waitFor('#presetEmpty:not([hidden])','Add mods to get started');
                         (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
-                        await waitFor('#presetAddDialog[open] #presetAddList li','Field Radio');
-                        search('presetAddSearch','does not exist');
-                        await waitFor('#presetAddEmpty:not([hidden])','No mods match');
-                        search('presetAddSearch','ValterB');
-                        const byAuthor = await waitFor('#presetAddList li','Where Am I');
-                        if(!byAuthor.textContent.includes('ValterB') || !byAuthor.textContent.includes('Download & add')) {
-                          throw new Error('Workshop author search did not expose the downloadable mod.');
+                        await waitFor('#discover:not([hidden]) #workshopPresetBack:not([hidden])','Back to North Coast');
+                        const findWorkshop = value => {
+                          search('mq',value);
+                          document.getElementById('workshopFilters').requestSubmit();
+                        };
+                        findWorkshop('grs team aio');
+                        if (document.querySelector('#mres .mod-card')) throw new Error('Old Workshop cards were actionable during search.');
+                        await waitFor('#mstatus','0 mods');
+                        await waitFor('#mres','No mods match');
+                        search('mq','');
+                        await waitFor('#mstatus','3 mods');
+                        findWorkshop('directory outage');
+                        const retry = await waitFor('#mres [data-action="retry-list"]');
+                        search('mq','ValterB');
+                        retry.click();
+                        await waitFor('#mres .mod-card','Where Am I');
+                        findWorkshop('field radio');
+                        const radioCard = await waitFor('#mres [data-action="preset-from-workshop"][data-id="BBBBBBBBBBBBBBBB"]');
+                        radioCard.click();
+                        const firstTarget = await waitFor('#workshopPresetDialog[open] select option','North Coast');
+                        if (!firstTarget.selected) throw new Error('The Workshop picker did not default to the preset it opened from.');
+                        document.querySelector('#workshopPresetDialog [data-action="preset-close"]').click();
+                        radioCard.click();
+                        (await waitFor('#workshopPresetDialog[open] button[type="submit"]:not([hidden]):enabled')).click();
+                        await waitFor('#say','North Coast · Mod enabled');
+                        if (location.hash!=='#discover' || document.getElementById('mq').value!=='field radio') {
+                          throw new Error('Adding from a card disrupted Workshop browsing.');
                         }
-                        search('presetAddSearch','0123456789abcdef');
-                        await waitFor('#presetAddWorkshop:not([hidden])');
-                        search('presetAddSearch','field radio');
-                        (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
-                        await waitFor('#presetAddStatus','Mod enabled');
-                        await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled');
+                        document.getElementById('workshopPresetBack').click();
+                        await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="BBBBBBBBBBBBBBBB"]');
+                        document.querySelector('#presetMore summary').click();
+                        (await waitFor('#presetMore[open] [data-action="preset-add-installed"]')).click();
+                        await waitFor('#presetAddDialog[open] #presetAddList li','Radio Patch');
                         search('presetAddSearch','radio patch');
                         (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
                         await waitFor('#presetMods [data-id="AAAAAAAAAAAAAAAA"]');
@@ -834,11 +857,30 @@ time.sleep(60)
                         await waitFor('#presetNameDialog[open] #presetNameTitle','New preset');
                         create.elements.name.value='Local radio preset';
                         create.requestSubmit();
-                        await waitFor('#presetEditorTitle','Local radio preset');
-                        (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add"]')).click();
-                        search('presetAddSearch','field radio');
-                        (await waitFor('#presetAddList [data-action="preset-enable"][data-id="BBBBBBBBBBBBBBBB"]:enabled')).click();
-                        await waitFor('#presetAddStatus','Mod enabled');
+                        await waitFor('#presetEditor[aria-busy="false"] #presetEditorTitle','Local radio preset');
+                        const presetSelect = document.getElementById('presetSelect');
+                        const localPresetId = presetSelect.value;
+                        const radioPresetId = [...presetSelect.options].find(option=>option.textContent==='Radio loadout').value;
+                        presetSelect.value=radioPresetId;
+                        presetSelect.dispatchEvent(new Event('change',{bubbles:true}));
+                        await waitFor('#presetEditor[aria-busy="false"] #presetEditorTitle','Radio loadout');
+                        document.querySelector('nav a[href="#discover"]').click();
+                        (await waitFor('#discover:not([hidden]) #mres [data-action="mod-details"][data-id="BBBBBBBBBBBBBBBB"]')).click();
+                        (await waitFor('#inspection[open] [data-action="preset-from-workshop"]')).click();
+                        await waitFor('#workshopPresetDialog[open] select option[value="'+localPresetId+'"]');
+                        const picker = document.querySelector('#workshopPresetDialog select');
+                        if (picker.value!==radioPresetId) throw new Error('The picker did not select the current preset.');
+                        picker.value=localPresetId;
+                        (await waitFor('#workshopPresetDialog[open] button[type="submit"]:not([hidden]):enabled')).click();
+                        await waitFor('#inspection[open] [data-action-result]','Local radio preset · Mod enabled');
+                        document.getElementById('inspection').close();
+                        document.querySelector('nav a[href="#presets"]').click();
+                        await waitFor('#presets:not([hidden]) #presetEditor[aria-busy="false"] #presetEditorTitle','Radio loadout');
+                        presetSelect.value=localPresetId;
+                        presetSelect.dispatchEvent(new Event('change',{bubbles:true}));
+                        await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="BBBBBBBBBBBBBBBB"]');
+                        document.querySelector('#presetMore summary').click();
+                        (await waitFor('#presetMore[open] [data-action="preset-add-installed"]')).click();
                         search('presetAddSearch','radio patch');
                         (await waitFor('#presetAddList [data-action="preset-enable"][data-id="AAAAAAAAAAAAAAAA"]:enabled')).click();
                         (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();

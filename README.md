@@ -22,11 +22,13 @@ Browse Reforger servers and Workshop mods, then download the mods you need befor
 ## Use an existing game outside Steam
 
 1. Open **App settings → Choose local game folder** and select the folder with your Arma Reforger executable. On Linux, this opens the Windows game with `wine` using the launcher's Wine environment.
-2. Download your mods and dependencies. In **Presets**, add the mods and select **Play preset**. For a separate launcher, select **More → Get local launch options** and copy the arguments.
+2. In **Presets**, choose **Add Workshop mods** to browse the full catalog. Select **Add to preset** on a Workshop card or in its details, then choose the destination. Use **More → Add installed mods** for local addons. Select **Play preset** when the mods and dependencies are ready. For a separate launcher, select **More → Get local launch options** and copy the arguments.
 3. To play a map or mission, open **Scenarios** in the game. The downloader checks Workshop scenario entries against the installed mod version and its local mission files when saving or preparing a preset.
 4. To join a server, select **Join** in the downloader. Enter the code or the IP address and port in the game's **Multiplayer → Direct Join** screen. The game and server handle authentication, passwords, and client compatibility.
 
 The downloader counts complete installed mods by Workshop ID. Use **Check version** beside an installed mod or **Check preset versions** to compare all mods in the selected local preset with Workshop. Arma Reforger handles mod updates and version compatibility.
+
+**Save to game** replaces a game preset with the same name. The downloader keeps a backup of the prior game settings.
 
 **Uninstall app and engine** shows the exact folder before removing a selected standalone dedicated server. Use the Steam Library for a Steam-managed server.
 

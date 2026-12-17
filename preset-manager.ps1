@@ -176,7 +176,7 @@ function Get-PresetServerRoots($Server, $Preset) {
 }
 
 function Add-PresetWorkshop($Preset, [string]$Id) {
-  $details = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$Id" -Headers $ApiH -TimeoutSec 5).mod
+  $details = Get-WorkshopModForAdd $Id -TimeoutSec 5
   if (!$details.name -or (Test-ModId $details.id) -ne $Id -or $details.private) {
     throw 'Workshop did not return a public mod for this ID. For a local mod, choose its folder.'
   }
@@ -191,9 +191,12 @@ function Add-PresetWorkshop($Preset, [string]$Id) {
     $current = $pending.Dequeue()
     $lookups++
     try {
-      $result = Invoke-WorkshopApi -Uri "$ApiBase/mods/$current/dependencies" -Headers $ApiH -TimeoutSec 3
-      if (!$result.data -or !$result.data.PSObject.Properties['dependencies']) { continue }
-      $reported = @($result.data.dependencies)
+      if ($current -eq $Id -and $details.dependencies -is [array]) { $reported = $details.dependencies }
+      else {
+        $result = Get-DirectoryResponse "mods/$current/dependencies" 90 -TimeoutSec 3
+        if (!$result.data -or $result.data.dependencies -isnot [array]) { continue }
+        $reported = $result.data.dependencies
+      }
       $ids = foreach ($dep in ($reported | Select-Object -First 500)) {
         $depId = Test-ModId $dep.id
         if (!$depId -or $depId -in $script:presetGameAddons) { continue }
@@ -404,7 +407,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $state = Get-PresetStore ([ref]$backup)
   $warning = if ($backup) { "The saved presets file was invalid. Its backup is $backup. The preset list is empty." }
   if ($Read -and !$id) {
-    $choices = @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId,locked)
+    $choices = @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId,locked,revision)
       servers = @($serverList | Sort-Object name | Select-Object id,name) }
     if ($warning) { $choices.warning = $warning }
     return $choices

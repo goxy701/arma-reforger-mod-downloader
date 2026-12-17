@@ -105,6 +105,17 @@ while ($listener.IsListening) {
     $query = $ctx.Request.QueryString
     if ($path -eq '/v2/test-timeout') {
       Start-Sleep -Milliseconds 1800
+    } elseif (($path -eq '/v2/mods' -and $query['search'] -eq 'grs team aio') -or $path -eq '/v2/mods/0123456789ABCDEF') {
+      $ctx.Response.StatusCode = 404
+      $body = '{"error":{"code":"NOT_FOUND","message":"No mods found."}}'
+    } elseif ($path -eq '/v2/mods' -and $query['search'] -eq 'directory outage') {
+      $ctx.Response.StatusCode = 503
+      $body = '{"error":{"code":"UNAVAILABLE"}}'
+    } elseif ($path -eq '/v2/mods' -and $query['search'] -eq 'catalog-only fixture') {
+      $body = '{"meta":{"totalMods":1,"totalPages":1},"data":[{"id":"ABABABABABABA002","name":"Catalog-only addon"}]}'
+    } elseif ($path -eq '/v2/mods/ABABABABABABA002') {
+      $ctx.Response.StatusCode = 503
+      $body = '{"error":{"code":"UNAVAILABLE"}}'
     } elseif ($path -eq '/v2/mods' -and $query['page'] -eq '2' -and $query['sort'] -eq 'largest' -and
         $query['search'] -eq 'Alpha & co' -and (($query.GetValues('tags') -join ',') -ceq 'WEAPONS,TERRAINS')) {
       $body = @{ meta = @{ totalMods = 17; totalPages = 2; currentPage = 2 }; data = @(
@@ -358,6 +369,13 @@ $filtered = Ask $main '/search-mods?q=Alpha+%26+co&tags=WEAPONS,TERRAINS&page=2&
 Check 'Workshop sends repeated tags, sort and page without mixing caches' ($filtered.status -eq 200 -and $filtered.json.page -eq 2 -and
   $filtered.json.total -eq 17 -and $filtered.json.mods[0].tags.Count -eq 2 -and $filtered.json.mods[0].subscribers -eq 20) $filtered.body
 $alpha = $fixture.mods[0].id
+$noMatches = Ask $main '/search-mods?q=grs+team+aio'
+Check 'Workshop no-match responses become empty search results' ($noMatches.status -eq 200 -and $noMatches.json.total -eq 0 -and $noMatches.json.mods.Count -eq 0)
+$missingId = Ask $main '/search-mods?q=0123456789abcdef'
+Check 'an unknown Workshop ID is an empty search result with readable item details' ($missingId.status -eq 200 -and $missingId.json.mods.Count -eq 0 -and
+  (Ask $main '/mod-details?id=0123456789abcdef').json.error -match 'item is unavailable')
+$outage = Ask $main '/search-mods?q=directory+outage'
+Check 'a Workshop outage remains an actionable error' ($outage.status -ne 200 -and $outage.json.error -match 'HTTP 503' -and $outage.json.error -notmatch 'EnsureSuccessStatusCode')
 $exact = Ask $main "/search-mods?q=$($alpha.ToLowerInvariant())"
 Check 'exact Workshop ID search returns one normalized result' ($exact.status -eq 200 -and $exact.json.mods.Count -eq 1 -and $exact.json.mods[0].id -ceq $alpha)
 $modDetails = Ask $main "/mod-details?id=$alpha"
@@ -477,6 +495,13 @@ Check 'adding a public Workshop mod enables it and automatically queues it with 
   $added.status -eq 200 -and $added.json.msg -match 'Queued 2 preset mods' -and $newMod -in (QueueIds) -and
   $fixture.presetDependencyId -in (QueueIds) -and $fixture.presetDependencyId -in $copied.mods.id -and
   ($copied.mods | Where-Object id -eq $newMod).author -eq 'Preset author') $added.body
+$listed = Ask $main '/search-mods?q=catalog-only+fixture'
+$destination = (Ask $main '/custom-presets').json.presets | Where-Object id -eq $copied.id
+$listedId = $listed.json.mods[0].id
+$copied = (Ask $main "$edit&action=add&mod=$listedId&revision=$($destination.revision)" 'POST').json.preset
+Check 'the preset picker uses the listed revision and queues a catalog item during a detail outage' (
+  $listedId -in $copied.mods.id -and $listedId -in (QueueIds) -and
+  (Ask $main "$edit&action=add&mod=$listedId&revision=$($destination.revision)" 'POST').json.error -match 'preset changed')
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $presetSync = (Ask $main "$edit&action=sync-preview" 'POST').json

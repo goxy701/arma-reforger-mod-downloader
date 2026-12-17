@@ -155,14 +155,29 @@ function Get-Hash16([string]$s) {
 }
 $presetGuid = if ($custom) { Get-Hash16 "custom-preset:$source" } else { Get-Hash16 "preset:${source}:$presetName" }
 # The game can regenerate object IDs. Keep track of the last exported name as well.
-$existing = [regex]::Matches($storage, $presetDeclaration + '\s*\{\s*m_sName "([^"\r\n]*)"')
-$previous = $existing | Where-Object { $_.Groups[1].Value -eq $presetGuid -or ($oldLabel -and $_.Groups[2].Value -eq $oldLabel) } | Select-Object -First 1
-$sameName = $existing | Where-Object { $_.Groups[2].Value -eq $presetName } | Select-Object -First 1
-if ($custom -and $sameName -and (!$previous -or $sameName.Index -ne $previous.Index)) {
-  throw 'A game preset already uses that name. Rename this preset before saving it to the game.'
-}
-if (!$custom -and $sameName) { $previous = $sameName }
-if ($previous) { $presetGuid = $previous.Groups[1].Value }
+$existing = @(if ($presetField.Success) {
+  $arrayEnd = Find-ClosingConfBrace $text ($ins - 1)
+  $array = $text.Substring($ins, $arrayEnd - $ins)
+  foreach ($entry in [regex]::Matches($array, '(?m)^[ \t]*' + $presetDeclaration + '\s*(?<opening>\{)')) {
+    $opening = $ins + $entry.Groups['opening'].Index
+    $closing = Find-ClosingConfBrace $text $opening
+    if ($closing -lt 0 -or $closing -ge $arrayEnd) { throw 'The existing preset is incomplete. Restore a settings backup before saving.' }
+    $label = ''
+    $depth = 0
+    $properties = $text.Substring($opening + 1, $closing - $opening - 1)
+    foreach ($token in [regex]::Matches($properties, '\bm_sName[ \t]+"((?:[^"\\]|\\.)*)"|' + $confTokenPattern)) {
+      if ($token.Value -ceq '{') { $depth++ }
+      elseif ($token.Value -ceq '}') { $depth-- }
+      elseif ($depth -eq 0 -and $token.Groups[1].Success) { $label = $token.Groups[1].Value; break }
+    }
+    [pscustomobject]@{ guid = $entry.Groups[1].Value; label = $label; start = $ins + $entry.Index; end = $closing }
+  }
+})
+$previous = $existing | Where-Object guid -eq $presetGuid | Select-Object -First 1
+if (!$previous -and $oldLabel) { $previous = $existing | Where-Object label -eq $oldLabel | Select-Object -First 1 }
+$sameName = $existing | Where-Object label -eq $presetName | Select-Object -First 1
+$target = if ($sameName) { $sameName } else { $previous }
+if ($target) { $presetGuid = $target.guid }
 $metas = foreach ($m in $mods) {
   $g = (Get-Hash16 "meta:$($m.id)").ToUpper()
   $n = ConvertTo-PresetText $installed[$m.id]
@@ -178,16 +193,17 @@ $body = $indent + 'SCR_WorkshopAddonPreset "{' + $presetGuid + '}" {' + "`r`n" +
         $indent + ' }' + "`r`n" +
         $indent + '}'
 
-# Replace the existing preset when its GUID matches.
-$mark = 'SCR_WorkshopAddonPreset "{' + $presetGuid + '}"'
-$at = $text.IndexOf($mark, $storageStart, $storage.Length, [StringComparison]::Ordinal)
-if ($at -ge 0) {
-  $ob = $text.IndexOf('{', $at + $mark.Length)
-  $cb = Find-ClosingConfBrace $text $ob
-  if ($cb -lt 0) { throw 'the existing preset in the conf has no closing brace - restore a .bak next to the conf' }
-  $newText = $text.Remove($at, $cb - $at + 1).Insert($at, $body.Substring($indent.Length))
+if ($target) {
+  $replaced = @($target)
+  # A rename onto an existing name keeps that game's preset ID and removes the old export.
+  if ($custom -and $previous -and $previous.start -ne $target.start) { $replaced += $previous }
+  $newText = $text
+  foreach ($entry in ($replaced | Sort-Object start -Descending)) {
+    $newText = $newText.Remove($entry.start, $entry.end - $entry.start + 1)
+    if ($entry.start -eq $target.start) { $newText = $newText.Insert($entry.start, $body) }
+  }
   $action = 'updated'
-  $expected = $presetsBefore
+  $expected = $presetsBefore - $replaced.Count + 1
 } else {
   $newText = $text.Insert($ins, $wrapBefore + "`r`n" + $body + $wrapAfter)
   $action = 'created'

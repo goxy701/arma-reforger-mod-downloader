@@ -1147,12 +1147,12 @@ function Clear-PresetChangedMarker([string]$Id) {
     }
   } finally { Unlock-WorkshopState $mutex }
 }
-function Get-DirectoryResponse([string]$Resource, [int]$Ttl = 30, [switch]$Refresh) {
+function Get-DirectoryResponse([string]$Resource, [int]$Ttl = 30, [switch]$Refresh, [switch]$AllowMissing, [int]$TimeoutSec = 10) {
   $now = [DateTime]::UtcNow
   $entry = $script:directoryCache[$Resource]
   if (!$Refresh -and $entry -and $entry.expires -gt $now) { return $entry.response }
-  $response = Invoke-WorkshopApi -Uri "$ApiBase/$Resource" -Headers $ApiH -TimeoutSec 10
-  if ($response.status -and $response.status -ne 'success') { throw 'The directory could not complete this request.' }
+  $response = Invoke-WorkshopApi -Uri "$ApiBase/$Resource" -Headers $ApiH -TimeoutSec $TimeoutSec -AllowMissing:$AllowMissing
+  if ($response.error -or ($response.status -and $response.status -ne 'success')) { throw 'The directory could not complete this request.' }
   if (!$entry -and $script:directoryCache.Count -ge 64) {
     $oldest = $script:directoryCache.GetEnumerator() | Sort-Object { $_.Value.expires } | Select-Object -First 1
     $null = $script:directoryCache.Remove($oldest.Key)
@@ -1167,13 +1167,15 @@ function Get-DirectoryPage($Query) {
 }
 function Search-Mods($Query) {
   $search = ([string]$Query['q']).Trim()
+  $refresh = $Query['refresh'] -eq '1'
+  $empty = @{ total = 0; page = 1; pages = 0; mods = @() }
   $id = Test-ModId $search
   if ($id) {
-    $m = (Get-DirectoryResponse "mods/$id" 90).mod
+    $m = (Get-DirectoryResponse "mods/$id" 90 -Refresh:$refresh -AllowMissing).mod
     if ($m.id -eq $id -and !$m.private) {
       return @{ total = 1; page = 1; pages = 1; mods = @((Get-WorkshopPreview $m)) }
     }
-    return @{ total = 0; page = 1; pages = 0; mods = @() }
+    return $empty
   }
   $page = Get-DirectoryPage $Query
   $sort = [string]$Query['sort']
@@ -1183,7 +1185,9 @@ function Search-Mods($Query) {
   foreach ($tag in @(([string]$Query['tags'] -split ',') | Select-Object -First 5)) {
     if ($tag -match '^[A-Z0-9_ -]{1,32}$') { $resource += "&tags=$([uri]::EscapeDataString($tag.ToUpperInvariant()))" }
   }
-  $r = Get-DirectoryResponse $resource 90
+  $r = Get-DirectoryResponse $resource 90 -Refresh:$refresh -AllowMissing
+  if (!$r) { return $empty }
+  if ($r.data -isnot [array]) { throw 'Workshop returned an unexpected search response. Try again.' }
   @{ total = [int]$r.meta.totalMods; page = if ($r.meta.currentPage) { [int]$r.meta.currentPage } else { $page }
      pages = [int]$r.meta.totalPages
      mods = @($r.data | Where-Object { (Test-ModId $_.id) -and !$_.private } | ForEach-Object { Get-WorkshopPreview $_ }) }
@@ -1200,7 +1204,7 @@ function Get-WorkshopPreview($Mod) {
 function Get-WorkshopDetails([string]$Id, [switch]$Refresh) {
   $id = Test-ModId $Id
   if (!$id) { throw 'Invalid Workshop ID.' }
-  $mod = (Get-DirectoryResponse "mods/$id" 90 -Refresh:$Refresh).mod
+  $mod = (Get-DirectoryResponse "mods/$id" 90 -Refresh:$Refresh -AllowMissing).mod
   if ($mod.id -ne $id -or $mod.private) { throw 'This Workshop item is unavailable.' }
   $preview = Get-WorkshopPreview $mod
   $preview.description = [string]$mod.description
@@ -1218,7 +1222,7 @@ function Get-WorkshopVersions([string]$Id, [string]$Version) {
   if (!$id) { throw 'Invalid Workshop ID.' }
   if ($Version) {
     if ($Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$') { throw 'Invalid Workshop version.' }
-    $row = (Get-DirectoryResponse "mods/$id/versions/$([uri]::EscapeDataString($Version))" 300).data
+    $row = (Get-DirectoryResponse "mods/$id/versions/$([uri]::EscapeDataString($Version))" 300 -AllowMissing).data
     if (!$row -or $row.version -cne $Version) { throw 'This Workshop version is unavailable.' }
     return @{ changelog = [string]$row.changelog }
   }
@@ -1272,6 +1276,18 @@ function Add-QueuedMods($Mods, [string]$QueueRevision, [switch]$KeepPaused) {
     @{ count = $count; note = $note }
   } finally { Unlock-Engine $ctl }
 }
+function Get-WorkshopModForAdd([string]$Id, [int]$TimeoutSec = 10) {
+  $resource = "mods/$Id"
+  $now = [datetime]::UtcNow
+  $entry = $script:directoryCache[$resource]
+  if ($entry -and $entry.expires -gt $now) { return $entry.response.mod }
+  # A public catalog result already verifies the item if its detail endpoint is slow.
+  $mod = $script:directoryCache.GetEnumerator() | Where-Object { $_.Key.StartsWith('mods?') -and $_.Value.expires -gt $now } |
+    ForEach-Object { $_.Value.response.data } | Where-Object { (Test-ModId $_.id) -eq $Id -and $_.name -and !$_.private } | Select-Object -First 1
+  if ($mod) { return $mod }
+  try { (Get-DirectoryResponse $resource 90 -AllowMissing -TimeoutSec $TimeoutSec).mod }
+  catch [TimeoutException] { (Get-DirectoryResponse $resource 90 -AllowMissing -TimeoutSec $TimeoutSec).mod }
+}
 function Invoke-AddMod([string]$Id) {
   # Append the mod and its dependencies to the queue.
   if ($Id -notmatch '^[0-9A-Fa-f]{16}$') { throw 'not a mod id' }
@@ -1283,19 +1299,7 @@ function Invoke-AddMod([string]$Id) {
   $queued = @{}
   foreach ($m in $j.game.mods) { $queued[$m.modId] = $true }
   if ($queued.ContainsKey($Id) -or $have.ContainsKey($Id)) { return "already $(if ($have.ContainsKey($Id)) { 'installed' } else { 'queued' }) - nothing to add" }
-  $resource = "mods/$Id"
-  $now = [datetime]::UtcNow
-  $entry = $script:directoryCache[$resource]
-  if ($entry -and $entry.expires -gt $now) { $m = $entry.response.mod }
-  else {
-    # Queue can use a public item that the Workshop catalog already returned.
-    $m = $script:directoryCache.GetEnumerator() | Where-Object { $_.Key.StartsWith('mods?') -and $_.Value.expires -gt $now } |
-      ForEach-Object { $_.Value.response.data } | Where-Object { (Test-ModId $_.id) -eq $Id -and $_.name -and !$_.private } | Select-Object -First 1
-    if (!$m) {
-      try { $m = (Get-DirectoryResponse $resource 90).mod }
-      catch [TimeoutException] { $m = (Get-DirectoryResponse $resource 90).mod }
-    }
-  }
+  $m = Get-WorkshopModForAdd $Id
   if ((Test-ModId $m.id) -ne $Id -or !$m.name -or $m.private) {
     throw 'No public Workshop mod matches this ID. Check the ID or choose another mod.'
   }

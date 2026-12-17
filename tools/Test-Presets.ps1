@@ -66,6 +66,12 @@ GameUserSettings {
  SCR_WorkshopAddonManagerPresetStorage SCR_WorkshopAddonManagerPresetStorage "{6AEA4081FE80EE32}" {
   m_aPresets {
    SCR_WorkshopAddonPreset "{1000000000000001}" {
+    m_aAddonsMeta {
+     SCR_WorkshopAddonPresetAddonMeta "{2000000000000001}" {
+      m_sGuid "1234567890ABCDEF"
+      m_sName "Original game addon"
+     }
+    }
     m_sName "Existing preset"
    }
   }
@@ -185,7 +191,7 @@ GameUserSettings {
   $preset = (Edit-Preset 'remove' "&mod=$shared&key=$($plan.key)").json.preset
   Assert ($preset.mods.Count -eq 0) 'Confirmed removal disables the dependents'
   $preset = (Edit-Preset 'export').json.preset
-  Assert ([IO.File]::ReadAllText($conf) -notmatch 'm_sGuid') 'An empty preset can clear all mods from its game entry'
+  Assert ([regex]::Matches([IO.File]::ReadAllText($conf), 'm_sGuid ').Count -eq 1) 'An empty preset clears its own mods and preserves the existing game preset'
   $preset = (Edit-Preset 'add' "&mod=$cycleA").json.preset
   Assert ($preset.cycles -and $preset.mods.Count -eq 2 -and (Edit-Preset 'export' -ExpectError).json.error -match 'circular') 'Circular dependencies terminate and block native export'
   $preset = (Edit-Preset 'create' "&server=$server").json.preset
@@ -198,7 +204,24 @@ GameUserSettings {
   Assert ($saved.json.msg -match 'before playing' -and ([IO.File]::ReadAllText($conf)).Contains('m_sGuid "' + $missing + '"')) 'A missing Workshop mod does not prevent saving its ID to the game'
   Assert ((Edit-Preset 'play' -ExpectError).json.error -match 'Install the missing') 'Playing still requires the actual mod files'
   $preset = (Edit-Preset 'create' '&name=Existing%20preset').json.preset
-  Assert ((Edit-Preset 'export' -ExpectError).json.error -match 'already') 'Export protects an independently created game preset'
+  $preset = (Edit-Preset 'add' "&mod=$shared").json.preset
+  $before = [IO.File]::ReadAllText($conf)
+  $saved = Edit-Preset 'export'
+  $preset = $saved.json.preset
+  $after = [IO.File]::ReadAllText($conf)
+  Assert ($saved.json.msg -match 'updated' -and $after -match 'SCR_WorkshopAddonPreset "\{1000000000000001\}"' -and
+    $after -notmatch 'Original game addon' -and $after.Contains('m_sGuid "' + $shared + '"') -and
+    [regex]::Matches($after, 'm_sName "Existing preset"').Count -eq 1 -and $after -match 'Test server') 'Same-name export replaces a native preset in place and preserves unrelated entries'
+  Assert (@(Get-ChildItem -LiteralPath $settings -Filter 'ReforgerGameSettings.conf.bak-*' |
+    Where-Object { [IO.File]::ReadAllText($_.FullName) -ceq $before }).Count -ge 1) 'Overwriting a native preset keeps the previous settings in a backup'
+  $renameConf = Join-Path $fixture 'Rename test.conf'
+  [IO.File]::WriteAllText($renameConf, $after)
+  $exportArgs = @{ ModList = @(@{ id = $shared; name = 'Shared library' }); PresetId = '1234567890abcdef1234567890abcdef'; ConfPath = $renameConf; Summary = $true }
+  $null = & (Join-Path $Source 'make-preset.ps1') @exportArgs -Name 'Earlier export'
+  $null = & (Join-Path $Source 'make-preset.ps1') @exportArgs -Name 'Existing preset' -PreviousName 'Earlier export'
+  $renamed = [IO.File]::ReadAllText($renameConf)
+  Assert ($renamed -notmatch 'Earlier export' -and [regex]::Matches($renamed, 'm_sName "Existing preset"').Count -eq 1 -and
+    $renamed -match 'SCR_WorkshopAddonPreset "\{1000000000000001\}"' -and $renamed -match 'Test server') 'Renaming onto an existing game preset replaces it and clears the earlier export'
   $null = Edit-Preset 'delete'
   Assert ((Ask '/custom-presets').json.presets.Count -eq 2) 'Deleting a preset removes just that saved entry'
   Assert ((Get-ChildItem -LiteralPath $settings -Filter '*.tmp').Count -eq 0) 'Native writes leave no temporary settings files'

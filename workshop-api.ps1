@@ -28,7 +28,7 @@ function Invoke-WorkshopApi {
   param(
     [Parameter(Mandatory)][string]$Uri, [hashtable]$Headers, [string]$UserAgent,
     [string]$Method = 'GET', [string]$Body, [string]$ContentType = 'application/json',
-    [ValidateRange(1, 300)][int]$TimeoutSec = 30
+    [ValidateRange(1, 300)][int]$TimeoutSec = 30, [switch]$AllowMissing
   )
   $target = Get-WorkshopUri $Uri
   if (!$script:workshopHttp) {
@@ -60,10 +60,17 @@ function Invoke-WorkshopApi {
           $target = $next
           continue
         }
-        $null = $response.EnsureSuccessStatusCode()
+        $missing = $AllowMissing -and $status -eq 404 -and $response.Content.Headers.ContentType.MediaType -match 'json$'
+        if (!$response.IsSuccessStatusCode -and !$missing) {
+          if ($status -eq 429) { throw 'Workshop received too many requests. Wait a moment and try again.' }
+          throw "Workshop returned HTTP $status. Try again."
+        }
         if ($response.Content.Headers.ContentLength -gt $limit) { throw 'The Workshop response is too large.' }
         $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        try { return (Read-WorkshopJson $stream $limit $timeout.Token) } finally { $stream.Dispose() }
+        try { $result = Read-WorkshopJson $stream $limit $timeout.Token } finally { $stream.Dispose() }
+        if (!$missing) { return $result }
+        if ($result.error.code -eq 'NOT_FOUND') { return $null }
+        throw 'Workshop returned HTTP 404. Try again.'
       } finally {
         if ($response) { $response.Dispose() }
         $request.Dispose()
