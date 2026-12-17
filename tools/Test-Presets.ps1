@@ -108,6 +108,25 @@ GameUserSettings {
   $preset = (Edit-Preset 'add' "&mod=$root").json.preset
   Assert (($preset.mods.id -join ',') -ceq "$shared,$left,$right,$root") 'Downloadable dependencies load once and built-in Rally content is excluded'
   Assert (@($preset.mods | Where-Object explicit).Count -eq 1) 'Automatically loaded dependencies are distinguished from selected mods'
+  $preset = (Edit-Preset 'lock' '&locked=true').json.preset
+  Assert ($preset.locked -and (Edit-Preset 'delete' -ExpectError).json.error -match 'Unlock' -and
+    (Edit-Preset 'remove-preview' "&mod=$root" -ExpectError).json.error -match 'Unlock') 'A locked preset rejects deletion and changes to its mod list'
+  Assert ((Ask '/servers').json.listProtectedMods -contains $shared) 'Library protection includes the locked preset dependency'
+  Assert ((Ask "/delete-unprotected-mods?t=$token").status -eq 405 -and
+    (Ask '/delete-unprotected-mods' 'POST').status -eq 403) 'Bulk deletion requires a tokened POST'
+  $loose = Join-Path $addons 'Loose_ABCDEF1234567890'
+  $keep = Join-Path $addons 'Keep_ABCDEF1234567891'
+  $protectedCopy = Join-Path $addons "Copy_$shared"
+  foreach ($directory in $loose,$keep,$protectedCopy) { [void][IO.Directory]::CreateDirectory($directory) }
+  Write-Addon $addons 'Local mod without an ID suffix' 'ABCDEF1234567892' @()
+  $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=true&t=$token" 'POST'
+  $cleanup = Ask "/delete-unprotected-mods?t=$token" 'POST'
+  Assert ($cleanup.status -eq 200 -and !(Test-Path -LiteralPath $loose) -and (Test-Path -LiteralPath $keep) -and
+    !(Test-Path -LiteralPath (Join-Path $addons 'Local mod without an ID suffix')) -and
+    (Test-Path -LiteralPath $protectedCopy) -and (Ask '/servers').json.lockedMods -contains 'ABCDEF1234567891') 'Bulk deletion preserves individual locks and overlapping preset dependencies'
+  $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=false&t=$token" 'POST'
+  $preset = (Edit-Preset 'lock' '&locked=false').json.preset
+  Assert (!$preset.locked -and (Ask '/servers').json.listProtectedMods -notcontains $shared) 'Unlocking the preset removes its dependency protection'
   $launchFixture = $preset.mods | ForEach-Object { [pscustomobject]@{ id = $_.id; installed = $true } }
   . (Join-Path $Source 'state.ps1')
   . (Join-Path $Source 'preset-manager.ps1')

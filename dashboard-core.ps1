@@ -118,9 +118,11 @@ function Get-ClientIds {
 }
 function Get-DirMap {
   # Recheck older totals periodically because the engine can append without changing the directory time.
-  if (((Get-Date) - $script:dirCacheAt).TotalSeconds -lt 3) { return $script:dirCache }
-  $map = @{}
   $root = [IO.DirectoryInfo]::new($Addons)
+  $rootWrite = $root.LastWriteTimeUtc
+  if ($rootWrite -eq $script:dirCacheRootWrite -and ((Get-Date) - $script:dirCacheAt).TotalSeconds -lt 3) { return $script:dirCache }
+  $script:dirCacheRootWrite = $rootWrite
+  $map = @{}
   if (-not $script:dirFolderCache) { $script:dirFolderCache = @{} }
   if ($root.Exists) {
     $now = Get-Date
@@ -392,7 +394,9 @@ function Get-StatusInventory {
     finally { $script:inventoryTask = $null; $script:inventoryAt = Get-Date }
   }
   $every = if ($script:inventoryEvery) { [double]$script:inventoryEvery } else { 3 }
-  if (!$script:inventoryTask -and (!$script:inventoryAt -or ((Get-Date) - $script:inventoryAt).TotalSeconds -ge $every)) {
+  $rootWrite = [IO.Directory]::GetLastWriteTimeUtc($Addons)
+  if (!$script:inventoryTask -and ($rootWrite -ne $script:inventoryRootWrite -or !$script:inventoryAt -or
+      ((Get-Date) - $script:inventoryAt).TotalSeconds -ge $every)) {
     if (!$script:inventoryShell) {
       $script:inventoryShell = [PowerShell]::Create()
       $null = $script:inventoryShell.AddScript({
@@ -408,6 +412,7 @@ function Get-StatusInventory {
       $script:inventoryShell.Commands.Clear()
       $null = $script:inventoryShell.AddCommand('Read-StatusInventory')
     }
+    $script:inventoryRootWrite = $rootWrite
     $script:inventoryTask = $script:inventoryShell.BeginInvoke()
   }
   if ($script:inventory) { return $script:inventory }
@@ -525,7 +530,9 @@ function Merge-NewWorkshopSizes($Mods) {
   } finally { Unlock-WorkshopState $mutex }
 }
 function Read-TrackedServers {
-  (Read-Json $ServersPath ([pscustomobject]@{ servers = @() })).servers
+  (Read-Json $ServersPath ([pscustomobject]@{ servers = @() }) -PreserveInvalid -Validate {
+    param($state) $state.servers -is [array]
+  }).servers
 }
 function Get-DownloadLocation {
   $saved = Read-Json $DownloadFolderFile $null
@@ -1856,61 +1863,82 @@ function Set-ServerModListLock([string]$Id, [bool]$Locked) {
   } finally { Unlock-WorkshopState $mutex }
 }
 
-function Remove-ServerModList([string]$Id) {
+function Set-IndividualModLock([string]$Id, [bool]$Locked) {
+  $Id = Test-ModId $Id
+  if (!$Id) { throw 'Invalid mod ID.' }
+  $mutex = Lock-WorkshopState $Data
+  try {
+    $ids = @(Get-IndividualModLocks | Where-Object { $_ -ne $Id })
+    if ($Locked) { $ids += $Id }
+    Save-Json @{ ids = $ids } (Join-Path $Data 'mod-locks.json')
+    if ($Locked) { 'Mod locked.' } else { 'Individual lock removed.' }
+  } finally { Unlock-WorkshopState $mutex }
+}
+
+function Remove-UnprotectedMods([string]$ServerId, [switch]$All) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try again.' }
   try {
     $mutex = Lock-WorkshopState $Data
     try {
       $servers = @(Read-TrackedServers)
-      $server = $servers | Where-Object id -eq $Id | Select-Object -First 1
-      if (!$server) { throw 'Server is not in the list.' }
-      if ($server.modListLocked -eq $true) { throw 'Unlock this server mod list before deleting it.' }
+      $serverIds = @{}
+      if (!$All) {
+        $server = $servers | Where-Object id -eq $ServerId | Select-Object -First 1
+        if (!$ServerId -or !$server) { throw 'Server is not in the list.' }
+        if ($server.modListLocked -eq $true) { throw 'Unlock this server mod list before deleting it.' }
+        foreach ($id in $server.mods.id) {
+          $id = Test-ModId $id
+          if ($id) { $serverIds[$id] = $true }
+        }
+      }
       Assert-ReforgerClientClosed
       if (Get-EngineProcesses) { throw 'Pause downloads and close any dedicated server before deleting mods.' }
-      $protected = Get-LockedServerModIds $servers
-      $targets = @{}
-      $kept = 0
-      foreach ($modId in @($server.mods | ForEach-Object { Test-ModId $_.id } | Sort-Object -Unique)) {
-        if (!$modId) { continue }
-        if ($protected.ContainsKey($modId)) { $kept++ }
-        else { $targets[$modId] = $true }
+      $protected = (Get-ModProtection $servers).all
+      $kept = @{}
+      $remove = {
+        param([string]$Id)
+        if (!$Id -or (!$All -and !$serverIds.ContainsKey($Id))) { return $false }
+        if ($protected.ContainsKey($Id)) { $kept[$Id] = $true; return $false }
+        $true
       }
 
       # Validate the entire deletion plan before changing the queue or touching files.
-      for ($ancestor = [IO.DirectoryInfo]::new($Addons); $ancestor; $ancestor = $ancestor.Parent) {
-        $item = Get-Item -LiteralPath $ancestor.FullName -Force -ErrorAction SilentlyContinue
-        if ($item -and (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
-          throw "Mods can only be deleted from a regular addons folder. The path is linked or is not a directory: $($ancestor.FullName)"
-        }
-      }
+      Assert-PhysicalAddonsPath $Addons
       $folders = @(foreach ($folder in (Get-AddonDirectories $Addons)) {
-        if ($folder.Name -notmatch '_([0-9a-f]{16})$' -or !$targets.ContainsKey($Matches[1])) { continue }
+        $id = if ($folder.Name -match '(?:^|_)([0-9a-f]{16})$') { $Matches[1] }
+          elseif (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { (Get-PresetAddon $folder).id }
+        if (!(& $remove $id)) { continue }
         if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder contains a link. No mods were deleted.' }
         $folder
       })
-      Update-Cfg {
+      $queued = Update-Cfg {
         param($cfg)
-        $cfg.game.mods = @($cfg.game.mods | Where-Object { !$_.modId -or !$targets.ContainsKey($_.modId) })
-        if ($cfg.rfmmPriority) { $cfg.rfmmPriority = @($cfg.rfmmPriority | Where-Object { !$targets.ContainsKey($_) }) }
-      } $Cfg | Out-Null
+        $before = @($cfg.game.mods).Count
+        $cfg.game.mods = @($cfg.game.mods | Where-Object { !(& $remove (Test-ModId $_.modId)) })
+        if ($cfg.rfmmPriority) { $cfg.rfmmPriority = @($cfg.rfmmPriority | Where-Object { !(& $remove (Test-ModId $_)) }) }
+        $before - $cfg.game.mods.Count
+      } $Cfg
       Reset-QueueRevision
       $removed = 0
       try {
         foreach ($folder in $folders) {
-          if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder changed during deletion.' }
+          Assert-PhysicalAddonsPath $Addons
+          if (!(Test-PartialDeleteTree ([IO.DirectoryInfo]::new($folder.FullName)))) { throw 'An addon folder changed during deletion.' }
           Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
           $removed++
         }
       } catch {
-        throw "Removed $removed addon folders before deletion stopped. The server is still tracked. $($_.Exception.Message)"
+        throw "Removed $removed addon folders and $queued queue entries before deletion stopped. $($_.Exception.Message)"
       } finally {
         $script:dirCacheAt = $script:haveAt = $script:clCacheAt = $script:clBytesAt = [datetime]::MinValue
         $script:exactCache = @{}
         Remove-Item -LiteralPath (Join-Path $Data 'verify.json') -Force -ErrorAction SilentlyContinue
       }
-      Save-TrackedServers @($servers | Where-Object id -ne $Id)
-      "Deleted the server mod list and $removed addon folders. Kept $kept mods protected by locked server lists."
+      if (!$All) { Save-TrackedServers @($servers | Where-Object id -ne $ServerId) }
+      $summary = "Removed $removed addon folders and $queued queue entries. Kept $($kept.Count) protected mods."
+      if ($All) { return $summary }
+      "Deleted the server mod list. $summary"
     } finally { Unlock-WorkshopState $mutex }
   } finally { Unlock-Engine $ctl }
 }
@@ -1921,7 +1949,6 @@ function Invoke-CancelDownloads {
   $mutex = $null
   try {
     $mutex = Lock-WorkshopState $Data
-    $protected = Get-LockedServerModIds @(Read-TrackedServers)
     $tracked = @{}
     $preservePackages = @{}
     $queuedVersions = @{}
@@ -1944,6 +1971,7 @@ function Invoke-CancelDownloads {
     if ($game) { throw 'Close Arma Reforger before deleting partial downloads.' }
     Stop-DS | Out-Null
     if (Get-EngineProcesses) { throw 'Close the other dedicated server before deleting partial downloads.' }
+    $protected = (Get-ModProtection @(Read-TrackedServers)).all
 
     Update-Cfg {
       param($cfg)
@@ -1966,11 +1994,13 @@ function Invoke-CancelDownloads {
         return 'Downloads cancelled. Partial files stayed on disk because the addons folder is linked elsewhere.'
       }
     }
+    try { Assert-PhysicalAddonsPath $root.FullName }
+    catch { return 'Downloads cancelled. Partial files stayed on disk because the addons path is unavailable or linked.' }
     $removed = 0
     $failed = 0
     $script:exactCache = @{}
     foreach ($folder in Get-ChildItem -LiteralPath $root.FullName -Directory -Force) {
-      if ($folder.Name -notmatch '_([a-fA-F0-9]{16})$') { continue }
+      if ($folder.Name -notmatch '(?:^|_)([a-fA-F0-9]{16})$') { continue }
       $id = $Matches[1]
       if ($protected.ContainsKey($id) -or !$tracked.ContainsKey($id) -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
       $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName)
@@ -1989,6 +2019,7 @@ function Invoke-CancelDownloads {
       $candidate = if ($keepPackage) { Get-Item -LiteralPath (Join-Path $folder.FullName 'temp') -Force -ErrorAction SilentlyContinue } else { $folder }
       if ($candidate -isnot [IO.DirectoryInfo]) { continue }
       try {
+        Assert-PhysicalAddonsPath $root.FullName
         if (($candidate.Parent.FullName -ne $root.FullName -and $candidate.Parent.FullName -ne $folder.FullName) -or
             !(Test-PartialDeleteTree $candidate)) { throw 'The partial download contains a link.' }
         Remove-Item -LiteralPath $candidate.FullName -Recurse -Force -ErrorAction Stop

@@ -109,14 +109,34 @@ function Get-PresetRemoval($Preset, $Graph, [hashtable]$Inventory, [string]$Targ
   @{ remaining = $remaining; affected = @($Graph.rows | Where-Object { !$after.nodes[$_.id] }) }
 }
 
-function Get-PresetStore([ref]$Recovery) {
+function Get-PresetStore([ref]$Recovery, [switch]$PreserveInvalid) {
   $path = Join-Path $Data 'custom-presets.json'
   $options = @{}
   if ($Recovery) { $options.Recovery = $Recovery }
-  Read-Json $path ([pscustomobject]@{ presets = @() }) @options -Validate {
+  Read-Json $path ([pscustomobject]@{ presets = @() }) @options -PreserveInvalid:$PreserveInvalid -Validate {
     param($store)
     $store -is [pscustomobject] -and $store.presets -is [array]
   }
+}
+
+function Get-ModProtection($Servers) {
+  $lists = Get-LockedServerModIds $Servers
+  $inventories = @{}
+  foreach ($preset in (Get-PresetStore -PreserveInvalid).presets) {
+    if ($preset.locked -ne $true) { continue }
+    $folder = [string]$preset.folder
+    if (!$inventories.ContainsKey($folder)) { $inventories[$folder] = Get-PresetInventory $folder }
+    # A dependency may only become known after an incomplete mod finishes downloading.
+    $graph = Get-PresetGraph $preset.mods $inventories[$folder] $preset.workshop
+    foreach ($id in @($preset.lockedModIds) + @($preset.mods.id) + @($graph.rows.ToArray().id)) {
+      $id = Test-ModId $id
+      if ($id) { $lists[$id] = $true }
+    }
+  }
+  $individual = @(Get-IndividualModLocks)
+  $all = $lists.Clone()
+  foreach ($id in $individual) { $all[$id] = $true }
+  @{ lists = $lists; individual = $individual; all = $all }
 }
 
 function ConvertTo-PresetName([string]$Name) {
@@ -200,6 +220,7 @@ function Get-PresetPlanKey($Preset, $Rows) {
 
 function Get-PresetDetails($Preset, [hashtable]$Inventory, $Graph) {
   @{ id = $Preset.id; name = $Preset.name; mods = @($Graph.rows.ToArray()); folder = $Preset.folder
+    locked = ($Preset.locked -eq $true)
     serverId = $Preset.serverId; serverName = $Preset.serverName; exportedName = $Preset.exportedName; cycles = $Graph.cycles
     installed = @($Inventory.Values | Sort-Object name,id | Select-Object id,name,author); revision = $Preset.revision }
 }
@@ -383,7 +404,7 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $state = Get-PresetStore ([ref]$backup)
   $warning = if ($backup) { "The saved presets file was invalid. Its backup is $backup. The preset list is empty." }
   if ($Read -and !$id) {
-    $choices = @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId)
+    $choices = @{ presets = @($state.presets | Sort-Object name | Select-Object id,name,serverId,locked)
       servers = @($serverList | Sort-Object name | Select-Object id,name) }
     if ($warning) { $choices.warning = $warning }
     return $choices
@@ -413,6 +434,9 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   if ($action -notin 'create','remove-preview','sync-preview' -and $Query['revision'] -ne $preset.revision) {
     throw 'This preset changed. Reload it before making another change.'
   }
+  if ($preset.locked -eq $true -and $action -in 'delete','add','remove','remove-preview','sync','sync-preview','folder') {
+    throw 'Unlock this preset before editing its mod list, changing its addons folder, or deleting it.'
+  }
   if ($action -eq 'delete') {
     $state.presets = @($state.presets | Where-Object id -ne $id)
     Save-Json $state (Join-Path $Data 'custom-presets.json') 8
@@ -424,6 +448,12 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $autoInstall = $null
   switch ($action) {
     'create' { $message = if ($warning) { "$warning Preset created." } else { 'Preset created.' } }
+    'lock' {
+      $locked = $Query['locked']
+      if ($locked -notin 'true','false') { throw 'Choose whether to lock or unlock the preset.' }
+      $preset | Add-Member -NotePropertyName locked -NotePropertyValue ($locked -eq 'true') -Force
+      $message = if ($preset.locked) { 'Preset locked.' } else { 'Preset unlocked.' }
+    }
     'rename' {
       $name = ConvertTo-PresetName $Query['name']
       Confirm-AvailablePresetName $state $name $id
@@ -501,7 +531,13 @@ function Invoke-CustomPreset($Query, [switch]$Read) {
   $preset.revision = [guid]::NewGuid().ToString('N')
   $resolved = Get-PresetGraph $preset.mods $inventory $preset.workshop
   $details = Get-PresetDetails $preset $inventory $resolved
-  Save-Json $state (Join-Path $Data 'custom-presets.json') 8
+  if ($action -eq 'lock') {
+    $ids = @(if ($preset.locked) { $resolved.rows | ForEach-Object id })
+    $preset | Add-Member -NotePropertyName lockedModIds -NotePropertyValue $ids -Force
+    $lock = Lock-WorkshopState $Data
+    try { Save-Json $state (Join-Path $Data 'custom-presets.json') 8 }
+    finally { Unlock-WorkshopState $lock }
+  } else { Save-Json $state (Join-Path $Data 'custom-presets.json') 8 }
   if ($autoInstall.cycles) {
     $message += ' Workshop reports a circular dependency. Review the preset before downloading.'
   } elseif ($autoInstall) {

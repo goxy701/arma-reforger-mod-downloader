@@ -702,6 +702,14 @@ time.sleep(60)
                           throw new Error('The Workshop installed shortcut did not reveal the matching mod.');
                         }
                         await checkFieldRadioVersion('#rec');
+                        (await waitFor('#rec [data-action="lock-mod"][aria-pressed="false"]')).click();
+                        await waitFor('#rec [data-action="lock-mod"][aria-pressed="true"]', 'Unlock mod');
+                        (await waitFor('[data-action="delete-unprotected-mods"]')).click();
+                        await waitFor('#confirmAction[open] #confirmTitle','Delete all unprotected mods?');
+                        if (document.activeElement.value !== 'cancel') throw new Error('Bulk deletion did not focus Cancel first.');
+                        document.querySelector('#confirmAction [value="cancel"]').click();
+                        (await waitFor('#rec [data-action="lock-mod"][aria-pressed="true"]')).click();
+                        await waitFor('#rec [data-action="lock-mod"][aria-pressed="false"]', 'Lock mod');
                         const queuedShortcut=document.createElement('div');
                         queuedShortcut.innerHTML=modAction({id:'ABCDEF0123456789'});
                         document.getElementById('library').append(queuedShortcut);
@@ -751,6 +759,15 @@ time.sleep(60)
                         create.requestSubmit();
                         await waitFor('#presetEditorTitle','North Coast');
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods li','Field Radio');
+                        document.querySelector('#presetMore summary').click();
+                        (await waitFor('#presetMore[open] [data-action="preset-lock"]')).click();
+                        await waitFor('#presetEditor[aria-busy="false"] #presetLockStatus:not([hidden])','Locked preset');
+                        if (!document.querySelector('[data-action="preset-delete"]').hidden || document.querySelector('#presetMods [data-action="preset-remove"]')) {
+                          throw new Error('A locked preset exposes destructive actions.');
+                        }
+                        document.querySelector('#presetMore summary').click();
+                        (await waitFor('#presetMore[open] [data-action="preset-lock"][aria-pressed="true"]','Unlock preset')).click();
+                        await waitFor('#presetEditor[aria-busy="false"] #presetLockStatus[hidden]');
                         if (document.querySelector('#presetMods [data-action="check-local-version"]') ||
                             document.querySelector('[data-action="check-preset-versions"]:not([hidden])')) {
                           throw new Error('A server-linked preset exposes a mod version check.');

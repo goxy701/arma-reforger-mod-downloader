@@ -5,8 +5,9 @@ $Root = if ($env:RFMM_HOME) { $env:RFMM_HOME } else { $PSScriptRoot }
 $Data = if ($env:RFMM_DATA) { $env:RFMM_DATA } else { Join-Path $PSScriptRoot 'data' }
 . (Join-Path $PSScriptRoot 'state.ps1')
 $cfgPath = Join-Path $Data 'batch1-serverconfig.json'
-$profile = Join-Path $Root 'serverprofile'
-$addons = Get-ClientAddons $profile
+. (Join-Path $PSScriptRoot 'preset-manager.ps1')
+$DsProfile = Join-Path $Root 'serverprofile'
+$addons = Get-ClientAddons $DsProfile
 
 
 $ctl = Lock-Engine
@@ -35,7 +36,7 @@ try {
     $folders[$id].Add($directory)
   }
   $defaultInstalled = @{}
-  $defaultAddons = Get-DefaultAddons $profile
+  $defaultAddons = Get-DefaultAddons $DsProfile
   if ($defaultAddons -cne $addons) {
     foreach ($directory in (Get-AddonDirectories $defaultAddons)) {
       if ($directory.Name -match '(?:^|_)([a-f0-9]{16})$') {
@@ -72,8 +73,10 @@ try {
   $now = Get-Date
   $mutex = Lock-WorkshopState $Data
   try {
-    $servers = (Read-Json (Join-Path $Data 'batch1-servers.json') $null).servers
-    $protected = Get-LockedServerModIds $servers
+    $servers = (Read-Json (Join-Path $Data 'batch1-servers.json') $null -PreserveInvalid -Validate {
+      param($state) $state.servers -is [array]
+    }).servers
+    $protected = (Get-ModProtection $servers).all
     $cleanup = !(Get-EngineProcesses)
     if ($cleanup) {
       try { Assert-ReforgerClientClosed } catch { $cleanup = $false }
@@ -88,6 +91,7 @@ try {
       if (!$cleanup) { break }
       $mid = Test-ModId $m.modId
       if ($RepairModId -and $mid -ne $RepairModId) { continue }
+      # Manual repair only moves a proven truncated package to a backup.
       if ((!$RepairModId -and $protected.ContainsKey($mid)) -or $folders[$mid].Count -ne 1) { continue }
       $d = $folders[$mid][0]
       if ($d.Name -eq $mid -and !$RepairModId) { continue }

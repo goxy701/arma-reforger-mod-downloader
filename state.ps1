@@ -426,7 +426,7 @@ function Read-SharedStateText([string]$Path) {
   }
 }
 
-function Read-Json([string]$Path, $Default, [scriptblock]$Validate, [ref]$Recovery) {
+function Read-Json([string]$Path, $Default, [scriptblock]$Validate, [ref]$Recovery, [switch]$PreserveInvalid) {
   # A transient read failure must never turn into an empty state that a caller can save.
   $raw = Read-SharedStateText $Path
   if ($null -eq $raw -or (!$raw -and !$Validate)) { return $Default }
@@ -436,6 +436,7 @@ function Read-Json([string]$Path, $Default, [scriptblock]$Validate, [ref]$Recove
     return $value
   }
   catch {
+    if ($PreserveInvalid) { throw "Cannot read $([IO.Path]::GetFileName($Path)). Fix the saved state before continuing." }
     if ((Read-SharedStateText $Path) -cne $raw) { throw 'This state file changed while being read. Try again.' }
     $bad = "$Path.corrupt-$(Get-Date -f yyyyMMdd-HHmmss)-$([guid]::NewGuid().ToString('N').Substring(0,8))"
     [IO.File]::Move($Path, $bad)
@@ -555,6 +556,23 @@ function Get-LockedServerModIds($Servers) {
     }
   }
   $protected
+}
+
+function Get-IndividualModLocks {
+  (Read-Json (Join-Path $Data 'mod-locks.json') ([pscustomobject]@{ ids = @() }) -PreserveInvalid -Validate {
+    param($state)
+    $state.ids -is [array] -and @($state.ids | Where-Object { $_ -isnot [string] -or !(Test-ModId $_) }).Count -eq 0
+  }).ids
+}
+
+function Assert-PhysicalAddonsPath([string]$Path) {
+  for ($ancestor = [IO.DirectoryInfo]::new($Path); $ancestor; $ancestor = $ancestor.Parent) {
+    try { $attributes = [IO.File]::GetAttributes($ancestor.FullName) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+    if (!($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "Mods can only be deleted from a regular addons folder. Check this path: $($ancestor.FullName)"
+    }
+  }
 }
 
 function Get-AddonPackageFiles([string]$Path) {

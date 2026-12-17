@@ -96,7 +96,7 @@ $sizeMap = @{}
 foreach ($p in $j.mods.PSObject.Properties) { $sizeMap[$p.Name] = $p.Value }
 $TotalBytes = $j.totalBytes
 
-$serverList = @((Read-Json $ServersPath ('{"servers":[]}' | ConvertFrom-Json)).servers)
+$serverList = @(Read-TrackedServers)
 foreach ($sv in $serverList) { foreach ($m in $sv.mods) {
   $sm = $sizeMap[$m.id]
   $m | Add-Member -NotePropertyName e -NotePropertyValue ([double]($(if ($sm) { $sm.bytes } else { 0 }))) -Force
@@ -148,7 +148,7 @@ if ($Check) {
   exit 0
 }
 
-$mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/delete-server-mod-list','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
+$mutating = '/start','/pause','/verify','/queue-server','/resume-all','/clear-queue','/cancel-downloads','/remove-queued-mod','/requeue-partial-mod','/make-preset','/edit-preset','/choose-preset-folder','/add-server','/refresh-servers','/refresh-server','/job','/remove-server','/lock-server-mod-list','/lock-mod','/delete-server-mod-list','/delete-unprotected-mods','/add-mod','/open-addons-folder','/join-server','/measure-ping','/choose-download-folder','/save-download-folder','/favorite-server','/record-server-join','/check-app-update','/uninstall-app','/uninstall-app-and-engine'
 $mutating += '/report-issue','/install-engine','/choose-game-client','/save-game-client'
 $CanUninstall = $Desktop -and ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.package-files') -PathType Leaf) -or
   (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -PathType Leaf))
@@ -354,7 +354,8 @@ function Invoke-DashboardRequest($ctx) {
           })
           [PSCustomObject]@{ id = $s.id; name = $s.name; mods = $mods
                              changed = $s.changed; modListLocked = ($s.modListLocked -eq $true); haveCount = @($mods | Where-Object { $_.have }).Count } })
-        $b = [Text.Encoding]::UTF8.GetBytes((@{ servers = $rows } | ConvertTo-Json -Depth 6 -Compress))
+        $protection = Get-ModProtection $serverList
+        $b = [Text.Encoding]::UTF8.GetBytes((@{ servers = $rows; lockedMods = $protection.individual; listProtectedMods = @($protection.lists.Keys) } | ConvertTo-Json -Depth 6 -Compress))
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
       }
@@ -419,6 +420,7 @@ function Invoke-DashboardRequest($ctx) {
         if ($presetId -cnotmatch '\A[0-9a-f]{32}\z') { throw 'Invalid preset ID.' }
         $preset = (Get-PresetStore).presets | Where-Object id -eq $presetId | Select-Object -First 1
         if (!$preset -or $preset.revision -ne $ctx.Request.QueryString['revision']) { throw 'Reload the preset before choosing a folder.' }
+        if ($preset.locked -eq $true) { throw 'Unlock this preset before moving its addons.' }
         Write-DirectoryJson $ctx.Response @{ folder = if ($preset.folder) { $preset.folder } else { Get-ClientAddons $DsProfile } }
       }
       '/edit-preset' {
@@ -464,12 +466,15 @@ function Invoke-DashboardRequest($ctx) {
         $ctx.Response.ContentType = $JsonType
         $ctx.Response.OutputStream.Write($b, 0, $b.Length)
       }
-      '/lock-server-mod-list' {
+      { $_ -in '/lock-server-mod-list','/lock-mod' } {
         $locked = $ctx.Request.QueryString['locked']
-        if ($locked -notin 'true','false') { throw 'Choose whether to lock or unlock the list.' }
-        $msg = Set-ServerModListLock $ctx.Request.QueryString['id'] ($locked -eq 'true')
+        if ($locked -notin 'true','false') { throw 'Choose whether to lock or unlock.' }
+        $id = $ctx.Request.QueryString['id']
+        $msg = if ($path -eq '/lock-mod') { Set-IndividualModLock $id ($locked -eq 'true') }
+          else { Set-ServerModListLock $id ($locked -eq 'true') }
       }
-      '/delete-server-mod-list' { $msg = Remove-ServerModList $ctx.Request.QueryString['id'] }
+      '/delete-server-mod-list' { $msg = Remove-UnprotectedMods $ctx.Request.QueryString['id'] }
+      '/delete-unprotected-mods' { $msg = Remove-UnprotectedMods -All }
       '/remove-server'   { $msg = Invoke-RemoveServer  $ctx.Request.QueryString['id']; Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Yellow }
       default   {
         $ctx.Response.StatusCode = 404

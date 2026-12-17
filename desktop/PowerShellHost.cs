@@ -59,7 +59,7 @@ internal sealed class PowerShellHost : IDisposable
     internal Task<Reply> SendAsync(string path, string method)
     {
         string route = path.Split('?')[0];
-        bool longAction = route == "/cancel-downloads" || route == "/delete-server-mod-list" ||
+        bool longAction = route == "/cancel-downloads" || route == "/delete-server-mod-list" || route == "/delete-unprotected-mods" ||
             route == "/verify" || route == "/make-preset" || route == "/edit-preset";
         return SendWithTimeoutAsync(path, method, TimeSpan.FromSeconds(readOnly ? 30 : longAction ? 600 : 90));
     }

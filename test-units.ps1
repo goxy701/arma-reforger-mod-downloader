@@ -1066,6 +1066,7 @@ Check 'Start leaves a cleared queue empty even when the partial still exists' ($
 . (Join-Path $PSScriptRoot 'state.ps1')
 
 Write-Host 'cancel removes tracked partials and preserves installed packages'
+. (Join-Path $PSScriptRoot 'preset-manager.ps1')
 & {
   $cancelRoot = Join-Path $tmp 'cancel-fixture'
   $Data = Join-Path $cancelRoot 'data'
@@ -1383,7 +1384,7 @@ Write-Host 'population discovery'
   Check 'empty-only filtering keeps zero-player servers before unreported population' (
     $reply.servers.Count -eq 24 -and $reply.servers[0].id -eq '00000000-0000-0000-0037-000000000004')
 }
-Write-Host 'server lock and deletion'
+Write-Host 'mod protection and deletion'
 & {
   $Data = Join-Path $tmp 'locked-server-lists'
   $Addons = Join-Path $Data 'addons'
@@ -1393,6 +1394,10 @@ Write-Host 'server lock and deletion'
   $protected = 'ABCDEF0123456789'
   $exclusive = 'AAAABBBBCCCCDDDD'
   $unrelated = 'EEEEFFFF00001111'
+  $individual = '6666777788889999'
+  $presetMod = '9999AAAABBBBCCCC'
+  $dependency = '1111222233334444'
+  $queueOnly = 'ABCD111122223333'
   $lockedId = '11111111-1111-1111-1111-111111111111'
   $deleteId = '22222222-2222-2222-2222-222222222222'
   $savedList = $script:serverList
@@ -1403,7 +1408,7 @@ Write-Host 'server lock and deletion'
     function Get-DS { param([switch]$Fresh) ,@() }
     function Stop-DS {}
     function Get-StartNote {}
-    foreach ($id in $protected,$exclusive,$unrelated) {
+    foreach ($id in $protected,$exclusive,$unrelated,$individual,$presetMod,$dependency) {
       $null = [IO.Directory]::CreateDirectory((Join-Path $Addons "Mod_$id"))
     }
     Save-TrackedServers @(
@@ -1418,18 +1423,68 @@ Write-Host 'server lock and deletion'
     $null = Set-ServerModListLock $lockedId $true
     Check 'the server lock survives a disk read' ([bool]((Read-TrackedServers | Where-Object id -eq $lockedId).modListLocked))
     $blocked = $false
-    try { $null = Remove-ServerModList $lockedId } catch { $blocked = $_.Exception.Message -match 'Unlock' }
+    try { $null = Remove-UnprotectedMods $lockedId } catch { $blocked = $_.Exception.Message -match 'Unlock' }
     Check 'a locked server cannot be deleted directly' $blocked
-    $null = Remove-ServerModList $deleteId
+    $null = Set-IndividualModLock $individual.ToLowerInvariant() $true
+    $presetId = 'abcdef0123456789abcdef0123456789'
+    Save-Json @{ presets = @(@{ id = $presetId; name = 'Protected preset'; revision = '0'; folder = ''; workshop = @();
+      mods = @(@{ id = $presetMod; name = 'Root'; known = $true; dependencies = @($dependency) }) }) } (Join-Path $Data 'custom-presets.json') 8
+    $preset = (Invoke-CustomPreset @{ id = $presetId; revision = '0'; action = 'lock'; locked = 'true' }).preset
+    Check 'locking a preset stores the effective list, including dependencies' ($preset.locked -and $dependency -in (Get-PresetStore).presets[0].lockedModIds)
+    $blocked = $false
+    try { $null = Invoke-CustomPreset @{ id = $presetId; revision = $preset.revision; action = 'delete' } }
+    catch { $blocked = $_.Exception.Message -match 'Unlock' }
+    Check 'a locked preset cannot be deleted directly' $blocked
+    $rows = @(Read-TrackedServers)
+    $toDelete = $rows | Where-Object id -eq $deleteId
+    $toDelete.mods += @(@{ id = $individual }, @{ id = $presetMod }, @{ id = $dependency })
+    Save-TrackedServers $rows
+    $null = Remove-UnprotectedMods $deleteId
     Check 'deletion keeps a shared locked mod and an unrelated mod on disk' (
       [IO.Directory]::Exists((Join-Path $Addons "Mod_$protected")) -and
       [IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")) -and
-      ![IO.Directory]::Exists((Join-Path $Addons "Mod_$exclusive")))
+      ![IO.Directory]::Exists((Join-Path $Addons "Mod_$exclusive")) -and
+      @(Get-AddonDirectories $Addons).Count -eq 5)
     Check 'deletion removes only the unprotected mod from the queue and untracks the deleted list' (
       ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$unrelated" -and @(Read-TrackedServers).id -eq $lockedId)
+    $sizeMap = @{}
+    foreach ($id in $protected,$individual,$presetMod,$dependency) { $sizeMap[$id] = @{} }
     $null = Invoke-CancelDownloads
-    Check 'cancelling downloads keeps incomplete files protected by a locked list' (
-      [IO.Directory]::Exists((Join-Path $Addons "Mod_$protected")))
+    Check 'cancelling downloads respects all three sources of file protection' (
+      @(Get-AddonDirectories $Addons).Count -eq 4 -and ![IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")))
+    $bare = 'FEDC111122223333'
+    $null = [IO.Directory]::CreateDirectory((Join-Path $Addons $bare))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $Addons "Mod_$unrelated"))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $Addons 'unrelated-folder'))
+    Save-Json @{ game = @{ mods = @($protected,$individual,$presetMod,$dependency,$unrelated,$queueOnly | ForEach-Object { @{ modId = $_ } }) };
+      rfmmPriority = @($queueOnly,$presetMod) } $Cfg
+    $before = Get-QueueRevision
+    $link = Join-Path (Join-Path $Addons $bare) 'linked-content'
+    $linkType = if ($IsLinux) { 'SymbolicLink' } else { 'Junction' }
+    $null = New-Item -ItemType $linkType -Path $link -Target (Join-Path $Addons 'unrelated-folder')
+    $blocked = $false
+    try { $null = Remove-UnprotectedMods -All } catch { $blocked = $_.Exception.Message -match 'contains a link' }
+    Check 'a linked deletion target blocks cleanup before any files or queue entries change' (
+      $blocked -and (Get-QueueRevision) -eq $before -and [IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")))
+    if ($IsLinux) { [IO.File]::Delete($link) } else { [IO.Directory]::Delete($link) }
+    $result = Remove-UnprotectedMods -All
+    Check 'bulk deletion removes only unprotected packages and queue entries, across folder name formats' (
+      $result -match 'Removed 2 addon folders and 2 queue entries. Kept 4 protected mods' -and
+      @(Get-AddonDirectories $Addons).Count -eq 5 -and [IO.Directory]::Exists((Join-Path $Addons 'unrelated-folder')) -and
+      ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$individual,$presetMod,$dependency" -and
+      ((Get-Cfg).rfmmPriority -join ',') -eq $presetMod -and (Get-QueueRevision) -ne $before)
+    $null = Set-IndividualModLock $presetMod $true
+    $null = Invoke-CustomPreset @{ id = $presetId; revision = $preset.revision; action = 'lock'; locked = 'false' }
+    $null = Remove-UnprotectedMods -All
+    Check 'unlocking a preset releases its dependency and keeps individually locked overlapping mods' (
+      [IO.Directory]::Exists((Join-Path $Addons "Mod_$presetMod")) -and ![IO.Directory]::Exists((Join-Path $Addons "Mod_$dependency")) -and
+      ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$individual,$presetMod")
+    [IO.File]::WriteAllText((Join-Path $Data 'mod-locks.json'), '{')
+    $before = Get-QueueRevision
+    $blocked = $false
+    try { $null = Remove-UnprotectedMods -All } catch { $blocked = $_.Exception.Message -match 'mod-locks.json' }
+    Check 'an unreadable lock file blocks cleanup and preserves files and queue' (
+      $blocked -and @(Get-AddonDirectories $Addons).Count -eq 4 -and (Get-QueueRevision) -eq $before)
   } finally {
     $script:serverList = $savedList
     Remove-Item -LiteralPath $Data -Recurse -Force

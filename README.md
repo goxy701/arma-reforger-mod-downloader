@@ -30,6 +30,12 @@ The downloader counts complete installed mods by Workshop ID. Use **Check versio
 
 **Uninstall app and engine** shows the exact folder before removing a selected standalone dedicated server. Use the Steam Library for a Steam-managed server.
 
+### Protect mods from cleanup
+
+In **Library**, use **Lock mod list** on a tracked server or **Lock mod** beside an installed mod. You can also lock a mod from its Workshop details. In **Presets**, use **More → Lock preset** to protect the preset, its mods, and their dependencies. Unlock the preset to edit its mod list or delete it.
+
+In **Library → Installed mods**, choose **Delete unprotected mods** to free space in the active download folder and clear unprotected items from the queue. Any remaining lock keeps a shared mod protected, even when you delete another server’s list.
+
 ## Screenshots
 
 ![Unfiltered Arma Reforger server list with artwork, player counts, and regional latency](docs/screenshots/all-servers-v1.6.12.png)

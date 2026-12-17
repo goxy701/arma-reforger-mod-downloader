@@ -146,6 +146,10 @@ details.card:not([open]){padding-bottom:0}
 #queue li{padding-inline-start:4px}
 .queue-item,.installed-item{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .queue-item>span,.installed-item>div{min-width:0}
+.installed-item{flex-wrap:wrap}
+.mod-lock{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.library-cleanup{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.library-cleanup p{margin:0}
 #act:has(.bar),#queue:has(ol){padding-bottom:6px}
 .installed-item strong{font-weight:650;color:var(--ink)}
 @media(min-width:752px){
@@ -510,7 +514,11 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <p class="dim">Servers you opened from the downloader.</p><ul id="recentServerList"></ul></details>
 <details class="card wide"><summary><h2>Installed mods <span id="reccount" class="dim"></span></h2></summary>
  <input class="f" id="fr" type="search" aria-label="Filter installed mods" placeholder="Filter by name or mod ID" data-filter="rec">
- <ul id="rec"></ul></details>
+ <ul id="rec"></ul>
+ <div class="library-controls library-cleanup">
+  <button class="mini bad" data-action="delete-unprotected-mods" aria-describedby="cleanupScope">Delete unprotected mods…</button>
+  <p id="cleanupScope" class="dim">Applies to the active download folder and queue, including mods outside this filter.</p>
+ </div></details>
 </div></section>
 <section class="view" id="presets" aria-labelledby="presetsTitle" hidden>
  <div class="view-head"><h2 id="presetsTitle">Presets</h2><div class="preset-toolbar">
@@ -521,7 +529,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
  <p class="panel dim" id="presetsEmpty" hidden>Create a preset for your mods or start with a saved server&rsquo;s mod list.</p>
   <section class="panel preset-editor" id="presetEditor" aria-labelledby="presetEditorTitle" hidden>
    <div class="row">
-    <div class="preset-subtitle"><h3 id="presetEditorTitle" tabindex="-1"></h3><p id="presetServerSource" class="dim"></p></div>
+    <div class="preset-subtitle"><h3 id="presetEditorTitle" tabindex="-1"></h3><p id="presetServerSource" class="dim"></p><p id="presetLockStatus" class="dim" hidden>Locked preset. Its mods and dependencies are protected from cleanup.</p></div>
     <div class="controls preset-controls">
      <button data-action="preset-play" class="primary desktop-only" hidden>Play preset</button>
      <button data-action="preset-export">Save to game</button>
@@ -530,7 +538,8 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
       <button data-action="preset-launch-options">Get local launch options</button>
       <button data-action="preset-reload">Refresh installed mods</button>
       <button data-action="preset-rename">Rename preset</button>
-      <button data-action="preset-delete">Delete preset</button>
+      <button data-action="preset-lock" aria-pressed="false">Lock preset</button>
+      <button data-action="preset-delete" class="bad">Delete preset</button>
      </div></details>
     </div>
    </div>
@@ -773,8 +782,10 @@ function renderRec(recent){
   const shown=recent.filter(r=>match(r.name,FILTER.rec)||match(r.id,FILTER.rec));
   el.innerHTML=shown.length
    ?shown.map(r=>'<li class="installed-item"><div>'+actionButton(r.name||r.id,'mod-details',r.id,'text-button')+'<span class="subline">'+
-     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div>'+localVersionButton(r)+'</li>').join('')
+     esc([r.version?'v'+r.version:'',sz(r.b)].filter(Boolean).join(' · '))+'</span></div><div class="controls">'+
+     localVersionButton(r)+modLockControls(r)+'</div></li>').join('')
    :'<li class="dim">'+(recent.length?'No mods match the filter':'No mods installed yet')+'</li>';
+  updateModLockControls(el);
 }
 function renderAll(){
   if(!LAST)return;
@@ -792,9 +803,27 @@ async function loadSrv(){
   if(requestedAt!==SRVAt)return;
   if(!Array.isArray(result.servers))throw new Error('Unexpected response from the downloader.');
   SRV=result;lastKey='';
+  updateModLockControls();
   refreshTrackedRows();
  }catch{
   if(requestedAt===SRVAt&&!SRV)document.getElementById('srv').innerHTML='Could not load tracked servers. <button class="mini" data-action="reload-library">Try again</button>';
+ }
+}
+function modLockControls(mod){
+ return '<span class="mod-lock" hidden>'+actionButton('Lock mod','lock-mod',mod.id,'mini','data-name="'+escAttr(mod.name||mod.id)+'"')+
+  '<span data-list-protection class="dim" hidden>Protected by a locked server list or preset</span></span>';
+}
+function updateModLockControls(root=document){
+ if(!SRV)return;
+ const individual=new Set(SRV.lockedMods), lists=new Set(SRV.listProtectedMods);
+ for(const button of root.querySelectorAll('[data-action="lock-mod"]')){
+  const locked=individual.has(button.dataset.id);
+  const label=locked?'Unlock mod':'Lock mod';
+  button.textContent=label;
+  button.setAttribute('aria-label',label+' '+button.dataset.name);
+  button.setAttribute('aria-pressed',String(locked));
+  button.parentElement.querySelector('[data-list-protection]').hidden=!lists.has(button.dataset.id);
+  button.parentElement.hidden=false;
  }
 }
 function renderSrv(A,B){
@@ -1346,6 +1375,7 @@ async function inspect(kind,id,{back=false,retry=false}={}){
   inspectionTitle.textContent=details.name||title;
   inspectionBody.innerHTML=(inspectionPath.length>1?'<div><button class="mini" data-action="inspect-back">Back</button></div>':'')+
    (server?renderServerDetails(details):renderWorkshopDetails(details))+'<div data-action-result role="status"></div>';
+  if(!server){updateModLockControls(inspectionBody);loadSrv();}
   const serverHistory=inspectionBody.querySelector('#activity');
   if(serverHistory)loadHistory(serverHistory);
  }catch(error){
@@ -1419,7 +1449,7 @@ function renderWorkshopDetails(mod){
    mod.deployments!=null?Number(mod.deployments).toLocaleString()+' tracked servers':'',
    mod.ratingCount>0?Math.round(Number(mod.rating)*100)+'% positive ('+Number(mod.ratingCount).toLocaleString()+')':'',
    mod.updatedAt?'Updated '+fmtDate(mod.updatedAt):'',mod.license,mod.obsolete?'Obsolete':''])+renderTags(mod.tags,20)+
-  '<div class="detail-tools"><span data-queue-state="'+escAttr(mod.id)+'">'+modAction(mod)+'</span>'+actionButton('Add to preset','preset-from-workshop',mod.id)+'<button class="mini" data-action="export-config">Copy config JSON</button></div></div></section>'+
+  '<div class="detail-tools"><span data-queue-state="'+escAttr(mod.id)+'">'+modAction(mod)+'</span>'+modLockControls(mod)+actionButton('Add to preset','preset-from-workshop',mod.id)+'<button class="mini" data-action="export-config">Copy config JSON</button></div></div></section>'+
   (mod.description||mod.summary?'<section><h3>Description</h3><p class="description" tabindex="0">'+esc(mod.description||mod.summary)+'</p></section>':'')+
   (gallery.length?'<details><summary>Screenshots ('+gallery.length+')</summary><div class="gallery">'+gallery.map((image,i)=>cover(image,'','Workshop screenshot '+(i+1))).join('')+'</div></details>':'')+
   '<details><summary>Dependencies ('+deps.length+')</summary>'+(deps.length?'<p class="dim">'+(mod.totalSize>0?'Known total including dependencies: '+sz(mod.totalSize):'Combined size is unavailable.')+'</p><ul>'+
@@ -1764,8 +1794,8 @@ async function refreshOne(id,ev){
 async function changeServerModList(action,id,button){
  const deleting=action==='delete-server-mod-list';
  if(deleting&&!await confirmAction('Delete server mod list?',
-   'This removes the server, its queued mods and its addon folders from the current download location. Mods shared with locked lists stay. Close the game and pause downloads first.',
-   'Delete mod list'))return;
+   'This removes the server and deletes its unprotected addon folders and queue entries. Individual locks and locked server lists and presets protect shared mods. Close the game and pause downloads first.',
+   'Delete mod list',true))return;
  const lock=button.getAttribute('aria-pressed')!=='true';
  button.disabled=true;
  try{
@@ -1780,6 +1810,37 @@ async function changeServerModList(action,id,button){
    else document.querySelector('#srv [data-action="lock-server-mod-list"][data-id="'+CSS.escape(id)+'"]')?.focus();
   }
  }finally{button.disabled=false;}
+}
+async function changeModLock(button){
+ if(button.getAttribute('aria-disabled')==='true')return;
+ const lock=button.getAttribute('aria-pressed')!=='true';
+ const id=button.dataset.id;
+ button.setAttribute('aria-disabled','true');
+ try{
+  const result=await post('lock-mod?'+new URLSearchParams({id,locked:lock}));
+  detailMessage(button,result);
+  if(result?.ok&&SRV){
+   SRVAt=0;
+   SRV.lockedMods=lock?[...new Set([...SRV.lockedMods,id])]:SRV.lockedMods.filter(mod=>mod!==id);
+   updateModLockControls();
+   await loadSrv();
+  }
+ }finally{button.removeAttribute('aria-disabled');}
+}
+async function deleteUnprotectedMods(button){
+ if(!await confirmAction('Delete all unprotected mods?',
+  'This permanently deletes unprotected mods from the active download folder and clears unprotected downloads from the queue. Individual locks, locked server lists, and locked presets protect your mods. Close the game and pause downloads first.',
+  'Delete unprotected mods',true))return;
+ button.disabled=true;
+ try{
+  say('Deleting unprotected mods…');
+  await post('delete-unprotected-mods');
+  SRVAt=0;
+  await loadSrv();
+ }finally{
+  button.disabled=false;
+  if(location.hash==='#library')button.focus({preventScroll:true});
+ }
 }
 async function removeSrv(id,ev){
  ev.stopPropagation();
@@ -1806,11 +1867,12 @@ async function removeQueuedMod(button){
  await post('remove-queued-mod?id='+encodeURIComponent(button.dataset.id));
  button.disabled=false;
 }
-function confirmAction(title,copy,action){
+function confirmAction(title,copy,action,destructive=false){
  const dialog=document.getElementById('confirmAction');
  document.getElementById('confirmTitle').textContent=title;
  document.getElementById('confirmCopy').textContent=copy;
  document.getElementById('confirmSubmit').textContent=action;
+ document.getElementById('confirmSubmit').classList.toggle('bad',destructive);
  dialog.returnValue='cancel';
  dialog.showModal();
  return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true}));
@@ -1849,7 +1911,11 @@ async function usePresetControls(work){
  if(focus?.isConnected&&location.hash==='#presets')focus.focus();
 }
 function presetOptions(select,first,rows,current){
- const options=rows.map(row=>new Option(row.name,row.id));
+ const options=rows.map(row=>{
+  const option=new Option(row.name,row.id);
+  if(row.locked)option.dataset.locked='true';
+  return option;
+ });
  if(first)options.unshift(new Option(first,''));
  select.replaceChildren(...options);
  select.value=rows.some(row=>row.id===current)?current:first?'':rows[0]?.id||'';
@@ -1868,9 +1934,20 @@ function renderPreset(preset){
  presetEditor.hidden=!preset;
  document.getElementById('presetLaunchOptions').hidden=true;
  if(!preset)return;
- if([...presetSelect.options].some(option=>option.value===preset.id))presetSelect.value=preset.id;
+ const option=[...presetSelect.options].find(option=>option.value===preset.id);
+ if(option){
+  presetSelect.value=preset.id;
+  if(preset.locked)option.dataset.locked='true';
+  else delete option.dataset.locked;
+ }
  document.getElementById('presetEditorTitle').textContent=preset.name;
  document.getElementById('presetServerSource').textContent=preset.serverName?'From '+preset.serverName:'';
+ document.getElementById('presetLockStatus').hidden=!preset.locked;
+ const lock=presetEditor.querySelector('[data-action="preset-lock"]');
+ lock.textContent=preset.locked?'Unlock preset':'Lock preset';
+ lock.setAttribute('aria-pressed',String(!!preset.locked));
+ presetEditor.querySelector('[data-action="preset-delete"]').hidden=!!preset.locked;
+ presetEditor.querySelector('[data-action="preset-add"]').hidden=!!preset.locked;
  const missing=preset.mods.filter(presetNeedsDownload);
  const readiness=document.getElementById('presetReadiness');
  const renamed=preset.exportedName&&preset.exportedName!==preset.name;
@@ -1887,7 +1964,7 @@ function renderPreset(preset){
   else button.disabled=disabled;
  }
  presetEditor.querySelector('[data-action="preset-queue"]').hidden=!missing.length;
- presetEditor.querySelector('[data-action="preset-sync"]').hidden=!preset.serverId;
+ presetEditor.querySelector('[data-action="preset-sync"]').hidden=!preset.serverId||!!preset.locked;
  presetEditor.querySelector('[data-action="check-preset-versions"]').hidden=!!preset.serverId||!preset.mods.length;
  renderPresetMods();
  if(presetAddDialog.open)renderPresetAdd();
@@ -1927,9 +2004,10 @@ function renderPresetMods(){
  empty.textContent=mods.length?'No mods match your search.':'Add mods to get started.';
  document.getElementById('presetMods').innerHTML=visible.map(mod=>{
   const label='Disable '+mod.name;
+  const actions=(!selectedPreset.serverId&&mod.installed?localVersionButton(mod):'')+
+   (selectedPreset.locked?'':actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"'));
   return '<li><span><strong>'+esc(mod.name)+'</strong><span class="subline" data-preset-mod-status="'+escAttr(mod.id)+'">'+esc(presetModDetails(mod))+'</span></span>'+
-   '<div class="controls">'+(!selectedPreset.serverId&&mod.installed?localVersionButton(mod):'')+
-   actionButton('Disable','preset-remove',mod.id,'mini','aria-label="'+escAttr(label)+'"')+'</div></li>';
+   (actions?'<div class="controls">'+actions+'</div>':'')+'</li>';
  }).join('');
 }
 function renderPresetAdd(){
@@ -2019,7 +2097,9 @@ async function loadPresets(){
  await usePresetControls(async()=>{
   presetMessage('Loading presets…');
   const warning=await loadPresetChoices();
-  await getPreset(presetSelect.value);
+  const editable=[...presetSelect.options].find(option=>!option.dataset.locked);
+  const current=presetSelect.selectedOptions[0];
+  await getPreset(presetShortcut?.mod&&current?.dataset.locked?editable?.value||'':presetSelect.value);
   presetMessage(warning||'',!!warning);
   loaded=true;
  });
@@ -2051,10 +2131,11 @@ function openPresetName(action,server=null,mod=''){
  presetCreate.elements.name.focus();
 }
 function openPresetAdd(mod=''){
- const chooseTarget=!!mod&&presetSelect.options.length>1;
+ const editable=[...presetSelect.options].filter(option=>!option.dataset.locked);
+ const chooseTarget=!!mod&&editable.length>1;
  document.getElementById('presetAddTarget').hidden=chooseTarget;
  document.getElementById('presetAddTargetField').hidden=!chooseTarget;
- if(chooseTarget)document.getElementById('presetAddTargetSelect').replaceChildren(...[...presetSelect.options].map(option=>option.cloneNode(true)));
+ if(chooseTarget)document.getElementById('presetAddTargetSelect').replaceChildren(...editable.map(option=>option.cloneNode(true)));
  presetAddSearch.value=mod;
  presetAddDialog.showModal();
  presetMessage('');
@@ -2091,6 +2172,11 @@ async function presetAction(action,mod){
    presetMessage('Mod list refreshed.');
    return;
   }
+  if(action==='lock'){
+   applyPresetResult(await sendPreset('lock',{locked:!selectedPreset.locked}));
+   SRVAt=0;
+   return presetMore.querySelector('summary');
+  }
   if(action==='remove'){
    const plan=await sendPreset('remove-preview',{mod});
    const copy='These mods will be disabled in this preset:\n\n'+plan.affected.map(item=>item.name).join('\n')+
@@ -2111,7 +2197,7 @@ async function presetAction(action,mod){
    return;
   }
   if(action==='delete'){
-   if(!await confirmAction('Delete preset?', 'Delete “'+selectedPreset.name+'” from the manager. Copies saved to the game can be removed in its Workshop.', 'Delete preset'))return;
+   if(!await confirmAction('Delete preset?', 'Delete “'+selectedPreset.name+'” from the manager. Copies saved to the game can be removed in its Workshop.', 'Delete preset',true))return;
    const result=await sendPreset('delete');
    renderPreset(null);
    await loadPresetChoices();
@@ -2185,7 +2271,7 @@ function queueControls(status){
 const actionLabels={start:'Starting downloads…',pause:'Pausing…','clear-queue':'Clearing queue…','resume-all':'Queueing missing server mods…',verify:'Verifying mods…','cancel-downloads':'Cancelling downloads…'};
 async function act(w){
  if(w==='clear-queue'&&!await confirmAction('Clear download queue?', 'Partial files and installed mods stay on disk.', 'Clear queue'))return;
- if(w==='cancel-downloads'&&!await confirmAction('Cancel downloads?', 'This clears the queue and deletes partial downloads. Installed mods and mods protected by locked lists stay on disk.', 'Cancel downloads'))return;
+ if(w==='cancel-downloads'&&!await confirmAction('Cancel downloads?', 'This clears the queue and deletes partial downloads. Installed mods, locked mods and mods in locked lists stay on disk.', 'Cancel downloads'))return;
  busyAction=true;
  queueControls(queueStatus);
  say(actionLabels[w]);
@@ -2320,6 +2406,8 @@ document.addEventListener('click',event=>{
   case 'remove-server': return removeSrv(id,event);
   case 'lock-server-mod-list':
   case 'delete-server-mod-list': return changeServerModList(action,id,button);
+  case 'lock-mod': return changeModLock(button);
+  case 'delete-unprotected-mods': return deleteUnprotectedMods(button);
   case 'add-server': return addSrv(id,event);
   case 'add-mod': return addMod(id,button);
   case 'show-queued-mod':
