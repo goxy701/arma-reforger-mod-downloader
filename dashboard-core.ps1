@@ -1227,8 +1227,7 @@ function Get-WorkshopVersions([string]$Id, [string]$Version) {
 }
 function Get-ModDeps([string]$Id) {
   # Include dependencies in the queue and size estimate.
-  try { @((Get-DirectoryResponse "mods/$Id/dependencies" 90).data.dependencies) }
-  catch { @() }
+  @((Get-DirectoryResponse "mods/$Id/dependencies" 90).data.dependencies)
 }
 function Get-StartNote {
   # Starting can fail (no engine installed, another server running). The queue change
@@ -1284,7 +1283,19 @@ function Invoke-AddMod([string]$Id) {
   $queued = @{}
   foreach ($m in $j.game.mods) { $queued[$m.modId] = $true }
   if ($queued.ContainsKey($Id) -or $have.ContainsKey($Id)) { return "already $(if ($have.ContainsKey($Id)) { 'installed' } else { 'queued' }) - nothing to add" }
-  $m = (Invoke-WorkshopApi -Uri "$ApiBase/mods/$Id" -Headers $ApiH -TimeoutSec 10).mod
+  $resource = "mods/$Id"
+  $now = [datetime]::UtcNow
+  $entry = $script:directoryCache[$resource]
+  if ($entry -and $entry.expires -gt $now) { $m = $entry.response.mod }
+  else {
+    # Queue can use a public item that the Workshop catalog already returned.
+    $m = $script:directoryCache.GetEnumerator() | Where-Object { $_.Key.StartsWith('mods?') -and $_.Value.expires -gt $now } |
+      ForEach-Object { $_.Value.response.data } | Where-Object { (Test-ModId $_.id) -eq $Id -and $_.name -and !$_.private } | Select-Object -First 1
+    if (!$m) {
+      try { $m = (Get-DirectoryResponse $resource 90).mod }
+      catch [TimeoutException] { $m = (Get-DirectoryResponse $resource 90).mod }
+    }
+  }
   if ((Test-ModId $m.id) -ne $Id -or !$m.name -or $m.private) {
     throw 'No public Workshop mod matches this ID. Check the ID or choose another mod.'
   }
@@ -1296,11 +1307,15 @@ function Invoke-AddMod([string]$Id) {
   $budget = (Get-Date).AddSeconds(20)
   $cap = 200
   $cut = $false
+  $depsUnavailable = $false
   while ($queue2.Count) {
     if ((Get-Date) -gt $budget -or $add.Count -ge $cap) { $cut = $true; break }
     $cur = $queue2[0]; $queue2 = @($queue2 | Select-Object -Skip 1)
     if ($cur.depth -ge 3) { continue }
-    foreach ($d in (Get-ModDeps $cur.id)) {
+    try {
+      $dependencies = if ($cur.id -eq $Id -and $m.dependencies -is [array]) { $m.dependencies } else { Get-ModDeps $cur.id }
+    } catch { $depsUnavailable = $true; continue }
+    foreach ($d in $dependencies) {
       if ($add.Count -ge $cap) { $cut = $true; break }
       if ($d.id -notmatch '^[0-9A-Fa-f]{16}$') { continue }
       $did = $d.id.ToUpper()
@@ -1317,6 +1332,7 @@ function Invoke-AddMod([string]$Id) {
   $msg = "Queued '$($m.name)'"
   if ($depNames.Count) { $msg += " and $($depNames.Count) dependencies" }
   if ($cut) { $msg += '. Dependency search reached its limit' }
+  if ($depsUnavailable) { $msg += '. Workshop could not verify all dependencies' }
   $msg + $queueChange.note
 }
 function Test-DirectoryServerId([string]$Id) {

@@ -1506,9 +1506,12 @@ function syncWorkshopActions(){
  }
 }
 async function addMod(id,button){
+ const caption=button.textContent;
  button.disabled=true;
+ button.textContent='Queueing…';
  const result=await post('add-mod?id='+encodeURIComponent(id));
  button.disabled=false;
+ button.textContent=caption;
  detailMessage(button,result);
  syncWorkshopActions();
 }

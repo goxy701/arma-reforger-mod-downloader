@@ -69,6 +69,8 @@ function Invoke-WorkshopApi {
         $request.Dispose()
       }
     }
+  } catch [OperationCanceledException] {
+    throw [TimeoutException]::new('Workshop did not respond in time. Try again.', $_.Exception)
   } finally {
     $timeout.Dispose()
   }

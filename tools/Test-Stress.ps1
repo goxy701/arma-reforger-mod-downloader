@@ -10,6 +10,7 @@ param([switch]$RunHttpSuites)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $repo 'state.ps1')
+. (Join-Path $repo 'workshop-api.ps1')
 $shell = Join-Path $PSHOME $(if ($IsLinux) { 'pwsh' } else { 'powershell.exe' })
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('rfmm-stress-' + [guid]::NewGuid().ToString('N'))
 $installRoot = Join-Path $tmp 'home'
@@ -102,7 +103,9 @@ while ($listener.IsListening) {
     $path = $ctx.Request.Url.AbsolutePath
     $body = '{"error":"not found"}'
     $query = $ctx.Request.QueryString
-    if ($path -eq '/v2/mods' -and $query['page'] -eq '2' -and $query['sort'] -eq 'largest' -and
+    if ($path -eq '/v2/test-timeout') {
+      Start-Sleep -Milliseconds 1800
+    } elseif ($path -eq '/v2/mods' -and $query['page'] -eq '2' -and $query['sort'] -eq 'largest' -and
         $query['search'] -eq 'Alpha & co' -and (($query.GetValues('tags') -join ',') -ceq 'WEAPONS,TERRAINS')) {
       $body = @{ meta = @{ totalMods = 17; totalPages = 2; currentPage = 2 }; data = @(
         @{ id = $fx.mods[0].id; name = $fx.mods[0].name; tags = @('WEAPONS','TERRAINS'); subscriberCount = 20 }
@@ -201,6 +204,16 @@ if (!$IsLinux) { $mockOptions.WindowStyle = 'Hidden' }
 $script:mock = Start-Process @mockOptions
 foreach ($i in 1..50) { if (Test-Path (Join-Path $tmp 'ready')) { break }; Start-Sleep -Milliseconds 100 }
 if (-not (Test-Path (Join-Path $tmp 'ready'))) { throw 'The mock API did not start.' }
+
+$previousTestHttp = $env:RFMM_TEST_ALLOW_HTTP
+try {
+  $env:RFMM_TEST_ALLOW_HTTP = '1'
+  $timedOut = $false
+  try { $null = Invoke-WorkshopApi "$api/test-timeout" -TimeoutSec 1 }
+  catch [TimeoutException] { $timedOut = $_.Exception.Message -match 'Workshop did not respond in time' }
+  Check 'a timed-out Workshop request returns a readable error' $timedOut
+  Check 'a canceled request does not prevent the next Workshop lookup' ((Invoke-WorkshopApi "$api/mods" -TimeoutSec 5).data.Count -eq $fixture.mods.Count)
+} finally { $env:RFMM_TEST_ALLOW_HTTP = $previousTestHttp }
 
 # --- workers -----------------------------------------------------------------------
 function Start-Worker([string]$mode, [switch]$Http) {

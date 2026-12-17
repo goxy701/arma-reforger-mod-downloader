@@ -535,6 +535,7 @@ function Reset-State {
   '{"servers":[]}' | Set-Content $ServersPath
   $script:sizeMap = @{}
   $script:serverList = @()
+  $script:directoryCache = @{}
   $script:calls = @()
   $script:haveAt = (Get-Date).AddMinutes(-10)
 }
@@ -800,6 +801,29 @@ $null = Invoke-AddMod 'ABCDEF0123456789'
 Check 'add mod queues the mod once' (@((Get-Content $Cfg -Raw | ConvertFrom-Json).game.mods).Count -eq 1)
 $again = Invoke-AddMod 'ABCDEF0123456789'
 Check 'add mod short-circuits when already queued' ($again -match 'already queued')
+
+& {
+  Reset-State
+  $id = 'ABCDEF0123456789'
+  $script:directoryCache['mods?page=1&sort=popularity'] = @{ expires = [datetime]::UtcNow.AddMinutes(1)
+    response = @{ data = @(@{ id = $id; name = 'Catalog mod'; size = 10 }) } }
+  function Invoke-WorkshopApi { throw 'The catalog result should avoid a mod detail request.' }
+  function Get-ModDeps { throw [TimeoutException]::new('Dependency request timed out.') }
+  $result = Invoke-AddMod $id
+  Check 'a listed Workshop mod queues even while dependency metadata times out' (
+    (Get-Cfg).game.mods[0].name -eq 'Catalog mod' -and $result -match 'could not verify all dependencies')
+
+  Reset-State
+  $script:modLookupAttempts = 0
+  function Invoke-WorkshopApi {
+    $script:modLookupAttempts++
+    if ($script:modLookupAttempts -eq 1) { throw [TimeoutException]::new('First request timed out.') }
+    @{ mod = @{ id = $id; name = 'Retried mod'; dependencies = @() } }
+  }
+  $null = Invoke-AddMod $id
+  Check 'an uncached Workshop lookup retries once and queues after a successful response' (
+    $script:modLookupAttempts -eq 2 -and (Get-Cfg).game.mods[0].name -eq 'Retried mod')
+}
 
 function Get-DS { param([switch]$Fresh) ,@('running engine') }
 $script:duplicateStops = 0
