@@ -193,7 +193,8 @@ function Start-DownloadEngine {
     }
   }
   if ($configPath -eq $Cfg) { Remove-Item -LiteralPath "$Cfg.priority.json" -Force -ErrorAction SilentlyContinue }
-  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}" -maxFPS 60' -f $configPath,$DsProfile,$downloadRoot
+  # Let the unattended engine exit when a downloaded mod fails to compile.
+  $arguments = '-config "{0}" -profile "{1}" -addonDownloadDir "{2}" -maxFPS 60 -noThrow' -f $configPath,$DsProfile,$downloadRoot
   if ($IsLinux) {
     Start-Process -FilePath $engine -ArgumentList $arguments -WorkingDirectory (Split-Path $engine -Parent) -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $Data 'engine-output.log') -RedirectStandardError (Join-Path $Data 'engine-error.log')
   } else {

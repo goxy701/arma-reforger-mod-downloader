@@ -398,6 +398,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px}
    <div class="view-links"><a href="#servers">Browse servers</a><a href="#discover">Browse Workshop</a></div>
   </div>
   <p id="engineHelp" class="warn engine-help" hidden>Mods will wait in the queue until you install or select a download engine.</p>
+  <p id="engineCompileError" class="warn engine-help" role="status" hidden>The download engine could not compile mod scripts in its last run. Update or disable the affected mod in Arma Reforger’s Mod Manager before launching a scenario.</p>
   <div id="failedNotice" class="notice" hidden><span id="failed" class="bad" role="status"></span><button class="mini" type="button" data-action="dismiss" data-notice="failed">Dismiss</button></div>
  <div class="download-tools">
   <section aria-labelledby="queueToolsTitle">
@@ -1608,6 +1609,7 @@ async function refreshStatus(){
     !hasQueue?'Idle':needsEngine?'Engine required':s.workshopRetry?'Workshop unavailable. Select Start to retry.':s.queueBlocked?'Paused: queued mods could not be verified':
     s.paused?'Paused':s.engineRegistered?'Checking queued mods':s.running?'Waiting for next mod':'Ready to start');
   document.getElementById('engineHelp').hidden=!needsEngine;
+  document.getElementById('engineCompileError').hidden=!s.engineCompileFailed;
    const statusLabel=document.getElementById('st');
    if(statusLabel.textContent!==status)statusLabel.textContent=status;
    statusLabel.className=s.active.length?'ok':needsEngine||s.queueBlocked?'warn':'dim';

@@ -87,11 +87,25 @@ function Get-DS([switch]$Fresh) {
 }
 function Get-Log {
   # Cache the newest console.log path for three seconds.
-  if ($script:logCache -and ((Get-Date) - $script:logCacheAt).TotalSeconds -lt 3) { return $script:logCache }
+  if ($script:logCacheAt -and ((Get-Date) - $script:logCacheAt).TotalSeconds -lt 3) { return $script:logCache }
   $script:logCache = Get-ChildItem -LiteralPath (Join-Path $DsProfile 'logs') -Recurse -Filter console.log -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
   $script:logCacheAt = Get-Date
   $script:logCache
+}
+function Test-LastEngineCompileFailure {
+  $log = Get-Log
+  if (!$log) { return $false }
+  $file = [IO.FileInfo]::new($log.FullName)
+  if (!$file.Exists) { return $false }
+  $stamp = "$($file.FullName)|$($file.LastWriteTimeUtc.Ticks)|$($file.Length)"
+  if ($stamp -ne $script:compileLogStamp) {
+    try {
+      $script:compileFailed = Select-String -LiteralPath $file.FullName -Pattern '\bSCRIPT\s+\(E\):\s*Can''t compile "[^"]+" script module!' -Quiet -ErrorAction Stop
+      $script:compileLogStamp = $stamp
+    } catch { return $false }
+  }
+  $script:compileFailed
 }
 function Get-AddonsBytes {
   # Report the measured size of the game addons folder.
@@ -806,6 +820,7 @@ function Get-Status {
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
      installedVersions = $inventory.versions; engineRegistered = [bool]$transfer.registered
      queueBlocked = $null -ne $blocked; workshopRetry = $blocked -eq 'workshop-retry'
+     engineCompileFailed = !$runningNow -and (Test-LastEngineCompileFailure)
      engineInstalled = [IO.File]::Exists((Get-CurrentEngineExecutable))
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }

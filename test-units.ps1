@@ -1063,6 +1063,15 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
 $script:fixtureComplete = $true
 $status = Get-Status
 Check 'progress resets when the last queued mod completes' ($status.totalB -eq 0 -and $status.doneB -eq 0 -and $status.pct -eq 0 -and !$status.queue.Count)
+& {
+  function Get-Log { Get-Item -LiteralPath $transferLog }
+  Set-Content -LiteralPath $transferLog "$stamp SCRIPT (E): Can't compile `"Game`" script module!"
+  $compileStatus = Get-Status
+  Check 'compile failures remain visible after the downloaded mod leaves the queue' (
+    $compileStatus.engineCompileFailed -and !$compileStatus.queue.Count)
+  Set-Content -LiteralPath $transferLog "$stamp SCRIPT (W): Obsolete function"
+  Check 'a clean engine log clears the compile warning' (!(Get-Status).engineCompileFailed)
+}
 $script:fixtureComplete = $false
 & {
   . (Join-Path $PSScriptRoot 'state.ps1')
