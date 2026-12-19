@@ -1603,7 +1603,8 @@ async function refreshStatus(){
   document.getElementById('bstart').hidden=showInstall;
   document.getElementById('installEngine').hidden=!showInstall;
   document.getElementById('settingsInstallEngine').hidden=!showInstall;
-  const status=activeTransferLabel(s,transferSample.speed)||(
+  const activeLabel=activeTransferLabel(s,transferSample.speed);
+  const status=activeLabel||(
     !hasQueue?'Idle':needsEngine?'Engine required':s.workshopRetry?'Workshop unavailable. Select Start to retry.':s.queueBlocked?'Paused: queued mods could not be verified':
     s.paused?'Paused':s.engineRegistered?'Checking queued mods':s.running?'Waiting for next mod':'Ready to start');
   document.getElementById('engineHelp').hidden=!needsEngine;
@@ -1621,7 +1622,7 @@ async function refreshStatus(){
   bar.style.setProperty('--progress',String(progress/100));
   if(totalKnown||!hasQueue)bar.parentElement.setAttribute('aria-valuenow',progress);
   else bar.parentElement.removeAttribute('aria-valuenow');
-  document.getElementById('spd').textContent=(!finishing&&speed>0)
+  document.getElementById('spd').textContent=(activeLabel!=='Finishing'&&speed>0)
    ?(useMeasured?'~':'')+sz(speed)+'/s ('+(speed*8/1e6).toLocaleString(undefined,{maximumFractionDigits:1})+' Mb/s)':'';
   document.getElementById('cnt').textContent=hasQueue&&!s.inventoryPending?(s.doneCount+' of '+resultCount(s.totalMods,'mod')+' complete'):'';
   const remaining=totalKnown&&hasQueue?Math.max(0,s.totalB-s.doneB):0;
