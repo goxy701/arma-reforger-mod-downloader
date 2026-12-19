@@ -259,6 +259,16 @@ try {
     (Test-Path -LiteralPath $unrelated) -and 'EEEEFFFF00001111' -notin (Get-Queued $trimCfg).modId -and
     (Get-Queued $trimCfg).Count -eq 2 -and !(Get-Queued $trimCfg | Where-Object version))
   Check 'automatic recovery preserves a partial in a locked server list' (Test-Path -LiteralPath $lockedPartial)
+  $temp = Join-Path $lockedPartial 'temp'
+  [void][IO.Directory]::CreateDirectory($temp)
+  [IO.File]::WriteAllText((Join-Path $temp 'chunk'), 'resume me')
+  [IO.File]::WriteAllText((Join-Path $td 'data\batch1-servers.json'), '{"servers":[]}')
+  $null = & (Join-Path $PSScriptRoot 'trim-config.ps1')
+  Check 'automatic recovery leaves cached chunks in a truncated but resumable addon' (
+    [IO.File]::ReadAllText((Join-Path $temp 'chunk')) -eq 'resume me' -and '0011223344556677' -in (Get-Queued $trimCfg).modId)
+  [IO.File]::Delete((Join-Path $temp 'chunk'))
+  [IO.Directory]::Delete($temp)
+  [IO.File]::WriteAllText((Join-Path $td 'data\batch1-servers.json'), '{"servers":[{"modListLocked":true,"mods":[{"id":"0011223344556677"}]}]}')
   $manual = & (Join-Path $PSScriptRoot 'trim-config.ps1') -RepairModId '0011223344556677'
   Check 'an explicit repair backs up a proven truncated locked package and keeps its queue entry' (
     $manual -match 'quarantined truncated package' -and !(Test-Path -LiteralPath $lockedPartial) -and
@@ -314,30 +324,28 @@ Check 'the validation cache prunes expired addon paths' (!$script:exactCache.Con
 
 Write-Host 'watchdog failure scan (resumable, no double counting)'
 $logLines = @(
-  'Addon Download started AAAABBBBCCCCDDDD',
+  'Addon Download started EEEEFFFF00001111',
   'Failed to fetch addon details',
-  'Addon Download started EEEEEEEEFFFFFFFF',
-  'Failed to fetch addon details'
+  'BACKEND (E): Addon AAAABBBBCCCCDDDD - Addon was not found on workshop.',
+  'BACKEND (E): Addon AAAABBBBCCCCDDDD - Addon was not found on workshop.'
 )
-$scan1 = Get-WorkshopFailures $logLines 0 $null
-Check 'one refusal per mod is counted' (($scan1.counts['AAAABBBBCCCCDDDD'] -eq 1) -and ($scan1.counts['EEEEEEEEFFFFFFFF'] -eq 1))
-$scan2 = Get-WorkshopFailures $logLines $scan1.next $scan1.current
-Check 're-reading the same log counts nothing twice' ($scan2.counts.Count -eq 0)
-$scan3 = Get-WorkshopFailures $logLines 1 'AAAABBBBCCCCDDDD'
-Check 'a resumed scan still attributes the pending mod' ($scan3.counts['AAAABBBBCCCCDDDD'] -eq 1)
-$startupRefusal = '13:46:32.467 BACKEND (E): Addon 59664C0CB36501CD - Addon was not found on workshop.'
-$startupLog = @($startupRefusal, $startupRefusal, 'BACKEND (E): Failed to fetch addon details from workshop API!')
-$startupScan = Get-WorkshopFailures $startupLog 0 'AAAABBBBCCCCDDDD'
-Check 'a startup refusal counts the reported ID once without blaming the previous download' (
-  $startupScan.counts.Count -eq 1 -and $startupScan.counts['59664C0CB36501CD'] -eq 1)
+$scan1 = Get-WorkshopFailures $logLines
+Check 'a generic Workshop failure never skips the previous download' (
+  $scan1.retryable -and $scan1.counts.Count -eq 1 -and $scan1.counts['AAAABBBBCCCCDDDD'] -eq 1)
 $engineLog = Join-Path $tmp 'watchdog-scan.log'
-[IO.File]::WriteAllLines($engineLog, [string[]]@($logLines[0]))
-$scan = Read-WorkshopFailureLog $engineLog 0 $null
-[IO.File]::AppendAllLines($engineLog, [string[]]@($logLines[1]))
-$next = Read-WorkshopFailureLog $engineLog $scan.offset $scan.current
-$same = Read-WorkshopFailureLog $engineLog $next.offset $next.current
+[IO.File]::WriteAllLines($engineLog, [string[]]@($logLines[0..1]))
+$scan = Read-WorkshopFailureLog $engineLog 0
+[IO.File]::AppendAllLines($engineLog, [string[]](@($logLines[2]) + (@('Other engine output') * 257) + @($logLines[3])))
+$next = Read-WorkshopFailureLog $engineLog $scan.offset
+$same = Read-WorkshopFailureLog $engineLog $next.offset
 Check 'the watchdog resumes a completed engine log at its previous byte offset' (
-  $scan.counts.Count -eq 0 -and $next.counts['AAAABBBBCCCCDDDD'] -eq 1 -and $same.counts.Count -eq 0)
+  $scan.retryable -and $scan.counts.Count -eq 0 -and $next.counts['AAAABBBBCCCCDDDD'] -eq 1 -and $same.counts.Count -eq 0)
+$stallNow = Get-Date
+$stallOld = $stallNow.AddMinutes(-6)
+$stallRoot = Join-Path $tmp 'stall-fixture'
+$stallQueue = @(@{ modId = 'AAAABBBBCCCCDDDD' })
+Check 'engine I/O prevents restarting a download with silent logs and cache' (!(Test-EngineTransferStalled $stallOld $stallOld $stallRoot $stallQueue $stallNow $stallNow))
+Check 'an engine with no recent activity is eligible for recovery' (Test-EngineTransferStalled $stallOld $stallOld $stallRoot $stallQueue $stallNow $stallOld)
 
 Write-Host 'download checksum'
 $hf = Join-Path $tmp 'hash.bin'
@@ -1005,7 +1013,7 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
   "$oldStamp BACKEND : Addon Download started ABCDEF0123456789 - Quiet mod" | Set-Content -LiteralPath $transferLog
   $script:modHigh = @{}
   $quiet = Get-Status
-  Check 'quiet transfers show the measured cache as progress' ($quiet.active[0].age -ge 45 -and $quiet.active[0].cachedB -eq 3 -and $quiet.active[0].b -eq 3 -and $quiet.active[0].fromCache)
+  Check 'cache growth refreshes quiet transfers and counts toward progress' ($quiet.active[0].age -lt 30 -and $quiet.active[0].cachedB -eq 3 -and $quiet.active[0].b -eq 3 -and $quiet.active[0].fromCache)
   Check 'the batch includes the active cache before the first engine byte report' ($quiet.doneB -eq 3 -and $quiet.pctF -eq 30)
   $packageFile = Join-Path $cacheFixture 'data002.pak'
   $allocatedFile = Join-Path $cacheFixture 'preallocated.pak'
@@ -1028,6 +1036,10 @@ Check 'old speed is withheld rather than shown as current' ($staleReport.speedB 
   $script:modHigh = @{}
   $continued = Get-Status
   Check 'next poll consumes the completed line after more than 160 unrelated entries' ($continued.active[0].b -eq 1MB -and $continued.active[0].expB -eq 4MB)
+  [IO.File]::AppendAllLines($transferLog, [string[]]@("$stamp BACKEND : Failed to fetch addon details", "$stamp BACKEND : Addon Download started ABCDEF0123456789 - Quiet mod"), $encoding)
+  $retried = Get-Status
+  Check 'a generic lookup failure and repeated start keep the active transfer and its progress' (
+    $retried.active[0].id -eq 'ABCDEF0123456789' -and $retried.active[0].reportedB -eq 1MB -and $retried.active[0].age -lt 30)
   $stoppedLog = @("$stamp BACKEND : Addon Download started ABCDEF0123456789 - Active from log",
     "$stamp BACKEND : Server registered")
   $stoppedLog | Set-Content -LiteralPath $transferLog

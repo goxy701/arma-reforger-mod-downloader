@@ -452,10 +452,15 @@ time.sleep(60)
                       const assembly = sampleTransferRate(firstRate,transfer({b:10485760,cachedB:524288}),500);
                       const changedSource = sampleTransferRate(firstRate,transfer({reportedB:10485760}),500);
                       const recorded = sampleTransferRate(changedSource,transfer({reportedB:11010048}),750);
+                      const quiet = transfer({b:10485760, cachedB:524288, expB:10485760, age:12});
+                      const stalled = transfer({b:10485760, age:31});
                       probe.speed = firstRate.speed === 2097152 && changedMod.speed === 0 &&
                                     idleRate.speed === 0 && resumedRate.speed === 2097152 &&
                                     assembly.current.get('one').bytes === 524288 &&
-                                    changedSource.speed === 0 && recorded.speed === 2097152;
+                                    changedSource.speed === 0 && recorded.speed === 2097152 &&
+                                    activeTransferLabel(quiet,0) === 'Downloading' &&
+                                    activeTransferLabel({...stalled,speedB:1048576,speedAge:12},0) === 'Downloading' &&
+                                    activeTransferLabel(stalled,0) === 'Waiting for progress';
                       const name = '<em data-rfmm-fixture>text</em> & "quotes" and ' + String.fromCodePoint(0x2028);
                       const id = 'BBBBBBBBBBBBBBBB';
                       probe.sharedPoll = tick() === tick();

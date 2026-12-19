@@ -205,9 +205,9 @@ function Get-EngineProcesses {
   Get-Process -Name $name -ErrorAction SilentlyContinue
 }
 
-function Test-EngineTransferStalled([datetime]$StartedAt, [datetime]$LogWrite, [string]$Addons, $Queued, [datetime]$Now) {
+function Test-EngineTransferStalled([datetime]$StartedAt, [datetime]$LogWrite, [string]$Addons, $Queued, [datetime]$Now, [datetime]$LastProcessIO) {
   $cutoff = $Now.ToUniversalTime().AddMinutes(-5)
-  if ($StartedAt.ToUniversalTime() -ge $cutoff -or $LogWrite.ToUniversalTime() -ge $cutoff) { return $false }
+  if ($StartedAt.ToUniversalTime() -ge $cutoff -or $LogWrite.ToUniversalTime() -ge $cutoff -or $LastProcessIO.ToUniversalTime() -ge $cutoff) { return $false }
   $ids = @{}
   foreach ($mod in $Queued) {
     $id = Test-ModId $mod.modId
@@ -217,7 +217,7 @@ function Test-EngineTransferStalled([datetime]$StartedAt, [datetime]$LogWrite, [
   if (!$root.Exists) { return $true }
   try {
     foreach ($directory in $root.EnumerateDirectories()) {
-      $match = [regex]::Match($directory.Name, '_([0-9A-Fa-f]{16})$')
+      $match = [regex]::Match($directory.Name, '(?:^|_)([0-9A-Fa-f]{16})$')
       if (!$match.Success -or !$ids.ContainsKey($match.Groups[1].Value)) { continue }
       foreach ($file in $directory.EnumerateFiles()) {
         if ($file.Length -gt 0 -and $file.LastWriteTimeUtc -ge $cutoff) { return $false }
@@ -264,7 +264,7 @@ function Test-EngineCommandLine([string]$CommandLine, [string]$ConfigPath) {
   Test-EngineConfigArgument $tokens $ConfigPath
 }
 
-function Get-OwnEngine([string]$ConfigPath) {
+function Get-OwnEngine([string]$ConfigPath, [switch]$IncludeTransferBytes) {
   # Identify the engine by its full config path. An empty array means no match. $null means the query failed.
   if (-not $ConfigPath) { return $null }
   if ($IsLinux) {
@@ -275,6 +275,14 @@ function Get-OwnEngine([string]$ConfigPath) {
       catch { return $null }
       if ($argsOnDisk.Length -gt 1 -and [IO.Path]::GetFileName($argsOnDisk[0]) -ceq 'ArmaReforgerServer' -and
           ((Test-EngineConfigArgument $argsOnDisk $ConfigPath) -or (Test-EngineConfigArgument $argsOnDisk "$ConfigPath.priority.json"))) {
+        if ($IncludeTransferBytes) {
+          try {
+            $io = [IO.File]::ReadAllText("/proc/$($process.Id)/io")
+            if ($io -match '\Archar:\s*(\d+)\s+wchar:\s*(\d+)') {
+              $process | Add-Member -NotePropertyName TransferBytes -NotePropertyValue ([long]$Matches[1] + [long]$Matches[2])
+            }
+          } catch [IO.IOException], [UnauthorizedAccessException] { }
+        }
         $process
       }
     })
@@ -287,7 +295,14 @@ function Get-OwnEngine([string]$ConfigPath) {
         -OperationTimeoutSec 5 -ErrorAction Stop |
         Where-Object { $_.CommandLine -and ((Test-EngineCommandLine $_.CommandLine $ConfigPath) -or
           (Test-EngineCommandLine $_.CommandLine "$ConfigPath.priority.json")) } |
-        ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+        ForEach-Object {
+          $process = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+          if (!$process) { return }
+          if ($IncludeTransferBytes -and $null -ne $_.ReadTransferCount -and $null -ne $_.WriteTransferCount) {
+            $process | Add-Member -NotePropertyName TransferBytes -NotePropertyValue ([long]$_.ReadTransferCount + [long]$_.WriteTransferCount)
+          }
+          $process
+        })
       return ,$found   # the comma keeps an empty result an array, not $null
     } catch {
       if ($attempt -eq 2) { return $null }
@@ -502,33 +517,28 @@ function Test-Sha256([string]$Path, [string]$Expected) {
   (Get-FileHash $Path -Algorithm SHA256).Hash.ToLower() -eq $m.Groups[1].Value.ToLower()
 }
 
-function Get-WorkshopFailures($Lines, [int]$From = 0, $Current = $null) {
-  # Resume at the saved log offset and pair each Workshop refusal with the last mod that started.
-  $all = @($Lines)
+function Get-WorkshopFailures($Lines) {
+  # Only the explicit missing-addon message identifies a mod that can be skipped.
   $counts = @{}
-  for ($i = $From; $i -lt $all.Count; $i++) {
-    $ln = $all[$i]
+  $retryable = $false
+  foreach ($ln in $Lines) {
     if ($ln -match '\bAddon ([0-9A-F]{16}) - Addon was not found on workshop\b') {
       # Startup can fail before any download begins. The engine identifies the rejected ID itself.
       $id = $Matches[1].ToUpperInvariant()
       if (!$counts.ContainsKey($id)) { $counts[$id] = 1 }
-      $Current = $null
       continue
     }
-    if ($ln -match 'Addon Download started ([0-9A-F]{16})') { $Current = $Matches[1]; continue }
-    if ($Current -and $ln -match 'Failed to fetch addon details') {
-      if ($counts.ContainsKey($Current)) { $counts[$Current]++ } else { $counts[$Current] = 1 }
-      $Current = $null
-    }
+    if ($ln -match 'Failed to fetch addon details') { $retryable = $true }
   }
-  @{ counts = $counts; current = $Current; next = $all.Count }
+  @{ counts = $counts; retryable = $retryable }
 }
 
-function Read-WorkshopFailureLog([string]$Path, [long]$Offset, $Current) {
+function Read-WorkshopFailureLog([string]$Path, [long]$Offset) {
   $counts = @{}
+  $retryable = $false
   $stream = [IO.File]::Open($Path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
   try {
-    if ($Offset -gt $stream.Length) { $Offset = 0; $Current = $null }
+    if ($Offset -gt $stream.Length) { $Offset = 0 }
     $stream.Position = $Offset
     $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
     try {
@@ -537,11 +547,11 @@ function Read-WorkshopFailureLog([string]$Path, [long]$Offset, $Current) {
       while (!$reader.EndOfStream) {
         $lines.Clear()
         while ($lines.Count -lt 256 -and $null -ne ($line = $reader.ReadLine())) { $lines.Add($line) }
-        $scan = Get-WorkshopFailures $lines -Current $Current
-        $Current = $scan.current
-        foreach ($id in $scan.counts.Keys) { $counts[$id] += $scan.counts[$id] }
+        $scan = Get-WorkshopFailures $lines
+        foreach ($id in $scan.counts.Keys) { $counts[$id] = 1 }
+        $retryable = $retryable -or $scan.retryable
       }
-      @{ counts = $counts; current = $Current; offset = $stream.Position }
+      @{ counts = $counts; retryable = $retryable; offset = $stream.Position }
     } finally { $reader.Dispose() }
   } finally { $stream.Dispose() }
 }

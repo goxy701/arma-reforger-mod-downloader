@@ -228,15 +228,9 @@ function Get-TransferSnapshot($Log, [datetime]$Now, [datetime]$StartedAt) {
             $cached.registered = $true
             continue
           }
-          if ($body.StartsWith('Failed to fetch addon details') -and $cached.current) {
-            $cached.mods.Remove($cached.current.name)
-            $cached.candidates.Remove($cached.current.id)
-            $cached.current = $null
-            $cached.speedAt = $null
-            continue
-          }
           $start = [regex]::Match($body, '^Addon Download started ([a-fA-F0-9]{16}) - (.+)$')
           if ($start.Success -and (!$cached.current -or $at -ge $cached.current.at)) {
+            if ($cached.current.id -eq $start.Groups[1].Value) { continue }
             if ($cached.current) { $cached.current.until = $at.AddSeconds(15) }
             $cached.speedAt = $null
             $cached.mods.Remove($start.Groups[2].Value.Trim())
@@ -673,6 +667,7 @@ function Get-Status {
         $credited[$id] = [double]$report.b
         if (!$transfer.current -and ($now - $report.at).TotalSeconds -le 35) {
           $active[$report.name] = @{ id = $id; name = $report.name; b = $report.b; reportedB = $report.b; expB = $report.expB
+            age = [Math]::Max(0, ($now - $report.at).TotalSeconds)
             pct = if ($report.expB) { [Math]::Round(100 * $report.b / $report.expB, 1) } else { 0 } }
         }
       }
@@ -689,6 +684,7 @@ function Get-Status {
       if ($report -and !$active.ContainsKey($report.name) -and
           ($now - $report.at).TotalSeconds -le 35 -and !$inventory.installed.ContainsKey($entry.Key)) {
         $active[$report.name] = @{ id = $entry.Key; name = $report.name; b = $report.b; reportedB = $report.b; expB = $report.expB
+          age = [Math]::Max(0, ($now - $report.at).TotalSeconds)
           pct = if ($report.expB) { [Math]::Round(100 * $report.b / $report.expB, 1) } else { 0 } }
       }
     }
@@ -712,15 +708,6 @@ function Get-Status {
         $path = Get-AddonDirectories $Addons "*_$id" | Select-Object -First 1 -ExpandProperty FullName
       }
       $row.cachedB = Get-TransferCacheBytes $path
-      if ($null -ne $row.cachedB) {
-        if ($script:cacheTransferId -ne $id -or $script:cacheTransferRun -ne $script:transferLogRun) {
-          $script:cacheGrowthAt = $null
-        } elseif ($row.cachedB -gt $script:lastCacheBytes) { $script:cacheGrowthAt = $now }
-        $script:cacheTransferId = $id
-        $script:cacheTransferRun = $script:transferLogRun
-        $script:lastCacheBytes = $row.cachedB
-        $row.cacheGrowing = $script:cacheGrowthAt -and ($now - $script:cacheGrowthAt).TotalSeconds -lt 2
-      }
       $last = if ($latest) { $latest.at } else { $transfer.current.at }
       $row.age = [Math]::Max(0.0, [Math]::Floor(($now - $last).TotalSeconds))
       # Use cache bytes when they exceed the engine's latest report.
@@ -743,6 +730,13 @@ function Get-Status {
       if ($null -ne $outputBytes -and ($null -eq $localBytes -or $outputBytes -gt $localBytes)) {
         $localBytes = $outputBytes
       }
+      if ($script:cacheTransferId -ne $id -or $script:cacheTransferRun -ne $script:transferLogRun) {
+        $script:cacheGrowthAt = $null
+      } elseif ($localBytes -gt $script:lastCacheBytes) { $script:cacheGrowthAt = $now }
+      $script:cacheTransferId = $id
+      $script:cacheTransferRun = $script:transferLogRun
+      $script:lastCacheBytes = $localBytes
+      if ($script:cacheGrowthAt) { $row.age = [Math]::Min($row.age, ($now - $script:cacheGrowthAt).TotalSeconds) }
       $bytes = Resolve-TransferBytes $(if ($latest) { $latest.b } else { $null }) $localBytes $expected
       if ($bytes) { $row.b = $bytes.b; $row.pct = $bytes.pct; $row.fromCache = $bytes.fromCache }
       $active[$name] = $row
@@ -801,6 +795,7 @@ function Get-Status {
   $recentRev = if ($script:fastCompleted.Count -or $hidePending -or !$inventory.recentRev) {
     Get-RecentRevision @(Get-RecentDownloads $inventory)
   } else { $inventory.recentRev }
+  $blocked = if ($queueList.Count) { Read-SharedStateText (Join-Path $Data 'queue-blocked.flag') }
   @{ running = $runningNow; paused = (Test-Path -LiteralPath (Join-Path $Data 'paused.flag'))
      speedB = $transfer.speedB; speedAge = $transfer.speedAge
      doneB = $doneBytes; totalB = $batchBytes; unknownSizes = $unknownSizes; estimatedSizes = $estimatedSizes
@@ -810,7 +805,7 @@ function Get-Status {
      addonsB = $inventory.bytes; inventoryPending = [bool]$inventory.pending
      active = @($active.Values); cl = $clIds; installedIds = $installedIds; failed = @(Get-SkippedNames)
      installedVersions = $inventory.versions; engineRegistered = [bool]$transfer.registered
-     queueBlocked = [bool]($queueList.Count -and [IO.File]::Exists((Join-Path $Data 'queue-blocked.flag')))
+     queueBlocked = $null -ne $blocked; workshopRetry = $blocked -eq 'workshop-retry'
      engineInstalled = [IO.File]::Exists((Get-CurrentEngineExecutable))
      queue = @($queueList); queueRevision = $qrev; recentRev = $recentRev; tok = $token; verify = $verify }
 }
@@ -946,6 +941,7 @@ function Get-IssueReport {
   $verify = Read-Json (Join-Path $Data 'verify.json') $null
   $engine = Get-DS
   $queueState = if ($null -eq $queue) { 'unreadable' }
+    elseif ((Read-SharedStateText (Join-Path $Data 'queue-blocked.flag')) -eq 'workshop-retry') { 'paused after Workshop lookup failures' }
     elseif (Test-Path -LiteralPath (Join-Path $Data 'queue-blocked.flag')) { 'blocked on verification' }
     elseif (Test-Path -LiteralPath (Join-Path $Data 'paused.flag')) { 'paused' }
     elseif ($engine) { 'running' } else { 'idle' }
@@ -981,6 +977,7 @@ function Get-IssueReport {
         'Retries or stalls' = 'restarted downloader|downloader inactive'
         'Engine stopped with unverified queue' = 'queued mods failed verification'
         'Workshop skips' = 'skipped after 3 Workshop errors'
+        'Workshop retries paused' = 'paused after repeated Workshop lookup failures'
         'Queue, recovery, or process query errors' = 'could not |failed:|cannot read'
       }
     }

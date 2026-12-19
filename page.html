@@ -687,7 +687,7 @@ function match(name,q){ return !q || String(name).toLowerCase().indexOf(q.toLowe
 function sampleTransferRate(previous,status,now){
  const current=new Map();
  if(status.running)for(const row of status.active||[]){
-  const cached=Number.isFinite(row.cachedB);
+  const cached=Number.isFinite(row.cachedB)&&(!Number.isFinite(row.reportedB)||row.cachedB>=row.reportedB);
   const bytes=cached?row.cachedB:row.reportedB;
   if(Number.isFinite(bytes))current.set(row.id,{bytes,cached});
  }
@@ -721,6 +721,13 @@ function sampleTransferRate(previous,status,now){
  next.observedAt=previous.observedAt;
  next.speed=now-previous.observedAt<2500?previous.speed:0;
  return next;
+}
+function activeTransferLabel(status,measuredSpeed){
+ if(!status.active.length)return '';
+ if(status.active.every(a=>a.expB>0&&a.reportedB>=a.expB))return 'Finishing';
+ if(measuredSpeed>0||(status.speedB>0&&status.speedAge<=30)||status.active.some(a=>a.b>0&&a.age<30))return 'Downloading';
+ if(status.active.every(a=>a.age>=30))return 'Waiting for progress';
+ return status.active.some(a=>a.b>0)?'Downloading':'Starting mod';
 }
 async function loadCompleted(revision){
  if(loadingCompleted||revision===RCREV)return;
@@ -1590,19 +1597,15 @@ async function refreshStatus(){
   const reported=s.running&&s.active.length&&s.speedAge<=4?Number(s.speedB)||0:0;
   const useMeasured=!reported&&transferSample.speed>0;
   const speed=reported||transferSample.speed;
-  const transferring=speed>0||s.active.some(a=>a.cacheGrowing);
-  const preparing=s.active.some(a=>!Number.isFinite(a.b)||a.b===0);
-  const finishing=s.active.length&&s.active.every(a=>a.expB>0&&a.b>=a.expB);
   const missingEngine=s.engineInstalled===false;
   const needsEngine=hasQueue&&missingEngine;
   const showInstall=desktopTransport&&missingEngine;
   document.getElementById('bstart').hidden=showInstall;
   document.getElementById('installEngine').hidden=!showInstall;
   document.getElementById('settingsInstallEngine').hidden=!showInstall;
-  const status=finishing?'Finishing':transferring?'Downloading':s.active.some(a=>a.age>=4)?'Waiting for Workshop':
-    preparing?'Starting mod':s.active.length?'Downloading':
-    !hasQueue?'Idle':needsEngine?'Engine required':s.queueBlocked?'Paused: queued mods could not be verified':
-    s.paused?'Paused':s.engineRegistered?'Checking queued mods':s.running?'Waiting for next mod':'Ready to start';
+  const status=activeTransferLabel(s,transferSample.speed)||(
+    !hasQueue?'Idle':needsEngine?'Engine required':s.workshopRetry?'Workshop unavailable. Select Start to retry.':s.queueBlocked?'Paused: queued mods could not be verified':
+    s.paused?'Paused':s.engineRegistered?'Checking queued mods':s.running?'Waiting for next mod':'Ready to start');
   document.getElementById('engineHelp').hidden=!needsEngine;
    const statusLabel=document.getElementById('st');
    if(statusLabel.textContent!==status)statusLabel.textContent=status;

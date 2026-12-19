@@ -76,7 +76,11 @@ if ($IsLinux) {
 $fail = @{}
 $scanFile = ''      # log file the failure scan is reading
 $scanAt = 0         # bytes of that file already counted
-$scanCur = $null    # mod id whose outcome is still pending
+$retryableRuns = 0
+$retryableCounted = $false
+$transferRun = ''
+$transferBytes = $null
+$lastProcessIO = [datetime]::MinValue
 # Log each of these states once per transition.
 $saidEmpty = $false
 $saidBlind = $false
@@ -107,6 +111,7 @@ try {
       if (![IO.File]::Exists((Get-CurrentEngineExecutable)) -or -not (Test-Path $Cfg)) { continue }
       if (Test-Path $PauseFlag) {
         if (-not $saidPause) { Write-Wd 'paused - not restarting anything until the queue is started again'; $saidPause = $true }
+        $retryableRuns = 0
         continue
       }
       if ($saidPause) { Write-Wd 'pause cleared - watching again'; $saidPause = $false }
@@ -117,7 +122,7 @@ try {
         continue
       }
       if ($saidUnreadable) { Write-Wd 'queue config readable again'; $saidUnreadable = $false }
-      $ds = Get-OwnEngine $Cfg
+      $ds = Get-OwnEngine $Cfg -IncludeTransferBytes
       # Log ownership errors once until the next successful query.
       if ($null -eq $ds) {
         if (-not $saidBlind) {
@@ -129,9 +134,10 @@ try {
       if ($saidBlind) { Write-Wd 'process list readable again'; $saidBlind = $false }
 
       if (-not $ds.Count) {
+        $transferRun = ''
         if ($queued.Count -eq 0) {
           # Log the empty queue once and clear refusal counts for the finished batch.
-          if (-not $saidEmpty) { Write-Wd 'queue empty - downloader done'; $saidEmpty = $true; $fail = @{} }
+          if (-not $saidEmpty) { Write-Wd 'queue empty - downloader done'; $saidEmpty = $true; $fail = @{}; $retryableRuns = 0 }
           continue
         }
         $saidEmpty = $false
@@ -140,10 +146,15 @@ try {
         $lg = Get-LatestLog
         if ($lg -and $lg.LastWriteTime -gt (Get-Date).AddMinutes(-20)) {
           $logIdentity = "$($lg.FullName)|$($lg.CreationTimeUtc.Ticks)"
-          if ($scanFile -ne $logIdentity) { $scanFile = $logIdentity; $scanAt = 0; $scanCur = $null }
-          $scan = Read-WorkshopFailureLog $lg.FullName $scanAt $scanCur
+          $newLog = $scanFile -ne $logIdentity
+          if ($newLog) { $scanFile = $logIdentity; $scanAt = 0; $retryableCounted = $false }
+          $scan = Read-WorkshopFailureLog $lg.FullName $scanAt
           $scanAt = $scan.offset
-          $scanCur = $scan.current
+          if ($scan.counts.Count) { $retryableRuns = 0 }
+          elseif ($scan.retryable -and !$retryableCounted) {
+            $retryableCounted = $true
+            $retryableRuns++
+          } elseif ($newLog -and !$scan.retryable) { $retryableRuns = 0 }
           foreach ($k in $scan.counts.Keys) {
             if ($fail.ContainsKey($k)) { $fail[$k] += $scan.counts[$k] } else { $fail[$k] = $scan.counts[$k] }
           }
@@ -194,6 +205,24 @@ try {
           if (-not $saidEmpty) { Write-Wd 'queue empty - downloader done'; $saidEmpty = $true }
           continue
         }
+        if ($retryableRuns -ge 3) {
+          $ctl = Lock-Engine 0
+          if (!$ctl) { continue }
+          try {
+            $current = Get-OwnEngine $Cfg
+            if ($null -eq $current -or @($current).Count -or (Test-Path -LiteralPath $PauseFlag)) { continue }
+            $currentQueue = Get-Queued $Cfg
+            if (!$currentQueue.Count -or ($currentQueue.modId -join ',') -ne ($queued.modId -join ',')) {
+              $retryableRuns = 0
+              continue
+            }
+            Save-AtomicText (Join-Path $Data 'queue-blocked.flag') 'workshop-retry'
+            New-Item -ItemType File -Force $PauseFlag | Out-Null
+            $retryableRuns = 0
+            Write-Wd 'paused after repeated Workshop lookup failures - queue kept'
+          } finally { Unlock-Engine $ctl }
+          continue
+        }
         if (-not (Start-EngineLocked)) { Write-Wd 'a start/stop is in progress - retrying next tick'; continue }
         Write-Wd "restarted downloader ($(@($queued).Count) mods left)"
         continue
@@ -236,17 +265,24 @@ try {
           }
         }
         $started = try { $runningEngine.StartTime } catch { $null }
+        $run = "$($runningEngine.Id)|$started"
+        if ($transferRun -ne $run -or $null -eq $runningEngine.TransferBytes -or $transferBytes -ne $runningEngine.TransferBytes) {
+          $transferRun = $run
+          $transferBytes = $runningEngine.TransferBytes
+          $lastProcessIO = Get-Date
+        }
         $lastWrite = if ($lg) { $lg.LastWriteTimeUtc } else { [datetime]::MinValue }
-        if ($started -and (Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date))) {
+        if ($started -and (Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date) $lastProcessIO)) {
           $ctl = Lock-Engine
           if ($ctl) {
             try {
-              $owners = Get-OwnEngine $Cfg
+              $owners = Get-OwnEngine $Cfg -IncludeTransferBytes
               $sameEngine = $owners | Where-Object { $_.Id -eq $runningEngine.Id }
               if (!$sameEngine -or (Test-Path -LiteralPath $PauseFlag) -or !((Get-Queued $Cfg).Count)) { continue }
               $latest = Get-LatestLog
               if ($latest) { $lastWrite = $latest.LastWriteTimeUtc }
-              if (!(Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date))) { continue }
+              if ($null -eq $sameEngine.TransferBytes -or $sameEngine.TransferBytes -ne $transferBytes -or
+                  !(Test-EngineTransferStalled $started $lastWrite $Addons $queued (Get-Date) $lastProcessIO)) { continue }
               $registered = $latest -and $latest.LastWriteTime -ge $started -and
                 (Select-String -LiteralPath $latest.FullName -Pattern '^\s*[\d:.]+\s+BACKEND\s*:\s*Server registered' -Quiet -ErrorAction SilentlyContinue)
               $sameEngine | Stop-Process -Force

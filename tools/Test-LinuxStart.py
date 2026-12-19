@@ -157,7 +157,7 @@ def test_trim_duplicates(lib, env, config, addons):
         config.write_text(original, encoding="utf-8")
 
 
-def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
+def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs, retryable=False):
     pause = request(worker, replies, f"/pause?t={token}", "POST")
     assert pause["status"] == 200, pause["body"]
     wait_for("Pause did not stop the engine before the refusal fixture", lambda: not list(fixture_engines(binary)))
@@ -175,11 +175,23 @@ def test_startup_refusal(lib, root, env, binary, worker, replies, token, logs):
                                 env=env, stdout=logs, stderr=logs)
     try:
         for attempt in range(3):
-            log = root / "serverprofile" / "logs" / f"refusal-{attempt}" / "console.log"
+            log = root / "serverprofile" / "logs" / f"refusal-{retryable}-{attempt}" / "console.log"
             log.parent.mkdir(parents=True)
-            log.write_text(f"13:46:32.467 BACKEND (E): Addon {rejected['modId']} - Addon was not found on workshop.\n"
+            detail = (f"Addon Download started {rejected['modId']} - Refused Workshop mod" if retryable else
+                      f"Addon {rejected['modId']} - Addon was not found on workshop.")
+            log.write_text(f"13:46:32.467 BACKEND : {detail}\n"
                            "13:46:32.468 BACKEND (E): Failed to fetch addon details from workshop API!\n", encoding="utf-8")
             os.kill(pid, signal.SIGTERM)
+            if retryable and attempt == 2:
+                wait_for("Watchdog did not pause after repeated transient Workshop errors", (data / "paused.flag").exists)
+                status = json.loads(request(worker, replies, "/status")["body"])
+                assert status["workshopRetry"] and not status["running"], status
+                assert json.loads(config.read_text(encoding="utf-8-sig"))["game"]["mods"] == [rejected, good]
+                assert not (data / "skipped.json").exists()
+                resumed = request(worker, replies, f"/start?t={token}", "POST")
+                assert resumed["status"] == 200 and not (data / "queue-blocked.flag").exists(), resumed
+                print("PASS Transient failures pause and retain every queued mod. Start can retry.")
+                return
             pid = wait_for("Watchdog did not restart after a Workshop refusal",
                            lambda: next((candidate for candidate in fixture_engines(binary) if candidate != pid), None))
         batch = json.loads(config.read_text(encoding="utf-8-sig"))
@@ -319,6 +331,7 @@ def run(lib, root):
 
             stop(watchdog)
             watchdog = None
+            test_startup_refusal(lib, root, env, binary, worker, replies, token, logs, retryable=True)
             test_startup_refusal(lib, root, env, binary, worker, replies, token, logs)
             test_priority_queue(lib, root, env, binary, worker, replies, token, logs)
             pause = request(worker, replies, f"/pause?t={token}", "POST")

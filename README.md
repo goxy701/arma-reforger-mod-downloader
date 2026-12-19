@@ -1,3 +1,5 @@
+**🚨🚨 Before submitting a report, use the app’s Report issue button to include the diagnostic details. 🚨🚨**
+
 # Arma Reforger Mod Downloader
 
 Browse Reforger servers and Workshop mods, then download the mods you need before joining.
