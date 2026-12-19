@@ -595,8 +595,7 @@ if ($gameNow) {
   $null = Ask $main "/verify?t=$tok" 'POST'
   $afterVersion = (Ask $read '/status').json.verify
   Check 'Verify counts an installed mod even with an old pin in the saved queue' (
-    $afterVersion.ok -eq $beforeVersion.ok -and $afterVersion.pending -eq $beforeVersion.pending -and
-    $afterVersion.partial -eq $beforeVersion.partial)
+    $afterVersion.ok -eq $beforeVersion.ok -and $afterVersion.partial -eq $beforeVersion.partial)
   $migrated = Ask $main "/start?t=$tok" 'POST'
   Check 'starting a legacy queue skips the installed ID and does not start a download' (
     (ReplyText $migrated) -match 'queue is empty' -and @(QueueIds).Count -eq 0)

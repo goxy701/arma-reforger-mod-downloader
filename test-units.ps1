@@ -1313,11 +1313,13 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
     $Data = Join-Path $tmp 'verify-library'
     [void][IO.Directory]::CreateDirectory($Data)
     $Cfg = Join-Path $Data 'batch1-serverconfig.json'
-    $sizeMap = @{ 'EEEEFFFF00001111' = @{ bytes = 23 }; '2222222222222222' = @{ bytes = 19 } }
+    $sizeMap = @{ 'EEEEFFFF00001111' = @{ bytes = 23 }; '2222222222222222' = @{ bytes = 19 }; '3333333333333333' = @{ bytes = 100 } }
     function Get-DS { $null }
     $null = Invoke-Verify
     $verified = Read-Json (Join-Path $Data 'verify.json') $null
     Check 'Verify uses complete alternate and default-folder copies from the Library' ($verified.ok -eq 2 -and $verified.partial -eq 0)
+    Check 'Verify ignores historical Workshop entries with no local files' (
+      $verified.ok -eq 2 -and $verified.partial -eq 0 -and !@($verified.suspects).Count -and !$verified.PSObject.Properties['pending'])
     $Exe = Join-Path $Data 'fixture-engine'
     $UserAgent = 'arma-reforger-mod-downloader/1.0.0'
     $private = 'FixtureSecret_8b14719f'

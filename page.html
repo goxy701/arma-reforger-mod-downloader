@@ -1654,7 +1654,7 @@ async function refreshStatus(){
   if(s.verify&&verifyAt!==(s.verify.id||s.verify.at)){const x=s.verify;
    verifyAt=x.id||x.at;
    document.getElementById('vresNotice').hidden=false;
-   let t='<div id="verifySummary"><b>Verify '+esc(x.at)+'</b> · <span class="ok">'+esc(x.ok)+' complete</span> · '+esc(x.partial)+' partial · '+esc(x.pending)+' pending</div>';
+   let t='<div id="verifySummary"><b>Verify '+esc(x.at)+'</b> · <span class="ok">'+esc(x.ok)+' complete</span> · '+esc(x.partial)+' partial</div>';
    if(x.suspects&&x.suspects.length){t+='<br><span class="bad">Incomplete downloads</span><ul>'+
      x.suspects.map(z=>'<li>'+esc(z.name)+(z.truncated
        ?' · Package file is '+sz(z.truncated.actual)+' of '+sz(z.truncated.expected)+

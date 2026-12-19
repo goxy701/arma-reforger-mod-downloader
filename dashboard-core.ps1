@@ -876,7 +876,7 @@ function Invoke-Verify {
   }
   $installed = @{}
   foreach ($entry in (Get-RecentDownloads $inventory)) { $installed[$entry.id] = $true }
-  $ok = 0; $partial = 0; $pending = 0; $suspects = @()
+  $ok = 0; $partial = 0; $suspects = @()
   foreach ($id in $sizeMap.Keys) {
     $sm = $sizeMap[$id]; $exp = [double]$sm.bytes
     $d = $inventory.dirs[$id]
@@ -884,17 +884,17 @@ function Invoke-Verify {
       $ok++
       continue
     }
-    if (!$d) { $pending++; continue }
+    if (!$d) { continue }
     $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path }
-    if ($queued.ContainsKey($id) -and !$truncated) { $pending++; continue }
+    if ($queued.ContainsKey($id) -and !$truncated) { continue }
     $partial++
     $suspects += @{ id = $id; name = $d.name; expB = $exp; actB = [double]$d.bytes; truncated = $truncated }
   }
   $script:verify = @{ id = [guid]::NewGuid().ToString('N'); at = (Get-Date -f 'HH:mm:ss'); ok = $ok; partial = $partial
-                      pending = $pending; suspects = $suspects }
+                      suspects = $suspects }
   # the status reply may come from another worker process: keep the result on disk
   Save-Json $script:verify (Join-Path $Data 'verify.json') 5
-  "verify: $ok ok, $partial partial, $pending pending, $($suspects.Count) suspects"
+  "verify: $ok complete, $partial partial"
 }
 function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
   $Id = Test-ModId $Id
@@ -956,7 +956,7 @@ function Get-IssueReport {
     "Addons: directory available $([IO.Directory]::Exists($Addons)); custom location $([bool]$env:RFMM_DOWNLOAD_ROOT)",
     "Library: validated mods $($inventory.recent.Count); scan pending $([bool]$inventory.pending); tracked servers $($serverList.Count)"
   )
-  if ($verify) { $lines += "Last Verify: $([int]$verify.ok) complete, $([int]$verify.partial) partial, $([int]$verify.pending) pending" }
+  if ($verify) { $lines += "Last Verify: $([int]$verify.ok) complete, $([int]$verify.partial) partial" }
   $checks = [ordered]@{
     'Engine' = @{
       path = (Get-Log).FullName
