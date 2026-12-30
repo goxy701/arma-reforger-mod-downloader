@@ -112,7 +112,7 @@ while ($listener.IsListening) {
       $ctx.Response.StatusCode = 503
       $body = '{"error":{"code":"UNAVAILABLE"}}'
     } elseif ($path -eq '/v2/mods' -and $query['search'] -eq 'catalog-only fixture') {
-      $body = '{"meta":{"totalMods":1,"totalPages":1},"data":[{"id":"ABABABABABABA002","name":"Catalog-only addon"}]}'
+      $body = '{"meta":{"totalMods":1,"totalPages":1},"data":[{"id":"ABABABABABABA002","name":"Catalog-only addon","size":16384}]}'
     } elseif ($path -eq '/v2/mods/ABABABABABABA002') {
       $ctx.Response.StatusCode = 503
       $body = '{"error":{"code":"UNAVAILABLE"}}'
@@ -502,6 +502,10 @@ $copied = (Ask $main "$edit&action=add&mod=$listedId&revision=$($destination.rev
 Check 'the preset picker uses the listed revision and queues a catalog item during a detail outage' (
   $listedId -in $copied.mods.id -and $listedId -in (QueueIds) -and
   (Ask $main "$edit&action=add&mod=$listedId&revision=$($destination.revision)" 'POST').json.error -match 'preset changed')
+$trackedSizes = Read-Json (Join-Path $data 'batch1-sizes.json') $null
+Check 'preset downloads carry the catalog size into the queue and verification history' (
+  ((Cfg).game.mods | Where-Object modId -eq $listedId).size -eq 16384 -and
+  $trackedSizes.mods.$listedId.bytes -eq 16384 -and $trackedSizes.mods.$listedId.name -eq 'Catalog-only addon')
 $fixture.serverVersion.AAAAAAAAAAAAAAA2 = '1.0.1'
 Save-Json $fixture (Join-Path $tmp 'fixture.json') 6
 $presetSync = (Ask $main "$edit&action=sync-preview" 'POST').json

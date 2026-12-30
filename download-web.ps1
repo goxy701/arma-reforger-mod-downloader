@@ -348,7 +348,7 @@ function Invoke-DashboardRequest($ctx) {
           $s = $_
           $mods = @(foreach ($mod in $s.mods) {
             $id = Test-ModId $mod.id
-            if (!$id) { continue }
+            if (!$id -or $id -in $script:builtInAddonIds) { continue }
             $installed = $have.ContainsKey($id)
             @{ id = $id; name = $mod.name; version = $mod.version; e = $mod.e; onDisk = $installed; have = $installed }
           })
@@ -371,7 +371,7 @@ function Invoke-DashboardRequest($ctx) {
         $have = Get-UiHaveIds
         $rows = @(foreach ($mod in $s.mods) {
           $id = Test-ModId $mod.id
-          if (!$id) { continue }
+          if (!$id -or $id -in $script:builtInAddonIds) { continue }
           $exp = if ($mod.size -gt 0) { [double]$mod.size }
                  elseif ($sizeMap.ContainsKey($id)) { [double]$sizeMap[$id].bytes } else { 0 }
           $installed = $have.ContainsKey($id)
@@ -473,8 +473,13 @@ function Invoke-DashboardRequest($ctx) {
         $msg = if ($path -eq '/lock-mod') { Set-IndividualModLock $id ($locked -eq 'true') }
           else { Set-ServerModListLock $id ($locked -eq 'true') }
       }
-      '/delete-server-mod-list' { $msg = Remove-UnprotectedMods $ctx.Request.QueryString['id'] }
-      '/delete-unprotected-mods' { $msg = Remove-UnprotectedMods -All }
+      { $_ -in '/delete-server-mod-list','/delete-unprotected-mods' } {
+        $query = $ctx.Request.QueryString
+        $preview = $query['preview'] -eq '1'
+        $result = Remove-UnprotectedMods $query['id'] -All:($path -eq '/delete-unprotected-mods') -Preview:$preview -Key $query['key']
+        if ($preview) { Write-DirectoryJson $ctx.Response $result }
+        else { $msg = $result }
+      }
       '/remove-server'   { $msg = Invoke-RemoveServer  $ctx.Request.QueryString['id']; Write-Host "[$(Get-Date -f HH:mm:ss)] $msg" -ForegroundColor Yellow }
       default   {
         $ctx.Response.StatusCode = 404

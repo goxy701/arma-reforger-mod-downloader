@@ -662,7 +662,7 @@ time.sleep(60)
                         track.click();
                         await waitFor('#inspection [data-action-result]', 'is in the list');
                         document.getElementById('inspection').close();
-                        await waitFor('#bs [data-tracked-server="' + trackId + '"]:not([hidden])', 'Tracked');
+                        await waitFor('#bs [data-tracked-server="' + trackId + '"]:not([hidden])', 'In Library');
                         await post('remove-server?id=' + trackId);
                         SRVAt=0;await loadSrv();refreshTrackedRows();
                         server = await waitFor('#bs [data-id="' + serverId + '"]');
@@ -748,7 +748,9 @@ time.sleep(60)
                         document.querySelector('#srv [data-action="server-details"]').click();
                         await waitFor('#historyPlot canvas');
                         document.getElementById('inspection').close();
-                        tracked.querySelector('[data-action="lock-server-mod-list"]').click();
+                        const manage=await waitFor('#srv .library-management');
+                        manage.open=true;
+                        manage.querySelector('[data-action="lock-server-mod-list"]').click();
                         const unlock=await waitFor('#srv [data-action="lock-server-mod-list"][aria-pressed="true"]', 'Unlock mod list');
                         if(unlock.closest('details').querySelector('[data-action="delete-server-mod-list"]')) throw new Error('Locked server shows delete action.');
                         unlock.click();
@@ -756,7 +758,7 @@ time.sleep(60)
                         deleteList.click();
                         await waitFor('#confirmAction[open] #confirmTitle','Delete server mod list?');
                         document.querySelector('#confirmAction [value="cancel"]').click();
-                        deleteList.closest('details').querySelector('[data-action="preset-from-server"]').click();
+                        deleteList.closest('[data-server]').querySelector('[data-action="preset-from-server"]').click();
                         await waitFor('#presetNameDialog[open] #presetCreate select[name="server"] option[value="' + serverId + '"]');
                         const create=document.getElementById('presetCreate');
                         for(let attempt=0; attempt<80 && create.querySelector('button').disabled; attempt++){
@@ -806,7 +808,7 @@ time.sleep(60)
                         if(document.querySelector('[data-action="preset-export"]').disabled || document.querySelector('[data-action="preset-play"]').disabled) {
                           throw new Error('An installed preset mod should allow Play and Save to game.');
                         }
-                        (await waitFor('#presetEditor[aria-busy="false"] #presetMods button')).click();
+                        (await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-action="preset-remove"]')).click();
                         await waitFor('#presetStatus','Disabled 1 mod');
                         if(document.getElementById('confirmAction').open) throw new Error('Disabling one mod should apply directly.');
                         await waitFor('#presetEmpty:not([hidden])','Add mods to get started');
@@ -841,14 +843,13 @@ time.sleep(60)
                         }
                         document.getElementById('workshopPresetBack').click();
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="BBBBBBBBBBBBBBBB"]');
-                        document.querySelector('#presetMore summary').click();
-                        (await waitFor('#presetMore[open] [data-action="preset-add-installed"]')).click();
+                        (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add-installed"]:enabled')).click();
                         await waitFor('#presetAddDialog[open] #presetAddList li','Radio Patch');
                         search('presetAddSearch','radio patch');
                         (await waitFor('#presetAddList [data-action="preset-enable"]')).click();
                         await waitFor('#presetMods [data-id="AAAAAAAAAAAAAAAA"]');
                         (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();
-                        (await waitFor('#presetMods [data-id="BBBBBBBBBBBBBBBB"]')).click();
+                        (await waitFor('#presetMods [data-action="preset-remove"][data-id="BBBBBBBBBBBBBBBB"]')).click();
                         await waitFor('#confirmAction[open] #confirmCopy','Radio Patch');
                         document.querySelector('#confirmAction [value="cancel"]').click();
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="AAAAAAAAAAAAAAAA"]');
@@ -884,8 +885,7 @@ time.sleep(60)
                         presetSelect.value=localPresetId;
                         presetSelect.dispatchEvent(new Event('change',{bubbles:true}));
                         await waitFor('#presetEditor[aria-busy="false"] #presetMods [data-id="BBBBBBBBBBBBBBBB"]');
-                        document.querySelector('#presetMore summary').click();
-                        (await waitFor('#presetMore[open] [data-action="preset-add-installed"]')).click();
+                        (await waitFor('#presetEditor[aria-busy="false"] [data-action="preset-add-installed"]:enabled')).click();
                         search('presetAddSearch','radio patch');
                         (await waitFor('#presetAddList [data-action="preset-enable"][data-id="AAAAAAAAAAAAAAAA"]:enabled')).click();
                         (await waitFor('#presetAddDialog[open] [data-action="preset-close"]:enabled')).click();

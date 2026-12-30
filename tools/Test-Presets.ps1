@@ -126,12 +126,21 @@ GameUserSettings {
   foreach ($directory in $loose,$keep,$protectedCopy) { [void][IO.Directory]::CreateDirectory($directory) }
   Write-Addon $addons 'Local mod without an ID suffix' 'ABCDEF1234567892' @()
   $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=true&t=$token" 'POST'
-  $cleanup = Ask "/delete-unprotected-mods?t=$token" 'POST'
+  $route = "/delete-unprotected-mods?t=$token"
+  $preview = (Ask "$route&preview=1" 'POST').json
+  Assert ($preview.key -and $preview.folders.Count -eq 2 -and $preview.queue.Count -eq 0 -and
+    (Test-Path -LiteralPath $loose)) 'Preview lists the folders without deleting them'
+  $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=false&t=$token" 'POST'
+  Assert ((Ask "$route&key=$($preview.key)" 'POST').json.error -match 'changed' -and
+    (Test-Path -LiteralPath $keep) -and (Test-Path -LiteralPath $loose)) 'An intervening unlock invalidates confirmation before any deletion'
+  $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=true&t=$token" 'POST'
+  $cleanup = Ask "$route&key=$($preview.key)" 'POST'
   Assert ($cleanup.status -eq 200 -and $cleanup.json.msg -match 'Removed 2 addon folders' -and
     !(Test-Path -LiteralPath $loose) -and (Test-Path -LiteralPath $keep) -and
     !(Test-Path -LiteralPath (Join-Path $addons 'Local mod without an ID suffix')) -and
     (Test-Path -LiteralPath $protectedCopy) -and (Ask '/servers').json.lockedMods -contains 'ABCDEF1234567891') 'Bulk deletion preserves individual locks and overlapping preset dependencies'
-  Assert ((Ask "/delete-unprotected-mods?t=$token" 'POST').json.msg -eq 'No unprotected mods to delete.') 'Repeating cleanup gives an explicit no-op result'
+  $preview = (Ask "$route&preview=1" 'POST').json
+  Assert ((Ask "$route&key=$($preview.key)" 'POST').json.msg -eq 'No unprotected mods to delete.') 'Repeating cleanup gives an explicit no-op result'
   $null = Ask "/lock-mod?id=ABCDEF1234567891&locked=false&t=$token" 'POST'
   $preset = (Edit-Preset 'lock' '&locked=false').json.preset
   Assert (!$preset.locked -and (Ask '/servers').json.listProtectedMods -notcontains $shared) 'Unlocking the preset removes its dependency protection'

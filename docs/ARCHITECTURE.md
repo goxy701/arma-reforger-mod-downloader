@@ -16,6 +16,8 @@ The downloader uses the Arma Reforger dedicated server to fetch Workshop addons 
 - The engine uses `-addonDownloadDir` to write straight into the game's addons folder. The Windows host uses the Documents location and the Linux host finds the Steam Proton profile. A direct Linux script run without `RFMM_GAME_PROFILE` uses the engine's own addons folder.
 - `make-preset.ps1` reads installed metadata, builds a preset, checks its structure, and atomically replaces the game settings with a backup.
 
+Both cleanup routes require an authenticated POST with `preview=1` to list the affected folders and queued mods. Send the returned `key` with a second POST to confirm. The worker recalculates the list under the engine and Workshop locks before changing files or the queue.
+
 ## Packaging
 
 `desktop/Build.ps1` embeds the Windows runtime. The launcher verifies cached files before reuse. `linux/package.sh` assembles the Linux launcher and its PowerShell scripts. Both packages include `repository.txt` and `version.txt`. The release workflow builds and exercises both packages before publication.

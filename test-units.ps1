@@ -214,7 +214,11 @@ $td = Join-Path $tmp 'trim'
 New-Item -ItemType Directory -Force (Join-Path $td 'data'), (Join-Path $td 'serverprofile\addons\Half_AAAABBBBCCCCDDDD'), (Join-Path $td 'serverprofile\addons\NoMark_EEEEFFFF00001111') | Out-Null
 'x' | Set-Content (Join-Path $td 'serverprofile\addons\Half_AAAABBBBCCCCDDDD\addon.gproj')
 'x' | Set-Content (Join-Path $td 'serverprofile\addons\NoMark_EEEEFFFF00001111\data.pak')
-'{"game":{"name":"n","scenarioId":"s","mods":[{"modId":"AAAABBBBCCCCDDDD","name":"Half"},{"modId":"EEEEFFFF00001111","name":"NoMark"}]}}' |
+$localPack = Join-Path $td 'serverprofile\addons\Local_1234567890ABCDEF'
+[void][IO.Directory]::CreateDirectory($localPack)
+'project' | Set-Content (Join-Path $localPack 'addon.gproj')
+'packed' | Set-Content (Join-Path $localPack 'data.pak')
+'{"game":{"name":"n","scenarioId":"s","mods":[{"modId":"AAAABBBBCCCCDDDD","name":"Half"},{"modId":"EEEEFFFF00001111","name":"NoMark"},{"modId":"1234567890ABCDEF","name":"Local"}]}}' |
   Set-Content (Join-Path $td 'data\batch1-serverconfig.json')
 $oldHome = $env:RFMM_HOME
 $trimGameProfile = $env:RFMM_GAME_PROFILE
@@ -224,6 +228,7 @@ try { & (Join-Path $PSScriptRoot 'trim-config.ps1') | Out-Null } catch { "ERROR:
 $env:RFMM_HOME = $oldHome; $env:RFMM_DATA = $oldData
 Check 'deletes the partial the engine would skip' (-not (Test-Path (Join-Path $td 'serverprofile\addons\Half_AAAABBBBCCCCDDDD')))
 Check 'keeps the partial the engine re-fetches'   (Test-Path (Join-Path $td 'serverprofile\addons\NoMark_EEEEFFFF00001111'))
+Check 'trim preserves a local project and its payload' (Test-Path (Join-Path $localPack 'data.pak'))
 # a mod the DS can never finish must not be deleted and downloaded again on every
 # restart: the second attempt within 30 minutes is refused
 New-Item -ItemType Directory -Force (Join-Path $td 'serverprofile\addons\Half_AAAABBBBCCCCDDDD') | Out-Null
@@ -610,6 +615,7 @@ Check 'Test-ModId returns the upper-case id' ((Test-ModId 'abcdef0123456789') -e
 Check 'Test-ModId rejects a wildcard' ($null -eq (Test-ModId '*'))
 Check 'Test-ModId rejects path traversal' ($null -eq (Test-ModId '..\x'))
 Check 'Test-ModId rejects a short id' ($null -eq (Test-ModId 'ABCD'))
+Check 'Test-ModId rejects a trailing newline' ($null -eq (Test-ModId "ABCDEF0123456789`n"))
 Reset-State
 $sz = '{"totalBytes":0,"mods":{}}' | ConvertFrom-Json
 $sv = [pscustomobject]@{ id = '99999999-9999-9999-9999-999999999999'; name = 'S'; mods = @() }
@@ -811,6 +817,21 @@ $again = Invoke-AddMod 'ABCDEF0123456789'
 Check 'add mod short-circuits when already queued' ($again -match 'already queued')
 
 & {
+  $pause = Join-Path $Data 'paused.flag'
+  New-Item -ItemType File -Path $pause -Force | Out-Null
+  try {
+    function Start-DS { throw 'unexpected start' }
+    $added = Add-QueuedMods @([pscustomobject]@{ modId = 'DDDDDDDDDDDDDDDD'; name = 'Later' })
+    Check 'adding to a paused queue does not start it' (
+      $added.count -eq 1 -and $added.note -match 'remain paused' -and (Get-Cfg).game.mods.Count -eq 2)
+  } finally { Remove-Item -LiteralPath $pause }
+  Reset-State
+  function Get-ModDeps { @(@{ id = '58D0FB3206B6F859'; name = 'Reforger' }, @{ id = '6566A2D70498DA6B'; name = 'Rally' }) }
+  $null = Invoke-AddMod 'ABCDEF0123456789'
+  Check 'direct Workshop downloads skip dependencies shipped with the game' ((Get-Cfg).game.mods.Count -eq 1)
+}
+
+& {
   Reset-State
   $id = 'ABCDEF0123456789'
   $script:directoryCache['mods?page=1&sort=popularity'] = @{ expires = [datetime]::UtcNow.AddMinutes(1)
@@ -916,6 +937,15 @@ $null = Invoke-QueueServer '66666666-6666-6666-6666-666666666666'
 $qmods = @((Get-Content $Cfg -Raw | ConvertFrom-Json).game.mods)
 Check 'queue first puts the missing server mods first, then the rest' ($qmods.Count -eq 2 -and $qmods[0].modId -eq '0000000000000010' -and $qmods[1].modId -eq '0000000000000012' -and $qmods[1].version -eq '1.2.3')
 Check 'overlapping mods appear once in the priority batch' (@(Get-PriorityQueue (Get-Cfg)).Count -eq 1)
+& {
+  function Get-DS { param([switch]$Fresh) ,@() }
+  $pause = Join-Path $Data 'paused.flag'
+  New-Item -ItemType File -Path $pause -Force | Out-Null
+  try {
+    $priorityMessage = Invoke-QueueServer '66666666-6666-6666-6666-666666666666'
+    Check 'queue first respects an existing pause' ($priorityMessage -match 'remain paused')
+  } finally { Remove-Item -LiteralPath $pause }
+}
 
 Reset-State
 function Get-HaveIds { @{} }
@@ -1140,10 +1170,13 @@ Write-Host 'cancel removes tracked partials and preserves installed packages'
     Set-Content -LiteralPath $Cfg
   Save-Json @{ retired = $true; updates = @(@{ modId = '2222333344445555'; version = '2.0' }) } (Join-Path $Data 'mod-update-batch.json')
   $sizeMap = @{ AAAABBBBCCCCDDDD = @{}; EEEEFFFF00001111 = @{} }
+  $sizeMap['1111222233334444'] = @{}
+  'project' | Set-Content -LiteralPath (Join-Path $external 'custom.gproj')
   function Stop-DS { 'paused' }
   function Get-Process {}
   function Get-EngineProcesses {}
   $result = Invoke-CancelDownloads
+  Check 'cancel preserves a packed local project even with a tracked ID' (Test-Path (Join-Path $external 'custom.gproj'))
   Check 'cancel removes a first-time pinned download and preserves a package being updated' (
     $result -match 'Removed 2 partial downloads' -and !@((Get-Cfg).game.mods).Count -and
     !(Test-Path $partial) -and !(Test-Path $patchTemp) -and
@@ -1329,6 +1362,16 @@ Check 'folder lookup by ID includes differently cased suffixes' (@(Get-AddonDire
     Check 'Verify uses complete alternate and default-folder copies from the Library' ($verified.ok -eq 2 -and $verified.partial -eq 0)
     Check 'Verify ignores historical Workshop entries with no local files' (
       $verified.ok -eq 2 -and $verified.partial -eq 0 -and !@($verified.suspects).Count -and !$verified.PSObject.Properties['pending'])
+    $barePartial = Join-Path $lb '3333333333333333'
+    [void][IO.Directory]::CreateDirectory($barePartial)
+    [IO.File]::WriteAllText((Join-Path $barePartial 'data.pak'), 'half')
+    $null = Invoke-Verify
+    $verified = Read-Json (Join-Path $Data 'verify.json') $null
+    Check 'Verify reports an incomplete download stored by ID alone' (
+      $verified.partial -eq 1 -and $verified.suspects[0].id -eq '3333333333333333')
+    [IO.File]::WriteAllText((Join-Path $barePartial 'addon.gproj'), 'local')
+    $null = Invoke-Verify
+    Check 'Verify does not recommend redownloading a local project' ((Read-Json (Join-Path $Data 'verify.json') $null).partial -eq 0)
     $Exe = Join-Path $Data 'fixture-engine'
     $UserAgent = 'arma-reforger-mod-downloader/1.0.0'
     $private = 'FixtureSecret_8b14719f'
@@ -1472,12 +1515,20 @@ Write-Host 'mod protection and deletion'
     $blocked = $false
     try { $null = Remove-UnprotectedMods $lockedId } catch { $blocked = $_.Exception.Message -match 'Unlock' }
     Check 'a locked server cannot be deleted directly' $blocked
+    $blocked = try { $null = Get-LockedServerModIds @(@{ modListLocked = $true; mods = @(@{ id = 'broken' }) }); $false }
+      catch { $_.Exception.Message -match 'locked server list' }
+    Check 'malformed locked server data cannot silently drop protection' $blocked
     $null = Set-IndividualModLock $individual.ToLowerInvariant() $true
     $presetId = 'abcdef0123456789abcdef0123456789'
     Save-Json @{ presets = @(@{ id = $presetId; name = 'Protected preset'; revision = '0'; folder = ''; workshop = @();
       mods = @(@{ id = $presetMod; name = 'Root'; known = $true; dependencies = @($dependency) }) }) } (Join-Path $Data 'custom-presets.json') 8
     $preset = (Invoke-CustomPreset @{ id = $presetId; revision = '0'; action = 'lock'; locked = 'true' }).preset
     Check 'locking a preset stores the effective list, including dependencies' ($preset.locked -and $dependency -in (Get-PresetStore).presets[0].lockedModIds)
+    & {
+      function Get-PresetStore { @{ presets = @(@{ locked = $true; mods = @(); lockedModIds = @('broken') }) } }
+      $blocked = try { $null = Get-ModProtection @(); $false } catch { $_.Exception.Message -match 'locked preset' }
+      Check 'malformed locked preset data cannot silently drop protection' $blocked
+    }
     $blocked = $false
     try { $null = Invoke-CustomPreset @{ id = $presetId; revision = $preset.revision; action = 'delete' } }
     catch { $blocked = $_.Exception.Message -match 'Unlock' }
@@ -1486,7 +1537,11 @@ Write-Host 'mod protection and deletion'
     $toDelete = $rows | Where-Object id -eq $deleteId
     $toDelete.mods += @(@{ id = $individual }, @{ id = $presetMod }, @{ id = $dependency })
     Save-TrackedServers $rows
-    $null = Remove-UnprotectedMods $deleteId
+    $plan = Remove-UnprotectedMods $deleteId -Preview
+    Check 'server cleanup preview excludes shared locks and leaves the queue and files intact' (
+      $plan.folders.Count -eq 1 -and $plan.folders[0] -eq "Mod_$exclusive" -and $plan.queue[0].modId -eq $exclusive -and
+      (Get-Cfg).game.mods.Count -eq 3 -and @(Get-AddonDirectories $Addons).Count -eq 6)
+    $null = Remove-UnprotectedMods $deleteId -Key $plan.key
     Check 'deletion keeps a shared locked mod and an unrelated mod on disk' (
       [IO.Directory]::Exists((Join-Path $Addons "Mod_$protected")) -and
       [IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")) -and
@@ -1514,7 +1569,8 @@ Write-Host 'mod protection and deletion'
     Check 'a linked deletion target blocks cleanup before any files or queue entries change' (
       $blocked -and (Get-QueueRevision) -eq $before -and [IO.Directory]::Exists((Join-Path $Addons "Mod_$unrelated")))
     if ($IsLinux) { [IO.File]::Delete($link) } else { [IO.Directory]::Delete($link) }
-    $result = Remove-UnprotectedMods -All
+    $plan = Remove-UnprotectedMods -All -Preview
+    $result = Remove-UnprotectedMods -All -Key $plan.key
     Check 'bulk deletion removes only unprotected packages and queue entries, across folder name formats' (
       $result -match 'Removed 2 addon folders and 2 queue entries. Kept 4 protected mods' -and
       @(Get-AddonDirectories $Addons).Count -eq 5 -and [IO.Directory]::Exists((Join-Path $Addons 'unrelated-folder')) -and
@@ -1522,7 +1578,8 @@ Write-Host 'mod protection and deletion'
       ((Get-Cfg).rfmmPriority -join ',') -eq $presetMod -and (Get-QueueRevision) -ne $before)
     $null = Set-IndividualModLock $presetMod $true
     $null = Invoke-CustomPreset @{ id = $presetId; revision = $preset.revision; action = 'lock'; locked = 'false' }
-    $null = Remove-UnprotectedMods -All
+    $plan = Remove-UnprotectedMods -All -Preview
+    $null = Remove-UnprotectedMods -All -Key $plan.key
     Check 'unlocking a preset releases its dependency and keeps individually locked overlapping mods' (
       [IO.Directory]::Exists((Join-Path $Addons "Mod_$presetMod")) -and ![IO.Directory]::Exists((Join-Path $Addons "Mod_$dependency")) -and
       ((Get-Cfg).game.mods.modId -join ',') -eq "$protected,$individual,$presetMod")

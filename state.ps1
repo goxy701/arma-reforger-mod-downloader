@@ -1,5 +1,6 @@
 # Shared helpers for state, files, and engine processes.
 $script:exactCache = @{}
+$script:builtInAddonIds = '58D0FB3206B6F859','5614BBCCBB55ED1C','6566A2D70498DA6B' # Reforger, Enfusion core and Rally DLC
 
 # The engine requires a game name and a built-in scenario before it downloads mods.
 $script:CfgStub = '{"bindAddress":"127.0.0.1","game":{"name":"Reforger Mod Downloader","scenarioId":"{59AD59368755F41A}Missions/21_GM_Eden.conf","visible":false,"maxPlayers":1,"mods":[]}}'
@@ -156,6 +157,12 @@ function Get-AddonDirectories([string]$Path, [string]$Pattern = '*') {
     } else { $root.EnumerateDirectories($Pattern) }
   }
   catch [IO.DirectoryNotFoundException] { } # The game profile can be removed between polls.
+}
+function Test-LocalAddon([IO.DirectoryInfo]$Folder) {
+  # Presets support packed local projects without Workshop metadata.
+  ![IO.File]::Exists((Join-Path $Folder.FullName 'meta')) -and
+    [bool]($Folder.EnumerateFiles('*.gproj') | Select-Object -First 1) -and
+    [bool]($Folder.EnumerateFiles('*.pak') | Select-Object -First 1)
 }
 function Test-QueuedAddonComplete([IO.DirectoryInfo]$Folder, [switch]$Fresh) {
   $temp = [IO.DirectoryInfo]::new((Join-Path $Folder.FullName 'temp'))
@@ -506,7 +513,7 @@ function Get-Queued([string]$ConfigPath) {
 function Test-ModId([string]$Id) {
   # Accept a case-insensitive 16-digit hexadecimal Workshop ID and return its uppercase form.
   if (-not $Id) { return $null }
-  if ($Id -notmatch '^[0-9A-Fa-f]{16}$') { return $null }
+  if ($Id -notmatch '\A[0-9A-Fa-f]{16}\z') { return $null }
   $Id.ToUpper()
 }
 
@@ -561,9 +568,11 @@ function Get-LockedServerModIds($Servers) {
   $protected = @{}
   foreach ($server in $Servers) {
     if ($server.modListLocked -ne $true) { continue }
+    if ($server.mods -isnot [array]) { throw 'Cannot read a locked server mod list. Check batch1-servers.json.' }
     foreach ($mod in $server.mods) {
       $id = Test-ModId $mod.id
-      if ($id) { $protected[$id] = $true }
+      if (!$id) { throw 'Invalid mod ID in a locked server list. Check batch1-servers.json.' }
+      $protected[$id] = $true
     }
   }
   $protected

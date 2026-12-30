@@ -52,6 +52,7 @@ try {
   foreach ($m in $j.game.mods) {
     $mid = Test-ModId $m.modId
     if (!$mid) { "skipping a queued entry with an invalid mod id: $($m.modId)"; continue }
+    if ($mid -in $script:builtInAddonIds) { continue }
     if ($seen.ContainsKey($mid)) { continue }
     $seen[$mid] = $true
     if ($RepairModId -and $mid -ne $RepairModId) { $left.Add($m); continue }
@@ -98,7 +99,7 @@ try {
       if (-not (Test-Path -LiteralPath (Join-Path $d.FullName 'addon.gproj'))) { continue }
       $truncated = $false
       try {
-        if (!(Test-PartialDeleteTree $d) -or (Test-AddonComplete $d.FullName -Fresh)) { continue }
+        if (!(Test-PartialDeleteTree $d) -or (Test-LocalAddon $d) -or (Test-AddonComplete $d.FullName -Fresh)) { continue }
         $meta = Join-Path $d.FullName 'meta'
         if ([IO.File]::Exists($meta)) {
           $dataOnDisk = ([IO.File]::ReadAllText($meta) | ConvertFrom-Json).meta

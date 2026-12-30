@@ -123,7 +123,7 @@ function Get-ClientIds {
   if (((Get-Date) - $script:clCacheAt).TotalSeconds -lt 10) { return $script:clCache }
   $ids = [Collections.Generic.List[string]]::new()
   foreach ($d in (Get-AddonDirectories (Get-ClientAddons $DsProfile))) {
-    $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
+    $m = [regex]::Match($d.Name, '(?i)(?:^|_)([0-9a-f]{16})\z')
     if (-not $m.Success) { continue }
     if (Test-AddonComplete $d.FullName) { $ids.Add($m.Groups[1].Value.ToUpperInvariant()) }
   }
@@ -144,7 +144,7 @@ function Get-DirMap {
     $seen = @{}
     try {
       foreach ($d in $root.EnumerateDirectories()) {
-        $m = [regex]::Match($d.Name, '(?i)_([0-9a-f]{16})$')
+        $m = [regex]::Match($d.Name, '(?i)(?:^|_)([0-9a-f]{16})\z')
         if (-not $m.Success) { continue }
         $g = $m.Groups[1].Value.ToUpperInvariant()
         $seen[$d.Name] = $true
@@ -530,7 +530,8 @@ function Merge-NewWorkshopSizes($Mods) {
   try {
     $document = Read-WorkshopSizes
     foreach ($mod in $Mods) {
-      if (!$document.mods.PSObject.Properties[$mod.id]) {
+      $existing = $document.mods.PSObject.Properties[$mod.id]
+      if (!$existing -or (!$existing.Value.bytes -and $mod.size -gt 0)) {
         Set-WorkshopSize $document $mod.id $mod.name $mod.size $mod.sizeKnown
       }
     }
@@ -899,7 +900,7 @@ function Invoke-Verify {
       $ok++
       continue
     }
-    if (!$d) { continue }
+    if (!$d -or (Test-LocalAddon ([IO.DirectoryInfo]::new($d.path)))) { continue }
     $truncated = if (!$engine) { Get-TruncatedAddonPayload $d.path }
     if ($queued.ContainsKey($id) -and !$truncated) { continue }
     $partial++
@@ -918,7 +919,7 @@ function Invoke-RequeuePartialMod([string]$Id, [switch]$Repair) {
   $script:dirCacheAt = $script:clCacheAt = [datetime]::MinValue
   $inventory = Read-StatusInventory
   $dir = $inventory.dirs[$Id]
-  if (!$dir -or (!$Repair -and $Id -in $inventory.recent.id)) {
+  if (!$dir -or (Test-LocalAddon ([IO.DirectoryInfo]::new($dir.path))) -or (!$Repair -and $Id -in $inventory.recent.id)) {
     throw 'This mod no longer has an incomplete download.'
   }
   if ($Repair) {
@@ -1056,7 +1057,7 @@ function ConvertTo-ServerQueueMod($Mod) {
 function Get-ServerModsToQueue($Mods, [switch]$Fresh) {
   $have = Get-HaveIds -Fresh:$Fresh
   foreach ($mod in $Mods) {
-    if ($mod.id -and !$have.ContainsKey($mod.id)) { $mod }
+    if ((Test-ModId $mod.id) -and $mod.id -notin $script:builtInAddonIds -and !$have.ContainsKey($mod.id)) { $mod }
   }
 }
 
@@ -1077,6 +1078,7 @@ function Invoke-QueueServer([string]$Id) {
     if (!$first.Count) { return "nothing to do - all $($srv.mods.Count) mods of '$name' are already installed" }
     $engine = Get-DS -Fresh
     if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try again.' }
+    $paused = !@($engine).Count -and (Get-Cfg).game.mods.Count -and (Test-Path -LiteralPath (Join-Path $Data 'paused.flag'))
     Stop-DS | Out-Null
     $restCount = Update-Cfg {
       param($cfg)
@@ -1093,7 +1095,7 @@ function Invoke-QueueServer([string]$Id) {
     } $Cfg
     # Background refreshes and update checks must not apply an older queue snapshot.
     Reset-QueueRevision
-    $note = Get-StartNote
+    $note = if ($paused) { ' (downloads remain paused)' } else { Get-StartNote }
     "Prioritized $($first.Count) mods from '$name'. $restCount other mods will wait$note."
   } finally { Unlock-Engine $ctl }
 }
@@ -1221,8 +1223,8 @@ function Get-WorkshopDetails([string]$Id, [switch]$Refresh) {
   $preview = Get-WorkshopPreview $mod
   $preview.description = [string]$mod.description
   $preview.images = @((@($mod.previewImages) + @($mod.screenshots)) | Where-Object { $_ -is [string] } | Select-Object -Unique -First 8)
-  $preview.dependencies = @($mod.dependencies | Where-Object { Test-ModId $_.id } |
-    Select-Object id, name, version, size)
+  $preview.dependencies = @($mod.dependencies | Where-Object { (Test-ModId $_.id) -and $_.id -notin $script:builtInAddonIds } |
+    Select-Object @{ Name = 'id'; Expression = { Test-ModId $_.id } }, name, version, size)
   $preview.scenarios = @($mod.scenarios | Where-Object { $_ } | Select-Object name, id)
   $preview.totalSize = [double]$mod.totalSize
   $preview.obsolete = [bool]$mod.obsolete
@@ -1272,6 +1274,7 @@ function Add-QueuedMods($Mods, [string]$QueueRevision, [switch]$KeepPaused) {
     $engine = Get-DS -Fresh
     if ($null -eq $engine) { throw 'Cannot check whether the downloader is running. Try again.' }
     $wasRunning = @($engine).Count -gt 0
+    $paused = !$wasRunning -and $config.game.mods.Count -and (Test-Path -LiteralPath (Join-Path $Data 'paused.flag'))
     # A priority engine uses its own config, so appending to the waiting queue cannot overwrite its batch.
     $priorityRunning = [IO.File]::Exists("$Cfg.priority.json") -and @(Get-PriorityQueue $config).Count
     if ($wasRunning -and (!$priorityRunning -or $KeepPaused)) { Stop-DS | Out-Null }
@@ -1284,7 +1287,8 @@ function Add-QueuedMods($Mods, [string]$QueueRevision, [switch]$KeepPaused) {
       $cfg.game.mods = @($cfg.game.mods) + $new
       $new.Count
     } $Cfg
-    $note = if (!$KeepPaused -and ($count -gt 0 -or $wasRunning)) { Get-StartNote } else { '' }
+    $note = if ($paused) { ' (downloads remain paused)' }
+      elseif (!$KeepPaused -and ($count -gt 0 -or $wasRunning)) { Get-StartNote } else { '' }
     @{ count = $count; note = $note }
   } finally { Unlock-Engine $ctl }
 }
@@ -1302,11 +1306,12 @@ function Get-WorkshopModForAdd([string]$Id, [int]$TimeoutSec = 10) {
 }
 function Invoke-AddMod([string]$Id) {
   # Append the mod and its dependencies to the queue.
-  if ($Id -notmatch '^[0-9A-Fa-f]{16}$') { throw 'not a mod id' }
-  $Id = $Id.ToUpper()
+  $Id = Test-ModId $Id
+  if (!$Id) { throw 'not a mod id' }
+  if ($Id -in $script:builtInAddonIds) { return 'This addon is included with the game.' }
   # Check the disk again in case a cached addon has been removed.
   $script:haveAt = $script:dirCacheAt = (Get-Date).AddMinutes(-10)
-  $have = Get-HaveIds
+  $have = Get-HaveIds -Fresh
   $j = Get-Cfg
   $queued = @{}
   foreach ($m in $j.game.mods) { $queued[$m.modId] = $true }
@@ -1333,8 +1338,8 @@ function Invoke-AddMod([string]$Id) {
     } catch { $depsUnavailable = $true; continue }
     foreach ($d in $dependencies) {
       if ($add.Count -ge $cap) { $cut = $true; break }
-      if ($d.id -notmatch '^[0-9A-Fa-f]{16}$') { continue }
-      $did = $d.id.ToUpper()
+      $did = Test-ModId $d.id
+      if (!$did -or $did -in $script:builtInAddonIds) { continue }
       if ($seen[$did] -or $queued.ContainsKey($did) -or $have.ContainsKey($did)) { continue }
       $seen[$did] = $true
       $add += [PSCustomObject]@{ modId = $did; name = [string]$d.name; size = [double]$d.size }
@@ -1641,6 +1646,7 @@ function Invoke-AddServer([string]$Id) {
   $script:haveAt = $script:dirCacheAt = (Get-Date).AddMinutes(-10)
   $want = @($s.mods | ForEach-Object {
     $mid = Test-ModId $_.id
+    if ($mid -in $script:builtInAddonIds) { return }
     if (-not $mid) { Write-Host "ignoring a mod with an invalid id from the API: $($_.id)" -ForegroundColor Yellow; return }
     [PSCustomObject]@{ id = $mid; name = $_.name; version = [string]$_.version; size = [double]$_.size; sizeKnown = [bool]$_.sizeKnown }
   })
@@ -1667,6 +1673,7 @@ function Merge-ServerMods($sv, $mods, $sz) {
   # Validate and apply the refreshed server lists and sizes on the request thread.
   $mods = @(foreach ($m in $mods) {
     $mid = Test-ModId $m.id
+    if ($mid -in $script:builtInAddonIds) { continue }
     if (-not $mid) { Write-Host "refresh: ignoring a mod with an invalid id: $($m.id)" -ForegroundColor Yellow; continue }
     [PSCustomObject]@{ id = $mid; name = $m.name; version = [string]$m.version; size = [double]$m.size; sizeKnown = [bool]$m.sizeKnown }
   })
@@ -1907,7 +1914,7 @@ function Set-IndividualModLock([string]$Id, [bool]$Locked) {
   } finally { Unlock-WorkshopState $mutex }
 }
 
-function Remove-UnprotectedMods([string]$ServerId, [switch]$All) {
+function Remove-UnprotectedMods([string]$ServerId, [switch]$All, [switch]$Preview, [string]$Key) {
   $ctl = Lock-Engine
   if (!$ctl) { throw 'The downloader is busy. Try again.' }
   try {
@@ -1944,12 +1951,17 @@ function Remove-UnprotectedMods([string]$ServerId, [switch]$All) {
         if (!(Test-PartialDeleteTree $folder)) { throw 'An addon folder contains a link. No mods were deleted.' }
         $folder
       })
-      if ($All -and !$folders.Count) {
-        $config = Get-Cfg
-        $queuedTarget = @($config.game.mods.modId) + @($config.rfmmPriority) |
-          Where-Object { & $remove (Test-ModId $_) } | Select-Object -First 1
-        if (!$queuedTarget) { return 'No unprotected mods to delete.' }
+      $config = Get-Cfg
+      $targets = @($config.game.mods | Where-Object { & $remove (Test-ModId $_.modId) } | Select-Object modId,name)
+      $priority = @($config.rfmmPriority | Where-Object { & $remove (Test-ModId $_) })
+      $plan = [ordered]@{
+        path = $Addons; server = $(if (!$All) { $server.name }); folders = @($folders | Sort-Object Name | ForEach-Object Name)
+        queue = $targets; priority = $priority; protectedCount = $kept.Count
       }
+      $planKey = Get-PlanKey $(if ($All) { 'all' } else { $ServerId }) $plan
+      if ($Preview) { $plan.key = $planKey; return $plan }
+      if ($Key -cne $planKey) { throw 'The cleanup list changed. Review it again before deleting mods.' }
+      if ($All -and !$folders.Count -and !$targets.Count -and !$priority.Count) { return 'No unprotected mods to delete.' }
       $queued = Update-Cfg {
         param($cfg)
         $before = @($cfg.game.mods).Count
@@ -2044,7 +2056,9 @@ function Invoke-CancelDownloads {
       if ($folder.Name -notmatch '(?:^|_)([a-fA-F0-9]{16})$') { continue }
       $id = $Matches[1]
       if ($protected.ContainsKey($id) -or !$tracked.ContainsKey($id) -or $folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-      $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName)
+      try { if (Test-LocalAddon $folder) { continue } }
+      catch { $failed++; continue }
+      $keepPackage = $preservePackages.ContainsKey($id) -or (Test-AddonComplete $folder.FullName -Fresh)
       $metadata = Join-Path $folder.FullName 'meta'
       if (!$keepPackage -and (Test-Path -LiteralPath $metadata)) {
         try {
